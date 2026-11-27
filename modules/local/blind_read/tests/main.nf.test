@@ -15,10 +15,11 @@ nextflow_process {
     test("a batch's answer becomes the batch's four verify files in the exported state, and the first reading is absent") {
         def dir = File.createTempDir()
         def atlas = System.getenv('CHD_ATLAS_ROOT')
+        // taken before prepare.sh, so a prepare step that wrote into the atlas is caught
+        def before = ['git', '-C', atlas, 'status', '--porcelain', '--ignored'].execute().text
         def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", atlas, dir.path].execute()
         prep.waitFor()
         assert prep.exitValue() == 0
-        def before = ['git', '-C', atlas, 'status', '--porcelain', '--ignored'].execute().text
         when {
             process {
                 """

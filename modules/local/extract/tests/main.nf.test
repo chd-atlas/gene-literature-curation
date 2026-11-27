@@ -15,10 +15,11 @@ nextflow_process {
     test("a batch's answer becomes the batch's four contract files in the exported state, and the atlas is untouched") {
         def dir = File.createTempDir()
         def atlas = System.getenv('CHD_ATLAS_ROOT')
+        // taken before prepare.sh, so a prepare step that wrote into the atlas is caught
+        def before = ['git', '-C', atlas, 'status', '--porcelain', '--ignored'].execute().text
         def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", atlas, dir.path].execute()
         prep.waitFor()
         assert prep.exitValue() == 0
-        def before = ['git', '-C', atlas, 'status', '--porcelain', '--ignored'].execute().text
         when {
             process {
                 """
@@ -78,7 +79,11 @@ nextflow_process {
             assert run.isDirectory()
             assert !new File(run, 'extract').list().any { it.startsWith('batch-01') }
             assert !new File(work, 'state_out').exists()
-            assert new File(work, 'TBX5.extract.answers.jsonl').text.contains('"error"')
+            // the cause is the atlas's refusal at check-batch, not a failure earlier in ask
+            def row = new groovy.json.JsonSlurper().parseText(new File(work, 'TBX5.extract.answers.jsonl').readLines()[0])
+            assert row.error.contains('the answer was refused after 3 attempts')
+            assert row.error.contains('does not satisfy the Finding schema')
+            assert row.error.contains('count_unit')
         }
     }
 
