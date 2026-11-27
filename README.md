@@ -1,6 +1,5 @@
 # chd-atlas/literature-pipeline
 
-
 [![GitHub Actions CI Status](https://github.com/chd-atlas/literature-pipeline/actions/workflows/nf-test.yml/badge.svg)](https://github.com/chd-atlas/literature-pipeline/actions/workflows/nf-test.yml)
 [![GitHub Actions Linting Status](https://github.com/chd-atlas/literature-pipeline/actions/workflows/linting.yml/badge.svg)](https://github.com/chd-atlas/literature-pipeline/actions/workflows/linting.yml)[![Cite with Zenodo](http://img.shields.io/badge/DOI-10.5281/zenodo.XXXXXXX-1073c8?labelColor=000000)](https://doi.org/10.5281/zenodo.XXXXXXX)
 [![nf-test](https://img.shields.io/badge/unit_tests-nf--test-337ab7.svg)](https://www.nf-test.com)
@@ -78,9 +77,7 @@ If you would like to contribute to this pipeline, please see the [contributing g
 <!-- TODO nf-core: Add citation for pipeline after first release. Uncomment lines below and update Zenodo doi and badge at the top of this file. -->
 <!-- If you use chd-atlas/literature-pipeline for your analysis, please cite it using the following doi: [10.5281/zenodo.XXXXXX](https://doi.org/10.5281/zenodo.XXXXXX) -->
 
-
-
-This pipeline uses code and infrastructure developed and maintained by the [nf-core](https://nf-co.re) community, reused here under the [MIT license](https://github.com/nf-core/tools/blob/main/LICENSE).
+This pipeline uses code and infrastructure developed and maintained by the [nf-core](https://nf-co.re) community, reused here under the [MIT license](https://github.com/nf-core/tools/blob/main/LICENSE); this pipeline is licensed under Apache-2.0.
 
 > **The nf-core framework for community-curated bioinformatics pipelines.**
 >

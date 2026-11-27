@@ -13,7 +13,7 @@
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
 
-include { LITERATURE-PIPELINE  } from './workflows/literature-pipeline'
+include { LITERATURE_PIPELINE  } from './workflows/literature-pipeline'
 include { PIPELINE_INITIALISATION } from './subworkflows/local/utils_nfcore_literature-pipeline_pipeline'
 include { PIPELINE_COMPLETION     } from './subworkflows/local/utils_nfcore_literature-pipeline_pipeline'
 /*
@@ -25,7 +25,7 @@ include { PIPELINE_COMPLETION     } from './subworkflows/local/utils_nfcore_lite
 //
 // WORKFLOW: Run main analysis pipeline depending on type of input
 //
-workflow CHDATLAS_LITERATURE-PIPELINE {
+workflow CHDATLAS_LITERATURE_PIPELINE {
 
     take:
     samplesheet // channel: samplesheet read in from --input
@@ -35,7 +35,7 @@ workflow CHDATLAS_LITERATURE-PIPELINE {
     //
     // WORKFLOW: Run pipeline
     //
-    LITERATURE-PIPELINE (
+    LITERATURE_PIPELINE (
         samplesheet,
         params.outdir,
     )
@@ -67,7 +67,7 @@ workflow {
     //
     // WORKFLOW: Run main workflow
     //
-    CHDATLAS_LITERATURE-PIPELINE (
+    CHDATLAS_LITERATURE_PIPELINE (
         PIPELINE_INITIALISATION.out.samplesheet
     )
     //

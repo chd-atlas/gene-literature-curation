@@ -1,0 +1,20 @@
+name: literature-pipeline
+description: Takes a gene from PubMed search to a curation proposal for the CHD atlas
+author: chd-atlas
+version: 0.1.0dev
+force: true
+org: chd-atlas
+is_nfcore: false
+skip_features:
+  - igenomes
+  - fastqc
+  - multiqc
+  - is_nfcore
+  - seqera_platform
+  - gpu
+  - codespaces
+  - vscode
+  - rocrate
+  - email
+  - citations
+  - license
