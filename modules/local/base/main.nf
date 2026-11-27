@@ -4,7 +4,7 @@ process BASE {
     // A resume always re-hashes: the atlas is read by value, so Nextflow cannot see it change.
     cache false
 
-    container 'ghcr.io/chd-atlas/curator@sha256:025ced7b7c8895c282bd7959fe3f4eb88ec4fe14f01456b8775a773581e74209'
+    container "${params.curator_container}"
 
     input:
     val meta

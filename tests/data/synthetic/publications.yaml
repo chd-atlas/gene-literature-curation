@@ -1,0 +1,33 @@
+# Synthetic records for the module tests: the PMIDs and every word here are made up (curator
+# commit 3e9c7b9, tests/fixtures/run, extended with records for the other three papers).
+publications:
+  - id: PMID:91000001
+    title: A synthetic Holt-Oram family with a TBX5 frameshift.
+    journal: Journal of synthetic genetics
+    year: 2019
+    authors:
+      - Alpha A
+      - Beta B
+    study_type: family_linkage
+  - id: PMID:91000002
+    title: Two synthetic TBX5 variants in a proband and a family
+    journal: Journal of synthetic genetics
+    year: 2021
+    authors:
+      - Alpha A
+      - Gamma G
+    study_type: case_report
+  - id: PMID:91000003
+    title: A synthetic TBX5 splice variant in a fetus
+    journal: Journal of synthetic genetics
+    year: 2022
+    authors:
+      - Delta D
+    study_type: case_report
+  - id: PMID:91000004
+    title: A synthetic mouse model of Tbx5 haploinsufficiency
+    journal: Journal of synthetic genetics
+    year: 2023
+    authors:
+      - Epsilon E
+    study_type: case_report

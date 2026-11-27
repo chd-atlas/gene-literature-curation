@@ -3,7 +3,7 @@ process PREFLIGHT {
     // A refusal (exit 2) stops the whole run: nothing else may start on a gene the atlas does not know.
     errorStrategy 'terminate'
 
-    container 'ghcr.io/chd-atlas/curator@sha256:025ced7b7c8895c282bd7959fe3f4eb88ec4fe14f01456b8775a773581e74209'
+    container "${params.curator_container}"
 
     input:
     val atlas           // the absolute atlas path, never staged
@@ -33,6 +33,11 @@ process PREFLIGHT {
         i=\$((i + 1))
         if ! "\$ATLAS_CLI" literature target "\$g" --root '${atlas}' > "target.\$i.json" 2> "target.\$i.err"; then
             echo "gene \$g: \$(cat "target.\$i.json" "target.\$i.err")" >&2
+            exit 2
+        fi
+        # search refuses a gene outside the publication gate (its literature would reach no page).
+        if ! "\$PY" -c 'import json, sys; sys.exit(0 if json.load(open(sys.argv[1]))["published"] is True else 1)' "target.\$i.json"; then
+            echo "gene \$g: not published in the atlas" >&2
             exit 2
         fi
         printf '%s\\t%s\\n' "\$g" "target.\$i.json" >> genes.tsv

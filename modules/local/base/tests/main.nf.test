@@ -50,4 +50,25 @@ nextflow_process {
             assert base.atlas_commit != 'ffffffffffffffffffffffffffffffffffffffff'
         }
     }
+
+    // The curator image has no git, so inside it `base` prints a null commit; the launch host's
+    // reading fills it. The stub is that image's `base`: a real one on a git checkout never prints null.
+    test("a null atlas_commit, as printed inside the git-less image, is filled from the launch host") {
+        config "./stub.config"
+        when {
+            process {
+                """
+                input[0] = [gene: 'MMP21']
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = 'ffffffffffffffffffffffffffffffffffffffff'
+                """
+            }
+        }
+        then {
+            assert process.success
+            def base = new groovy.json.JsonSlurper().parse(process.out.base[0][1] as File)
+            assert base.digests['curation/publications.yaml'] == '2' * 64   // the stub's base, not the atlas's
+            assert base.atlas_commit == 'ffffffffffffffffffffffffffffffffffffffff'
+        }
+    }
 }

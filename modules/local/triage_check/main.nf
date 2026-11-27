@@ -1,0 +1,32 @@
+process TRIAGE_CHECK {
+    tag "${meta.gene}"
+    label 'process_single'
+    label 'tier_capable'
+    maxForks params.max_model_tasks
+
+    container "${params.curator_container}"
+
+    input:
+    tuple val(meta), path(requests)   // one row per hit: {key, gene, inputs: {gene, hit}}
+    val atlas                         // the absolute atlas path, never staged: the rules and schemas it reads
+    path site_config
+    val answer_cache                  // the absolute answer cache directory, never staged
+
+    output:
+    tuple val(meta), path("*.answers.jsonl"), emit: answers
+
+    script:
+    def prefix = task.ext.prefix ?: "${meta.gene}.triage-check"
+    // An error row is a hit the combine step sends on (R-SWB-4), so ask exits 0 over one.
+    """
+    export PYTHONPATH='${atlas}/src'
+    export CHD_ATLAS_SRC='${atlas}/src'
+    ATLAS_CLI="\${CHD_ATLAS_CLI:-${atlas}/.venv/bin/chd-atlas}"
+    mkdir -p '${answer_cache}'
+
+    chd-curator ask --role triage-check \\
+        --requests '${requests}' --answers '${prefix}.answers.jsonl' \\
+        --site '${site_config}' --root '${atlas}' --cache '${answer_cache}' \\
+        --atlas-cli "\$ATLAS_CLI" --allow-errors
+    """
+}

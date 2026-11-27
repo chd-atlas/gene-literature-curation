@@ -1,0 +1,108 @@
+// Needs CHD_ATLAS_ROOT (an atlas checkout) and the curator venv's bin on PATH.
+// The state and the answers are built at test time from tests/data/synthetic (synthetic papers, a
+// synthetic TBX5 run r1); the replay backend answers each request by key.
+
+nextflow_process {
+
+    name "Test Process EXTRACT"
+    script "../main.nf"
+    process "EXTRACT"
+    config "./nextflow.config"
+    tag "modules"
+    tag "modules_local"
+    tag "extract"
+
+    test("a batch's answer becomes the batch's four contract files in the exported state, and the atlas is untouched") {
+        def dir = File.createTempDir()
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", atlas, dir.path].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        def before = ['git', '-C', atlas, 'status', '--porcelain', '--ignored'].execute().text
+        when {
+            process {
+                """
+                input[0] = [[gene: 'TBX5', run_id: 'r1', shadow: false], '01', file('${dir}/state'), file('${dir}/requests/extract-01.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file('${dir}/site.yaml')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.success
+            def (meta, batch, state) = process.out.state[0]
+            assert meta.gene == 'TBX5' && batch == '01'
+            def files = new File(state.toString()).toPath().with { root ->
+                java.nio.file.Files.walk(root).filter { java.nio.file.Files.isRegularFile(it) }.collect { root.relativize(it).toString() }
+            }.sort()
+            def run = 'local/literature/runs/TBX5/r1'
+            assert files.containsAll(['findings.yaml', 'evidence.yaml', 'papers.json', 'report.md'].collect { "${run}/extract/batch-01.${it}".toString() })
+            assert !files.any { it.contains('/extract/batch-02') || it.contains('/verify/') }
+            // beside the run, export-state carries only the three mutable files and the texts
+            assert files.findAll { it.startsWith('curation/') } == [
+                'curation/.id_registry.yaml', 'curation/literature/TBX5.yaml', 'curation/publications.yaml',
+            ]
+            assert files.findAll { it.startsWith('local/') && !it.startsWith(run) && !it.startsWith('local/literature/texts/') } == []
+            // the answers file is outside the exported state, one parsed row for the one request
+            def answers = process.out.answers[0]
+            assert answers[1].endsWith('/TBX5.extract.answers.jsonl')
+            def rows = new File(answers[1]).readLines().collect { new groovy.json.JsonSlurper().parseText(it) }
+            assert rows.size() == 1 && rows[0].key == '01' && rows[0].parsed.findings*.id == ['CHDA:LIT:0901001', 'CHDA:LIT:0901002']
+            assert !files.any { it.endsWith('.answers.jsonl') }
+            assert ['git', '-C', atlas, 'status', '--porcelain', '--ignored'].execute().text == before
+        }
+    }
+
+    // ask exits 1; the contract files that were never accepted must not exist, and nothing is exported.
+    test("an answer the atlas refuses fails the process with ask's exit code and leaves no contract file") {
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        when {
+            process {
+                """
+                input[0] = [[gene: 'TBX5', run_id: 'r1', shadow: false], '01', file('${dir}/state'), file('${dir}/requests/extract-refused.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file('${dir}/site.yaml')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.failed
+            assert process.errorReport.contains('terminated with an error exit status (1)')
+            def work = new File((process.errorReport =~ /Work dir:\s+(\S+)/)[0][1])
+            def run = new File(work, 'root/local/literature/runs/TBX5/r1')
+            assert run.isDirectory()
+            assert !new File(run, 'extract').list().any { it.startsWith('batch-01') }
+            assert !new File(work, 'state_out').exists()
+            assert new File(work, 'TBX5.extract.answers.jsonl').text.contains('"error"')
+        }
+    }
+
+    test("a request with no recorded answer fails the process with exit 1 and exports nothing") {
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        when {
+            process {
+                """
+                input[0] = [[gene: 'TBX5', run_id: 'r1', shadow: false], '01', file('${dir}/state'), file('${dir}/requests/extract-unanswered.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file('${dir}/site.yaml')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.failed
+            assert process.errorReport.contains('terminated with an error exit status (1)')
+            def work = new File((process.errorReport =~ /Work dir:\s+(\S+)/)[0][1])
+            assert !new File(work, 'state_out').exists()
+            assert new File(work, 'TBX5.extract.answers.jsonl').text.contains('no recorded answer')
+        }
+    }
+}

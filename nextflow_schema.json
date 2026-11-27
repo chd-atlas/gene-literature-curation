@@ -80,6 +80,29 @@
                 }
             }
         },
+        "container_options": {
+            "title": "Container options",
+            "type": "object",
+            "fa_icon": "fas fa-box",
+            "description": "The container images the processes run in, pinned by digest.",
+            "hidden": true,
+            "properties": {
+                "curator_container": {
+                    "type": "string",
+                    "default": "ghcr.io/chd-atlas/curator@sha256:025ced7b7c8895c282bd7959fe3f4eb88ec4fe14f01456b8775a773581e74209",
+                    "description": "The curator image every process runs in, pinned by digest.",
+                    "fa_icon": "fas fa-box",
+                    "hidden": true
+                },
+                "curator_llama_container": {
+                    "type": "string",
+                    "default": "ghcr.io/chd-atlas/curator-llama@sha256:efbb53abd37558930cd0934aabfef76cb4a9907114cca613dc70aa9fcdaf64e8",
+                    "description": "The curator image with the llama.cpp server a local triage screen runs in, pinned by digest.",
+                    "fa_icon": "fas fa-box",
+                    "hidden": true
+                }
+            }
+        },
         "institutional_config_options": {
             "title": "Institutional config options",
             "type": "object",
@@ -204,6 +227,9 @@
     "allOf": [
         {
             "$ref": "#/$defs/input_output_options"
+        },
+        {
+            "$ref": "#/$defs/container_options"
         },
         {
             "$ref": "#/$defs/institutional_config_options"

@@ -46,4 +46,24 @@ nextflow_process {
             assert new groovy.json.JsonSlurper().parse(process.out.json[0] as File).shadow == true
         }
     }
+
+    // `chd-curator search` refuses a gene outside the publication gate (exit 2, measured on RXRA
+    // against the test atlas), so a samplesheet naming one must stop here and not at the search.
+    test("a gene the atlas does not publish is refused before any work") {
+        when {
+            process {
+                """
+                input[0] = System.getenv('CHD_ATLAS_ROOT')
+                input[1] = file("\${projectDir}/tests/data/site/fake.yaml")
+                input[2] = ['MMP21', 'RXRA']
+                input[3] = 'auto'
+                """
+            }
+        }
+        then {
+            assert process.failed
+            assert process.errorReport.contains('terminated with an error exit status (2)')
+            assert process.errorReport.contains('gene RXRA: not published in the atlas')
+        }
+    }
 }
