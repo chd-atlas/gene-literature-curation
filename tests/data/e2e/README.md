@@ -1,0 +1,105 @@
+# Synthetic end-to-end data
+
+Everything here is synthetic. The PMIDs (`92000001`... for GATA4, `93000001`... for NKX2-5) are from a
+range PubMed does not use; every title, abstract, quote, finding and model answer is made up and says
+so. Nothing is a real paper, title or model wording. The two genes are real (GATA4, HGNC:4173; NKX2-5,
+HGNC:2488) because the atlas needs a published gene with no literature file; no variant is named.
+
+The files take two genes from `search` to an integrated package, offline, with curator's own commands
+and no Nextflow (`run-chain.sh`). The pipeline's tests (B5b and B5c) and the comparison run on the same
+data.
+
+| file | what it is |
+|---|---|
+| `spec.yaml` | the one hand-written source: papers, abstracts, triage answers, findings, which reader reports what |
+| `generate.py` | turns the spec into `cassette/` and `site/` (run with the interpreter chd-curator lives in) |
+| `cassette/` | generated, committed: curator's HTTP cassette (`<sha256>.json` + `.bin` per request) |
+| `site/<scenario>.<GENE>.yaml` | generated, committed: curator site configs on the `fake` backend, answers inline, no path and no key |
+| `check-drift.sh` | regenerates into a temporary folder and requires `cassette/` and `site/` byte-identical |
+| `run-chain.sh <atlas> <work> <gene> [scenario]` | the chain, one gene |
+| `test-chain.sh <atlas> [work parent]` | the drift check, then the chain for both genes and the variants, with assertions |
+| `spec_tool.py` | small readers and checks over the spec for the shell scripts |
+
+Regenerate after any edit of `spec.yaml` or `generate.py`:
+
+```bash
+<chd-curator's python> generate.py spec.yaml .
+```
+
+## One site per scenario and gene
+
+The readers' and the judge's request keys are bare batch ids (`01`, `02`), which both genes share, and
+the `fake` backend answers by key. So a site holds one gene's answers, and a run of two genes in one
+pipeline run needs the site chosen per gene. The triage keys are PMIDs and do not collide.
+
+## Scenarios
+
+| scenario | sites | what it shows |
+|---|---|---|
+| `shadow` | `shadow.GATA4`, `shadow.NKX2-5` | triage in shadow (the check answers every hit), then the whole chain |
+| `hybrid` | the `shadow` sites | the same answers read as a non-shadow hybrid (no `--shadow` on `triage-combine`); `run-chain.sh` only |
+| `escalation` | `escalation.GATA4` | GATA4's check includes one audited `not_human_genetics` exclusion (PMID:92000010), so that class escalates, follow-up requests are written and a second check round runs; triage only, no reading is scripted (the included set differs from `shadow`'s) |
+| `broken` | `broken.GATA4`, `broken.NKX2-5` | NKX2-5's extract answer for batch `01` is one `check-batch` refuses (`count_unit: not_a_unit`), three times (the attempt and its two retries), so `ask --role extract` exits 1; GATA4's site is the `shadow` one |
+
+### GATA4 (18 hits)
+
+| PMIDs | triage (screen and check agree) | reading |
+|---|---|---|
+| 92000001 | included | batch `01`; both readers agree (family, segregation) |
+| 92000002 | included | batch `01`; the readers differ in `screened` (80 and 82): the judge settles it (82) |
+| 92000003 | included | batch `02`; both agree (case report) |
+| 92000004 | included | batch `02`; both report the exome cohort; only the blind reader reports the replication cohort: the judge adopts it |
+| 92000005 | included | batch `03`; both readers exclude the paper (`no_finding_in_gene`) |
+| 92000006 | included | batch `03`; both agree |
+| 92000007 to 92000014 | excluded, `not_human_genetics` (8 hits, one trusted class, so the audit samples 5 of them) | none |
+| 92000015, 92000016 | excluded, `not_chd` (risky: always sent to the check) | none |
+| 92000017 | excluded, `no_finding_in_gene` (risky) | none |
+| 92000018 | excluded, `other`; PubMed has no abstract (a thin hit: always sent to the check) | none |
+
+With run id `r1` the audit samples 92000007, 92000010, 92000012, 92000013, 92000014 of the eight
+(curator's `audit_sample`), so `escalation` makes the check include 92000010.
+
+### NKX2-5 (5 hits)
+
+| PMIDs | triage | reading |
+|---|---|---|
+| 93000001, 93000002 | included | one batch (`01`); the readers agree on both findings, so `compare` writes no judge manifest and the judge is skipped |
+| 93000003 | excluded, `not_human_genetics` | none |
+| 93000004 | excluded, `not_chd` | none |
+| 93000005 | excluded, `review_article` | none |
+
+## What the data is bound to
+
+* **The atlas pin.** The judge's answers name final finding ids, which are the atlas's `LIT` counter
+  plus a rank, so `run-chain.sh` refuses an atlas whose counter is not `lit_counter` in the spec
+  (116 at atlas `eb364c9`). It also refuses an atlas that builds another PubMed query for a gene than the
+  spec's `query`, because the cassette is keyed by that URL.
+* **The batch plan.** `batch --budget-kb 1` must plan the spec's `expected_batches`, else the run stops.
+* **No key, no network.** The script unsets `NCBI_API_KEY` and `CHD_CURATOR_HTTP_RECORD`; a request the
+  cassette lacks is a `CassetteMiss`, never a live call.
+
+## What the cassette answers
+
+Hosts are only the ones below. Each paper's text is its abstract only: Europe PMC finds no record
+(`hitCount: 0`), OpenAlex answers 404, and the PubMed record carries no PMC id and no DOI, so no PMC or
+publisher request follows. No VariantValidator request exists: no finding names a variant (R-SWB-25).
+
+| request | answered for |
+|---|---|
+| `GET eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&term=<query>&retmode=json&retmax=500&retstart=0&tool=chd-curator` | `search`, once per gene |
+| `.../efetch.fcgi?db=pubmed&id=<ids>&rettype=abstract&retmode=xml&tool=chd-curator` | `triage-requests` (every hit) and `texts` (the included ones) |
+| `.../esummary.fcgi?db=pubmed&id=<ids>&retmode=json&tool=chd-curator` | `triage-requests` (every hit), `texts` (the included ones) and `merge` (the papers the first reader cites) |
+| `GET www.ebi.ac.uk/europepmc/webservices/rest/search?query=EXT_ID:<pmid>%20AND%20SRC:MED&resultType=core&format=json` | `texts`, per included paper: no hit |
+| `GET api.openalex.org/works/pmid:<pmid>` | `texts`, per included paper: 404 |
+
+An included set that differs from the spec's (a check that includes another hit) asks PubMed for
+another id list, which the cassette lacks: that is why `escalation` stops after `triage-apply`.
+
+## Rules the data follows
+
+* A finding with no variant needs `variant_classes` and `carriers` (the atlas's `design_rules`), and a
+  `case_report` screens exactly one; the data satisfies both without naming a variant.
+* A reader's `extracted_by` is set by `ask` from the role and the model name, never taken from the
+  answer; the data writes the same value so no answer is marked "set by ask".
+* The answers are fixed text keyed by request key; the fake backend does not read the request, so a
+  changed prompt changes nothing here. What the data proves is curator's code path, not a model.

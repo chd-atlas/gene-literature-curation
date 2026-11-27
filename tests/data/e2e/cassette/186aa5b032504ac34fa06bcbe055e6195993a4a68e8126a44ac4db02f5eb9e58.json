@@ -1,0 +1,7 @@
+{
+  "content_type": "application/json",
+  "method": "GET",
+  "reason": "Not Found",
+  "status": 404,
+  "url": "https://api.openalex.org/works/pmid:92000006"
+}

@@ -1,0 +1,244 @@
+# The synthetic end-to-end spec. Every paper, abstract, quote, answer and name here is made up
+# (see README.md): no real paper text, title or model wording. generate.py turns this file into
+# the committed cassette/ and site/ folders.
+format: 1
+run: r1                     # the run id; it seeds triage's audit sample
+run_on: "2026-01-15"        # the date `search` records
+budget_kb: 1                # `batch --budget-kb`: 1,000 bytes of main text per batch (abstracts here)
+# The LIT counter of the pinned test atlas (atlas dev eb364c9). A merged finding's final id is the
+# counter plus its rank in merge order, so the judge's answers (which name final ids) are only valid
+# against an atlas holding this value; run-chain.sh refuses any other.
+lit_counter: 116
+models:                     # the fake backend's model names; `extracted_by` follows them
+  triage-screen: fake-screen
+  triage-check: fake-check
+  extract: fake-reader-a
+  blind-read: fake-reader-b
+  judge: fake-judge
+journal: Journal of Synthetic Test Data
+
+genes:
+  GATA4:
+    hgnc: HGNC:4173
+    # PubMed query the atlas builds for this gene (`chd-atlas literature target`); run-chain.sh checks it.
+    query: "(\"GATA4\"[tiab]) AND (\"Heart Defects, Congenital\"[mh] OR \"congenital heart\"[tiab] OR \"heart defect\"[tiab] OR \"heart defects\"[tiab] OR \"cardiac defect\"[tiab] OR \"cardiac defects\"[tiab] OR \"heart malformation\"[tiab] OR \"heart malformations\"[tiab] OR \"cardiac malformation\"[tiab] OR \"cardiac malformations\"[tiab] OR \"septal defect\"[tiab] OR \"septal defects\"[tiab] OR \"tetralogy of Fallot\"[tiab] OR \"transposition of the great arteries\"[tiab] OR \"hypoplastic left heart\"[tiab] OR \"heterotaxy\"[tiab] OR \"conotruncal\"[tiab] OR \"outflow tract\"[tiab] OR \"atrioventricular septal defect\"[tiab] OR \"coarctation\"[tiab] OR \"GATA4-related congenital heart disease with or without pancreatic hypoplasia or diabetes\"[tiab] OR \"atrial septal defect 2\"[tiab] OR \"tetralogy of fallot\"[tiab]) NOT preprint[pt] NOT review[pt]"
+    # `batch` per paper is what `batch` must produce; run-chain.sh compares it to batches.json.
+    expected_batches: {"01": [92000001, 92000002], "02": [92000003, 92000004], "03": [92000005, 92000006]}
+    escalate: 92000010      # an audited not_human_genetics hit the check includes (escalation scenario)
+    papers:
+      - pmid: 92000001
+        year: 2015
+        title: Synthetic test paper 1, a family with an atrial septal defect
+        abstract: >-
+          SYNTHETIC TEST DATA, not a real report. We describe a synthetic family in which three relatives
+          share a heterozygous GATA4 variant. All three relatives had an atrial septal defect. The variant
+          segregated with the defect in this family and no other cardiac phenotype was recorded. Targeted
+          sequencing was used for all relatives.
+        triage: &incl {screen: [included, none, "A synthetic human family with a GATA4 variant and a septal defect."], check: [included, none, "Agreed: a synthetic human report on GATA4 and a heart defect."]}
+        study_type: family_linkage
+        reading: abstract only; a single synthetic family
+      - pmid: 92000002
+        year: 2016
+        title: Synthetic test paper 2, a screen of probands with a ventricular septal defect
+        abstract: >-
+          SYNTHETIC TEST DATA, not a real report. We screened GATA4 in 82 synthetic probands with a
+          ventricular septal defect. Three probands carried a heterozygous GATA4 variant. Targeted sequencing
+          was used for all probands and no control group was included in this synthetic study.
+        triage: *incl
+        study_type: cohort_sequencing
+        reading: abstract only; one synthetic screening cohort
+      - pmid: 92000003
+        year: 2018
+        title: Synthetic test paper 3, a newborn with tetralogy of Fallot
+        abstract: >-
+          SYNTHETIC TEST DATA, not a real report. A synthetic newborn presented with tetralogy of Fallot and
+          carried a heterozygous GATA4 variant. The proband was studied by exome sequencing. The parents were
+          not tested, so the origin of the variant is not known in this synthetic report.
+        triage: *incl
+        study_type: case_report
+        reading: abstract only; one synthetic proband
+      - pmid: 92000004
+        year: 2019
+        title: Synthetic test paper 4, two screens of probands with an atrial septal defect
+        abstract: >-
+          SYNTHETIC TEST DATA, not a real report. We screened GATA4 in 60 synthetic probands with an atrial
+          septal defect by exome sequencing and found four carriers. In a second, independent replication
+          cohort of 40 synthetic probands, GATA4 was screened by targeted sequencing and one carrier was
+          found. Both synthetic cohorts had no control group.
+        triage: *incl
+        study_type: cohort_sequencing
+        reading: abstract only; two synthetic screening cohorts
+      - pmid: 92000005
+        year: 2020
+        title: Synthetic test paper 5, a heart tissue expression panel
+        abstract: >-
+          SYNTHETIC TEST DATA, not a real report. GATA4 is named here only as a reference gene in a synthetic
+          expression panel of heart tissue. No patient carried a GATA4 variant and no patient was screened for
+          one in this synthetic study.
+        triage: *incl
+        reader_exclude: {reason: no_finding_in_gene, note: "Synthetic: the abstract names GATA4 only as a reference gene; no patient or variant is reported."}
+      - pmid: 92000006
+        year: 2021
+        title: Synthetic test paper 6, a screen of probands with tetralogy of Fallot
+        abstract: >-
+          SYNTHETIC TEST DATA, not a real report. We screened GATA4 in 150 synthetic probands with tetralogy
+          of Fallot by exome sequencing. Five probands carried a heterozygous GATA4 variant. The synthetic
+          study had no control group.
+        triage: *incl
+        study_type: cohort_sequencing
+        reading: abstract only; one synthetic screening cohort
+      # Eight synthetic non-human reports: a trusted class large enough (8 > 5) for the audit to sample.
+      - {pmid: 92000007, year: 2014, title: "Synthetic test paper 7, a mouse model", abstract: "SYNTHETIC TEST DATA, not a real report. A synthetic mouse line lacking Gata4 had a thin ventricular wall. No human subject was studied.", triage: &nhg {screen: [excluded, not_human_genetics, "A synthetic mouse model, not a human report."], check: [excluded, not_human_genetics, "Agreed: a synthetic animal model."]}}
+      - {pmid: 92000008, year: 2014, title: "Synthetic test paper 8, a zebrafish model", abstract: "SYNTHETIC TEST DATA, not a real report. A synthetic zebrafish mutant for gata4 had a shortened heart tube. No human subject was studied.", triage: *nhg}
+      - {pmid: 92000009, year: 2014, title: "Synthetic test paper 9, a chick model", abstract: "SYNTHETIC TEST DATA, not a real report. Synthetic chick embryos given a Gata4 knock-down had a delayed heart looping. No human subject was studied.", triage: *nhg}
+      - {pmid: 92000010, year: 2015, title: "Synthetic test paper 10, a rat model", abstract: "SYNTHETIC TEST DATA, not a real report. A synthetic rat cohort given a Gata4 inhibitor showed a dilated ventricle. No human subject was studied.", triage: *nhg}
+      - {pmid: 92000011, year: 2015, title: "Synthetic test paper 11, a frog model", abstract: "SYNTHETIC TEST DATA, not a real report. Synthetic frog embryos injected with gata4 RNA formed an extra heart field. No human subject was studied.", triage: *nhg}
+      - {pmid: 92000012, year: 2016, title: "Synthetic test paper 12, a pig model", abstract: "SYNTHETIC TEST DATA, not a real report. A synthetic pig line with a Gata4 variant had a small septal defect. No human subject was studied.", triage: *nhg}
+      - {pmid: 92000013, year: 2016, title: "Synthetic test paper 13, a fly model", abstract: "SYNTHETIC TEST DATA, not a real report. A synthetic fly mutant for the gata4 homolog had a short heart tube. No human subject was studied.", triage: *nhg}
+      - {pmid: 92000014, year: 2017, title: "Synthetic test paper 14, a cell line model", abstract: "SYNTHETIC TEST DATA, not a real report. A synthetic mouse cell line over-expressing Gata4 beat faster. No human subject was studied.", triage: *nhg}
+      # Two reports on another condition (a risky class: its exclusions always go to the check) and one
+      # that never reaches the gene (also risky).
+      - {pmid: 92000015, year: 2017, title: "Synthetic test paper 15, a cardiomyopathy report", abstract: "SYNTHETIC TEST DATA, not a real report. A synthetic adult presented with dilated cardiomyopathy and carried a GATA4 variant. No congenital heart defect was present.", triage: {screen: [excluded, not_chd, "A synthetic adult cardiomyopathy, not a congenital defect."], check: [excluded, not_chd, "Agreed: no congenital heart defect in this synthetic report."]}}
+      - {pmid: 92000016, year: 2018, title: "Synthetic test paper 16, a diabetes report", abstract: "SYNTHETIC TEST DATA, not a real report. A synthetic proband with early-onset diabetes carried a GATA4 variant. No heart defect was reported.", triage: {screen: [excluded, not_chd, "A synthetic diabetes report with no heart defect."], check: [excluded, not_chd, "Agreed: no heart defect reported."]}}
+      - {pmid: 92000017, year: 2019, title: "Synthetic test paper 17, a transcription factor review of another gene", abstract: "SYNTHETIC TEST DATA, not a real report. A synthetic family with a congenital heart defect carried a variant in another gene. GATA4 was sequenced and no variant was found.", triage: {screen: [excluded, no_finding_in_gene, "A synthetic report whose variant is in another gene."], check: [excluded, no_finding_in_gene, "Agreed: the synthetic variant is in another gene."]}}
+      # PubMed holds no abstract for this record: a thin hit, so the screen's exclusion always goes to the check.
+      - {pmid: 92000018, year: 2020, title: "Synthetic test paper 18, a record without an abstract", abstract: null, triage: {screen: [excluded, other, "Synthetic: no abstract to read."], check: [excluded, other, "Agreed: a synthetic record with no abstract to read."]}}
+    findings:   # what the readers write. `by`: both (default), blind (only the blind reader), extract.
+      - name: g1
+        carriers: [0, 1, 0]   # [de_novo, inherited, origin_unknown]
+        paper: 92000001
+        design: family_segregation
+        count_unit: families
+        screened: 1
+        methods: [targeted_sequencing]
+        phenotypes: [HP:0001631]
+        lesion_groups: [septal]
+        summary: One synthetic family had three relatives with an atrial septal defect and a shared heterozygous GATA4 variant.
+        evidence:
+          - {field: design, quote: three relatives share a heterozygous GATA4 variant}
+          - {field: phenotypes, quote: All three relatives had an atrial septal defect}
+      - name: g2
+        carriers: [0, 0, 3]   # [de_novo, inherited, origin_unknown]
+        paper: 92000002
+        design: cohort_screen
+        count_unit: probands
+        screened: 82
+        # The first reader miscounts; the blind reader's 82 is what the abstract says. The judge settles it.
+        extract_screened: 80
+        judge: {field: screened, decision: second, quote: We screened GATA4 in 82 synthetic probands}
+        methods: [targeted_sequencing]
+        phenotypes: [HP:0001629]
+        lesion_groups: [septal]
+        summary: A synthetic screen of 82 probands with a ventricular septal defect found three heterozygous GATA4 carriers.
+        evidence:
+          - {field: design, quote: We screened GATA4 in 82 synthetic probands}
+          - {field: screened, quote: We screened GATA4 in 82 synthetic probands}
+      - name: g3
+        carriers: [0, 0, 1]   # [de_novo, inherited, origin_unknown]
+        paper: 92000003
+        design: case_report
+        count_unit: probands
+        screened: 1
+        methods: [exome]
+        phenotypes: [HP:0001636]
+        lesion_groups: [conotruncal]
+        summary: A synthetic newborn with tetralogy of Fallot carried a heterozygous GATA4 variant of unknown origin.
+        evidence:
+          - {field: design, quote: A synthetic newborn presented with tetralogy of Fallot}
+          - {field: methods, quote: The proband was studied by exome sequencing}
+      - name: g4a
+        carriers: [0, 0, 4]   # [de_novo, inherited, origin_unknown]
+        paper: 92000004
+        design: cohort_screen
+        count_unit: probands
+        screened: 60
+        methods: [exome]
+        phenotypes: [HP:0001631]
+        lesion_groups: [septal]
+        summary: A synthetic exome screen of 60 probands with an atrial septal defect.
+        evidence:
+          - {field: design, quote: We screened GATA4 in 60 synthetic probands with an atrial}
+          - {field: methods, quote: by exome sequencing}
+      - name: g4b
+        carriers: [0, 0, 1]   # [de_novo, inherited, origin_unknown]
+        paper: 92000004
+        by: blind              # only the blind reader reports the replication cohort; the judge adopts it
+        design: cohort_screen
+        count_unit: probands
+        screened: 40
+        methods: [targeted_sequencing]
+        phenotypes: [HP:0001631]
+        lesion_groups: [septal]
+        summary: A second, independent synthetic cohort of 40 probands screened by targeted sequencing.
+        evidence:
+          - {field: design, quote: "In a second, independent replication cohort of 40 synthetic"}
+          - {field: methods, quote: GATA4 was screened by targeted sequencing}
+        judge: {field: finding, decision: second, quote: "In a second, independent replication cohort of 40 synthetic"}
+      - name: g6
+        carriers: [0, 0, 5]   # [de_novo, inherited, origin_unknown]
+        paper: 92000006
+        design: cohort_screen
+        count_unit: probands
+        screened: 150
+        methods: [exome]
+        phenotypes: [HP:0001636]
+        lesion_groups: [conotruncal]
+        summary: A synthetic exome screen of 150 probands with tetralogy of Fallot found five heterozygous GATA4 carriers.
+        evidence:
+          - {field: design, quote: We screened GATA4 in 150 synthetic probands with tetralogy}
+          - {field: screened, quote: We screened GATA4 in 150 synthetic probands}
+  NKX2-5:
+    hgnc: HGNC:2488
+    # PubMed query the atlas builds for this gene (`chd-atlas literature target`); run-chain.sh checks it.
+    query: "(\"NKX2-5\"[tiab] OR \"CSX\"[tiab] OR \"NKX2E\"[tiab]) AND (\"Heart Defects, Congenital\"[mh] OR \"congenital heart\"[tiab] OR \"heart defect\"[tiab] OR \"heart defects\"[tiab] OR \"cardiac defect\"[tiab] OR \"cardiac defects\"[tiab] OR \"heart malformation\"[tiab] OR \"heart malformations\"[tiab] OR \"cardiac malformation\"[tiab] OR \"cardiac malformations\"[tiab] OR \"septal defect\"[tiab] OR \"septal defects\"[tiab] OR \"tetralogy of Fallot\"[tiab] OR \"transposition of the great arteries\"[tiab] OR \"hypoplastic left heart\"[tiab] OR \"heterotaxy\"[tiab] OR \"conotruncal\"[tiab] OR \"outflow tract\"[tiab] OR \"atrioventricular septal defect\"[tiab] OR \"coarctation\"[tiab] OR \"NKX2.5-related congenital, conduction and myopathic heart disease\"[tiab] OR \"atrial septal defect 7\"[tiab] OR \"conotruncal heart malformations\"[tiab] OR \"familial bicuspid aortic valve\"[tiab] OR \"tetralogy of fallot\"[tiab]) NOT preprint[pt] NOT review[pt]"
+    expected_batches: {"01": [93000001, 93000002]}
+    papers:
+      - pmid: 93000001
+        year: 2017
+        title: Synthetic test paper 101, a screen of probands with an atrial septal defect
+        abstract: >-
+          SYNTHETIC TEST DATA, not a real report. We screened NKX2-5 in 70 synthetic probands with an atrial
+          septal defect by targeted sequencing. Two probands carried a heterozygous NKX2-5 variant and had
+          a conduction defect.
+        triage: {screen: [included, none, "A synthetic human screen of NKX2-5 in probands with a septal defect."], check: [included, none, "Agreed: a synthetic human report on NKX2-5."]}
+        study_type: cohort_sequencing
+        reading: abstract only; one synthetic screening cohort
+      - pmid: 93000002
+        year: 2019
+        title: Synthetic test paper 102, a family with a septal defect
+        abstract: >-
+          SYNTHETIC TEST DATA, not a real report. A synthetic family with a ventricular septal defect carried
+          a heterozygous NKX2-5 variant in two affected relatives. Exome sequencing was used.
+        triage: {screen: [included, none, "A synthetic human family with an NKX2-5 variant."], check: [included, none, "Agreed: a synthetic human family report on NKX2-5."]}
+        study_type: family_linkage
+        reading: abstract only; a single synthetic family
+      - {pmid: 93000003, year: 2016, title: "Synthetic test paper 103, a mouse model", abstract: "SYNTHETIC TEST DATA, not a real report. A synthetic mouse line lacking Nkx2-5 had an abnormal heart tube. No human subject was studied.", triage: {screen: [excluded, not_human_genetics, "A synthetic mouse model, not a human report."], check: [excluded, not_human_genetics, "Agreed: a synthetic animal model."]}}
+      - {pmid: 93000004, year: 2018, title: "Synthetic test paper 104, a thyroid report", abstract: "SYNTHETIC TEST DATA, not a real report. A synthetic proband with a thyroid disorder carried an NKX2-5 variant. No heart defect was reported.", triage: {screen: [excluded, not_chd, "A synthetic thyroid report with no heart defect."], check: [excluded, not_chd, "Agreed: no heart defect reported."]}}
+      - {pmid: 93000005, year: 2020, title: "Synthetic test paper 105, a narrative summary", abstract: "SYNTHETIC TEST DATA, not a real report. This synthetic narrative summary describes what a made-up literature says about NKX2-5.", triage: {screen: [excluded, review_article, "A synthetic narrative summary, not a primary report."], check: [excluded, review_article, "Agreed: a synthetic summary of other reports."]}}
+    findings:
+      - name: n1
+        carriers: [0, 0, 2]   # [de_novo, inherited, origin_unknown]
+        paper: 93000001
+        design: cohort_screen
+        count_unit: probands
+        screened: 70
+        methods: [targeted_sequencing]
+        phenotypes: [HP:0001631]
+        lesion_groups: [septal]
+        summary: A synthetic screen of 70 probands with an atrial septal defect found two heterozygous NKX2-5 carriers.
+        evidence:
+          - {field: design, quote: We screened NKX2-5 in 70 synthetic probands}
+          - {field: methods, quote: by targeted sequencing}
+      - name: n2
+        carriers: [0, 1, 0]   # [de_novo, inherited, origin_unknown]
+        paper: 93000002
+        design: family_segregation
+        count_unit: families
+        screened: 1
+        methods: [exome]
+        phenotypes: [HP:0001629]
+        lesion_groups: [septal]
+        summary: One synthetic family had two relatives with a ventricular septal defect and a shared heterozygous NKX2-5 variant.
+        evidence:
+          - {field: design, quote: A synthetic family with a ventricular septal defect carried}
+          - {field: methods, quote: Exome sequencing was used}
