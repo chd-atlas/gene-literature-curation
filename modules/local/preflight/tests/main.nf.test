@@ -1,0 +1,49 @@
+// Needs CHD_ATLAS_ROOT (an atlas checkout) and the curator venv's bin on PATH.
+
+nextflow_process {
+
+    name "Test Process PREFLIGHT"
+    script "../main.nf"
+    process "PREFLIGHT"
+    tag "modules"
+    tag "modules_local"
+    tag "preflight"
+
+    test("an alias resolves to its approved symbol, and auto gives no shadow on the fake site") {
+        when {
+            process {
+                """
+                input[0] = System.getenv('CHD_ATLAS_ROOT')
+                input[1] = file("\${projectDir}/tests/data/site/fake.yaml")
+                input[2] = ['HTX1', 'MMP21']
+                input[3] = 'auto'
+                """
+            }
+        }
+        then {
+            assert process.success
+            def pf = new groovy.json.JsonSlurper().parse(process.out.json[0] as File)
+            assert pf.genes == [HTX1: 'ZIC3', MMP21: 'MMP21']
+            assert pf.shadow == false
+            assert pf.roles.keySet().sort() == ['blind-read', 'extract', 'judge', 'triage-check', 'triage-screen']
+            assert pf.roles.extract == [kind: 'fake', model: 'fake-reader-a', key_env: null]
+        }
+    }
+
+    test("triage_shadow true records shadow") {
+        when {
+            process {
+                """
+                input[0] = System.getenv('CHD_ATLAS_ROOT')
+                input[1] = file("\${projectDir}/tests/data/site/fake.yaml")
+                input[2] = ['MMP21']
+                input[3] = 'true'
+                """
+            }
+        }
+        then {
+            assert process.success
+            assert new groovy.json.JsonSlurper().parse(process.out.json[0] as File).shadow == true
+        }
+    }
+}

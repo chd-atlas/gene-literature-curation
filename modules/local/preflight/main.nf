@@ -1,0 +1,68 @@
+process PREFLIGHT {
+    label 'process_single'
+    // A refusal (exit 2) stops the whole run: nothing else may start on a gene the atlas does not know.
+    errorStrategy 'terminate'
+
+    container 'ghcr.io/chd-atlas/curator@sha256:025ced7b7c8895c282bd7959fe3f4eb88ec4fe14f01456b8775a773581e74209'
+
+    input:
+    val atlas           // the absolute atlas path, never staged
+    path site_config
+    val genes           // the genes as typed in the samplesheet
+    val triage_shadow   // 'auto' or 'true'
+
+    output:
+    path 'preflight.json', emit: json
+
+    script:
+    def typed = genes.collect { "'${it}'" }.join(' ')
+    """
+    export PYTHONPATH='${atlas}/src'
+    export CHD_ATLAS_SRC='${atlas}/src'
+    ATLAS_CLI="\${CHD_ATLAS_CLI:-${atlas}/.venv/bin/chd-atlas}"
+
+    # The interpreter of the environment chd-curator lives in, so the site is read by curator's own loader.
+    CURATOR="\$(command -v chd-curator)"
+    SHEBANG="\$(head -n 1 "\$CURATOR" | sed 's/^#!//')"
+    set -- \$SHEBANG
+    case "\$1" in */env) PY="\$2" ;; *) PY="\$1" ;; esac
+
+    : > genes.tsv
+    i=0
+    for g in ${typed}; do
+        i=\$((i + 1))
+        if ! "\$ATLAS_CLI" literature target "\$g" --root '${atlas}' > "target.\$i.json" 2> "target.\$i.err"; then
+            echo "gene \$g: \$(cat "target.\$i.json" "target.\$i.err")" >&2
+            exit 2
+        fi
+        printf '%s\\t%s\\n' "\$g" "target.\$i.json" >> genes.tsv
+    done
+
+    SHADOW=false
+    if [ '${triage_shadow}' = true ]; then
+        SHADOW=true
+        chd-curator check-site --site '${site_config}' --shadow-role triage-screen >&2 || exit 2
+    elif ! chd-curator check-site --site '${site_config}' >&2; then
+        chd-curator check-site --site '${site_config}' --shadow-role triage-screen >&2 || exit 2
+        SHADOW=true
+    fi
+
+    "\$PY" - "\$SHADOW" '${site_config}' <<'PYEOF'
+    import json, sys
+    from pathlib import Path
+    from chd_curator.site import load_site
+
+    genes = {}
+    for line in Path("genes.tsv").read_text().splitlines():
+        typed, target = line.split("\\t")
+        genes[typed] = json.loads(Path(target).read_text())["symbol"]
+    site = load_site(Path(sys.argv[2]))
+    roles = {
+        name: {"kind": b.kind, "model": b.model, "key_env": b.key_env}
+        for name, b in sorted(site.roles.items())
+    }
+    out = {"genes": genes, "shadow": sys.argv[1] == "true", "roles": roles}
+    Path("preflight.json").write_text(json.dumps(out, indent=2, sort_keys=True) + "\\n")
+    PYEOF
+    """
+}

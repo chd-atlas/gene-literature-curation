@@ -9,7 +9,6 @@
 */
 
 include { UTILS_NFSCHEMA_PLUGIN     } from '../../nf-core/utils_nfschema_plugin'
-include { paramsSummaryMap          } from 'plugin/nf-schema'
 include { samplesheetToList         } from 'plugin/nf-schema'
 include { paramsHelp                } from 'plugin/nf-schema'
 include { completionSummary         } from '../../nf-core/utils_nfcore_pipeline'
@@ -85,25 +84,16 @@ workflow PIPELINE_INITIALISATION {
     // Create channel from input file provided through params.input
     //
 
-    channel
+    // One row per gene: [ meta(gene, mode, fields, start_at), state folder or null ].
+    // Every rule the schema can express is refused here, before any process runs.
+    ch_samplesheet = channel
         .fromList(samplesheetToList(input, "${projectDir}/assets/schema_input.json"))
-        .map {
-            meta, fastq_1, fastq_2 ->
-                if (!fastq_2) {
-                    return [ meta.id, meta + [ single_end:true ], [ fastq_1 ] ]
-                } else {
-                    return [ meta.id, meta + [ single_end:false ], [ fastq_1, fastq_2 ] ]
-                }
+        .map { row ->
+            def meta  = row[0]
+            def state = row.size() > 1 && row[1] ? row[1] : null
+            [ [ gene: meta.gene, typed: meta.gene, mode: meta.mode ?: 'new', fields: meta.fields ?: null,
+                start_at: meta.start_at ?: 'search' ], state ]
         }
-        .groupTuple()
-        .map { samplesheet ->
-            validateInputSamplesheet(samplesheet)
-        }
-        .map {
-            meta, fastqs ->
-                return [ meta, fastqs.flatten() ]
-        }
-        .set { ch_samplesheet }
 
     emit:
     samplesheet = ch_samplesheet
@@ -144,16 +134,99 @@ workflow PIPELINE_COMPLETION {
 */
 
 //
-// Validate channels from input samplesheet
+// The checks that need the atlas's own answer about each gene (PREFLIGHT's preflight.json).
+// Takes every samplesheet row in order. Returns [ error: <message> ] for the first refusal,
+// naming the 1-based row and the column, or [ rows: [ [ meta, state ], ... ] ] with `gene` set
+// to the approved symbol and `shadow` and `run_id` added. The caller throws the message: an
+// exception thrown inside an imported function reaches the user as an InvocationTargetException
+// with the message hidden in the log.
 //
-def validateInputSamplesheet(input) {
-    def (metas, fastqs) = input[1..2]
-
-    // Check that multiple runs of the same sample are of the same datatype i.e. single-end / paired-end
-    def endedness_ok = metas.collect{ meta -> meta.single_end }.unique().size == 1
-    if (!endedness_ok) {
-        error("Please check input samplesheet -> Multiple runs of a sample must be of the same datatype i.e. single-end or paired-end: ${metas[0].id}")
+def checkRows(rows, preflight, run_id) {
+    def genes = new groovy.json.JsonSlurper().parseText(preflight.text)
+    def seen  = [:]
+    def out   = []
+    for (int i = 0; i < rows.size(); i++) {
+        def n        = i + 1
+        def meta     = rows[i][0]
+        def state    = rows[i][1]
+        def approved = genes.genes[meta.typed]
+        if (!approved) {
+            return [ error: "row ${n}, column 'gene': '${meta.typed}' was not resolved by the atlas" ]
+        }
+        if (seen.containsKey(approved)) {
+            return [ error: "row ${n}, column 'gene': '${meta.typed}' is ${approved}, which row ${seen[approved]} already names" ]
+        }
+        seen[approved] = n
+        if (state) {
+            def problem = checkStateFolder(n, approved, file(state))
+            if (problem) {
+                return [ error: problem ]
+            }
+        }
+        out << [ meta + [ gene: approved, shadow: genes.shadow, run_id: run_id ], state ]
     }
+    return [ rows: out ]
+}
 
-    return [ metas[0], fastqs ]
+//
+// A state folder `chd-curator export-state` wrote must be for this gene: its literature file
+// and its one run folder name the approved symbol. Returns the refusal, or null.
+//
+def checkStateFolder(n, approved, state) {
+    def lit   = state.resolve('curation/literature')
+    def runs  = state.resolve('local/literature/runs')
+    def named = []
+    if (lit.isDirectory()) {
+        for (f in lit.listFiles()) {
+            if (f.name.endsWith('.yaml')) {
+                named << [ f.name - '.yaml', 'literature file' ]
+            }
+        }
+    }
+    if (!runs.isDirectory()) {
+        return "row ${n}, column 'state': ${state} has no local/literature/runs folder (start_at batch needs the run)"
+    }
+    def dirs = runs.listFiles().findAll { it.isDirectory() }
+    if (dirs.size() != 1) {
+        return "row ${n}, column 'state': ${state} must hold exactly one run folder under local/literature/runs, found ${dirs.size()}"
+    }
+    named << [ dirs[0].name, 'run folder' ]
+    for (pair in named) {
+        if (pair[0] != approved) {
+            return "row ${n}, column 'state': the ${pair[1]} in ${state} is for ${pair[0]}, but gene ${approved} was asked for"
+        }
+    }
+    return null
+}
+
+//
+// The run id: params.run_id, else nf- plus 12 hex digits of the session id, which -resume keeps.
+//
+def runId(run_id, session_id) {
+    return run_id ?: 'nf-' + session_id.toString().replace('-', '').take(12)
+}
+
+//
+// The atlas HEAD on the launch host, or null with a warning (BASE fills a commit the curator image cannot read).
+//
+def atlasHead(atlas) {
+    try {
+        def proc = [ 'git', '-C', atlas, 'rev-parse', 'HEAD' ].execute()
+        def text = proc.text.trim()
+        if (proc.waitFor() == 0 && text ==~ /[0-9a-f]{40}/) {
+            return text
+        }
+    } catch (Exception e) {
+        // fall through to the warning
+    }
+    log.warn "could not read the atlas HEAD with git in ${atlas}; base.json will carry a null commit when the curator image has no git"
+    return null
+}
+
+//
+// sha256 (hex) of a file's bytes.
+//
+def sha256Hex(path) {
+    def md = java.security.MessageDigest.getInstance('SHA-256')
+    return md.digest(path.bytes).collect { String.format('%02x', it & 0xff) }.join('')
 }

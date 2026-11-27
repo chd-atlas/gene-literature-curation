@@ -2,32 +2,114 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "https://raw.githubusercontent.com/chd-atlas/literature-pipeline/master/assets/schema_input.json",
     "title": "chd-atlas/literature-pipeline pipeline - params.input schema",
-    "description": "Schema for the file provided with params.input",
+    "description": "Schema for the file provided with params.input: one row per gene",
     "type": "array",
     "items": {
         "type": "object",
         "properties": {
-            "sample": {
+            "gene": {
                 "type": "string",
-                "pattern": "^\\S+$",
-                "errorMessage": "Sample name must be provided and cannot contain spaces",
-                "meta": ["id"]
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+                "errorMessage": "column 'gene' must be a gene symbol as typed (approved, alias or previous), with no spaces or quotes",
+                "meta": [
+                    "gene"
+                ]
             },
-            "fastq_1": {
+            "mode": {
                 "type": "string",
-                "format": "file-path",
-                "exists": true,
-                "pattern": "^([\\S\\s]*\\/)?[^\\s\\/]+\\.f(ast)?q\\.gz$",
-                "errorMessage": "FastQ file for reads 1 must be provided, cannot contain spaces and must have extension '.fq.gz' or '.fastq.gz'"
+                "enum": [
+                    "new",
+                    "backfill"
+                ],
+                "default": "new",
+                "errorMessage": "column 'mode' must be 'new' or 'backfill' ('reread' is not available: curator v0.1.0's batch cannot plan a reread yet)",
+                "meta": [
+                    "mode"
+                ]
             },
-            "fastq_2": {
+            "fields": {
                 "type": "string",
-                "format": "file-path",
+                "pattern": "^[A-Za-z0-9_]+(,[A-Za-z0-9_]+)*$",
+                "errorMessage": "column 'fields' must be comma-separated Finding field names",
+                "meta": [
+                    "fields"
+                ]
+            },
+            "start_at": {
+                "type": "string",
+                "enum": [
+                    "search",
+                    "batch"
+                ],
+                "default": "search",
+                "errorMessage": "column 'start_at' must be 'search' or 'batch' (fix rounds, start_at 'judge', are not part of this pipeline yet)",
+                "meta": [
+                    "start_at"
+                ]
+            },
+            "state": {
+                "type": "string",
+                "format": "directory-path",
                 "exists": true,
-                "pattern": "^([\\S\\s]*\\/)?[^\\s\\/]+\\.f(ast)?q\\.gz$",
-                "errorMessage": "FastQ file for reads 2 cannot contain spaces and must have extension '.fq.gz' or '.fastq.gz'"
+                "errorMessage": "column 'state' must be an existing folder that `chd-curator export-state` wrote"
             }
         },
-        "required": ["sample", "fastq_1"]
+        "required": [
+            "gene"
+        ],
+        "allOf": [
+            {
+                "if": {
+                    "properties": {
+                        "mode": {
+                            "const": "backfill"
+                        }
+                    },
+                    "required": [
+                        "mode"
+                    ]
+                },
+                "then": {
+                    "required": [
+                        "fields"
+                    ],
+                    "errorMessage": "column 'fields' is required when mode is 'backfill'"
+                },
+                "else": {
+                    "not": {
+                        "required": [
+                            "fields"
+                        ]
+                    },
+                    "errorMessage": "column 'fields' is allowed only when mode is 'backfill'"
+                }
+            },
+            {
+                "if": {
+                    "properties": {
+                        "start_at": {
+                            "const": "batch"
+                        }
+                    },
+                    "required": [
+                        "start_at"
+                    ]
+                },
+                "then": {
+                    "required": [
+                        "state"
+                    ],
+                    "errorMessage": "column 'state' is required when start_at is 'batch'"
+                },
+                "else": {
+                    "not": {
+                        "required": [
+                            "state"
+                        ]
+                    },
+                    "errorMessage": "column 'state' is allowed only when start_at is 'batch'"
+                }
+            }
+        ]
     }
 }

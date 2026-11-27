@@ -1,33 +1,139 @@
+// The start-up checks (the test profile's run and every refusal): what is refused, by whom, and what had already run.
+// Needs CHD_ATLAS_ROOT (an atlas checkout) and the curator venv's bin on PATH.
+// Every samplesheet and state folder below is written at test time under $outputDir.
+// (nf-test closures cannot see top-level helpers, so each block defines its own two lines.)
+
 nextflow_pipeline {
 
-    name "Test pipeline"
+    name "Start-up checks"
     script "../main.nf"
     tag "pipeline"
 
-    test("-profile test") {
-
+    test("a valid one-gene samplesheet runs PREFLIGHT, then BASE") {
         when {
             params {
+                input       = "${projectDir}/assets/samplesheet.csv"
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = "${projectDir}/tests/data/site/fake.yaml"
                 outdir = "$outputDir"
             }
         }
-
         then {
-            // stable_path: All files + folders in ${params.outdir}/ with a stable path (including file name)
-            def stable_path = getAllFilesFromDir(params.outdir, relative: true, includeDir: true, ignore: ['pipeline_info/*.{html,json,txt}'])
-            // stable_content: All files in ${params.outdir}/ with stable content
-            def stable_content = getAllFilesFromDir(params.outdir, ignoreFile: 'tests/.nftignore')
+            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            // stable_path: every file and folder of the outdir, but not the run's reports or versions.yml
+            def stable_path = getAllFilesFromDir("$outputDir", relative: true, includeDir: true, ignore: ['pipeline_info/*.{html,json,txt}', 'pipeline_info/*versions.yml'])
             assert workflow.success
-            assertAll(
-                { assert snapshot(
-                    // pipeline versions.yml file for multiqc from which Nextflow version is removed because we test pipelines on multiple Nextflow versions
-                    removeNextflowVersion("$outputDir/pipeline_info/literature-pipeline_software_mqc_versions.yml"),
-                    // All stable path name, with a relative path
-                    stable_path,
-                    // All files with stable contents
-                    stable_content
-                ).match() }
-            )
+            assert ran == ['BASE', 'PREFLIGHT']
+            assert snapshot(ran, stable_path).match()
+        }
+    }
+
+    test("unknown gene is rejected before any other process runs") {
+        when {
+            def sheet = { header, row -> def f = new File("$outputDir/in.csv"); f.parentFile.mkdirs(); f.text = "${header}\n${row}\n"; f.toString() }
+            def csv = sheet('gene', 'NOTAGENE')
+            params {
+                input       = csv
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = "${projectDir}/tests/data/site/fake.yaml"
+                outdir = "$outputDir"
+            }
+        }
+        then {
+            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert workflow.failed
+            assert ran == ['PREFLIGHT']
+            assert text.contains("gene NOTAGENE: ")
+            assert text.contains("'NOTAGENE' is not a known gene symbol")
+        }
+    }
+
+    test("start_at judge is refused at start") {
+        when {
+            def sheet = { header, row -> def f = new File("$outputDir/in.csv"); f.parentFile.mkdirs(); f.text = "${header}\n${row}\n"; f.toString() }
+            def csv = sheet('gene,start_at', 'MMP21,judge')
+            params {
+                input       = csv
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = "${projectDir}/tests/data/site/fake.yaml"
+                outdir = "$outputDir"
+            }
+        }
+        then {
+            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert workflow.failed
+            assert ran == []
+            assert text.contains("start_at")
+            assert text.contains("fix rounds")
+        }
+    }
+
+    test("a state folder from another gene is rejected") {
+        when {
+            def sheet = { header, row -> def f = new File("$outputDir/in.csv"); f.parentFile.mkdirs(); f.text = "${header}\n${row}\n"; f.toString() }
+            // Synthetic state folder: a minimal literature file and an empty run folder, both for TBX5.
+            file("$outputDir/state/curation/literature").mkdirs()
+            file("$outputDir/state/curation/literature/TBX5.yaml").text = "gene: TBX5\n"
+            file("$outputDir/state/local/literature/runs/TBX5/r1").mkdirs()
+            def csv = sheet('gene,start_at,state', "MMP21,batch,$outputDir/state")
+            params {
+                input       = csv
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = "${projectDir}/tests/data/site/fake.yaml"
+                outdir = "$outputDir"
+            }
+        }
+        then {
+            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert workflow.failed
+            assert ran == ['PREFLIGHT']
+            assert text.contains("row 1")
+            assert text.contains("TBX5") && text.contains("MMP21")
+        }
+    }
+
+    test("reread is refused at start") {
+        when {
+            def sheet = { header, row -> def f = new File("$outputDir/in.csv"); f.parentFile.mkdirs(); f.text = "${header}\n${row}\n"; f.toString() }
+            def csv = sheet('gene,mode', 'MMP21,reread')
+            params {
+                input       = csv
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = "${projectDir}/tests/data/site/fake.yaml"
+                outdir = "$outputDir"
+            }
+        }
+        then {
+            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert workflow.failed
+            assert ran == []
+            assert text.contains("reread")
+        }
+    }
+
+    test("an alias and its approved symbol in one samplesheet are refused as one gene") {
+        when {
+            def sheet = { header, row -> def f = new File("$outputDir/in.csv"); f.parentFile.mkdirs(); f.text = "${header}\n${row}\n"; f.toString() }
+            def csv = sheet('gene', 'ZIC3\nHTX1')
+            params {
+                input       = csv
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = "${projectDir}/tests/data/site/fake.yaml"
+                outdir = "$outputDir"
+            }
+        }
+        then {
+            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert workflow.failed
+            assert ran == ['PREFLIGHT']
+            assert text.contains("row 2")
+            assert text.contains("ZIC3")
         }
     }
 }

@@ -1,0 +1,20 @@
+{
+    "a valid one-gene samplesheet runs PREFLIGHT, then BASE": {
+        "content": [
+            [
+                "BASE",
+                "PREFLIGHT"
+            ],
+            [
+                "MMP21",
+                "MMP21/base.json",
+                "pipeline_info"
+            ]
+        ],
+        "timestamp": "2026-11-27T18:32:49.304885106",
+        "meta": {
+            "nf-test": "0.9.4",
+            "nextflow": "25.10.4"
+        }
+    }
+}
