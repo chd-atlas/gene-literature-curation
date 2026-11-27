@@ -230,3 +230,116 @@ def sha256Hex(path) {
     def md = java.security.MessageDigest.getInstance('SHA-256')
     return md.digest(path.bytes).collect { String.format('%02x', it & 0xff) }.join('')
 }
+
+//
+// The process each model role runs as. curator's `report` matches trace rows on these names, so the
+// map is fixed; the start-up checks decide a role's executor from the process it becomes.
+//
+def roleProcesses() {
+    return [
+        'triage-screen': 'TRIAGE_SCREEN',
+        'triage-check' : 'TRIAGE_CHECK',
+        'extract'      : 'EXTRACT',
+        'blind-read'   : 'BLIND_READ',
+        'judge'        : 'JUDGE',
+    ]
+}
+
+//
+// Whether a Nextflow secret of this name is defined. Asks the secrets provider for the entry and
+// keeps only whether it exists: the value is never read into a variable, a log line or a file.
+//
+def secretDefined(name) {
+    try {
+        return nextflow.secret.SecretsLoader.instance.load().getSecret(name) != null
+    } catch (Exception e) {
+        return false
+    }
+}
+
+//
+// Whether a withLabel / withName selector pattern matches a string: a regular expression that must
+// match the whole string, `|` alternatives inside it, and a leading `!` negating it.
+//
+def selectorMatches(pattern, value) {
+    def negated = pattern.startsWith('!')
+    def regex   = negated ? pattern.substring(1) : pattern
+    def hit     = value ==~ regex
+    return negated ? !hit : hit
+}
+
+//
+// The executor one process gets from a session's `process` config scope, or null when it cannot be
+// decided (an executor that is not a plain string, a selector whose regular expression does not
+// compile). Nextflow's order: the generic `process.executor` (default local), then withLabel
+// selectors, then withName selectors, a later selector over an earlier one. A withName selector is
+// tried against the simple name and the fully qualified one.
+//
+def executorOf(names, labels, process_scope) {
+    def scope = process_scope ?: [:]
+    def exec  = 'local'
+    if (scope.containsKey('executor')) {
+        if (!(scope.executor instanceof CharSequence)) {
+            return null
+        }
+        exec = scope.executor.toString()
+    }
+    try {
+        for (kind in ['withLabel', 'withName']) {
+            for (entry in scope.entrySet()) {
+                def key = entry.key.toString()
+                if (!key.startsWith(kind + ':') || !(entry.value instanceof Map)) {
+                    continue
+                }
+                def pattern = key.substring(kind.size() + 1).trim()
+                def values  = kind == 'withLabel' ? labels : names
+                if (values.any { selectorMatches(pattern, it as String) } && entry.value.containsKey('executor')) {
+                    if (!(entry.value.executor instanceof CharSequence)) {
+                        return null
+                    }
+                    exec = entry.value.executor.toString()
+                }
+            }
+        }
+    } catch (java.util.regex.PatternSyntaxException e) {
+        return null
+    }
+    return exec
+}
+
+//
+// The start-up checks that need what the site maps to (PREFLIGHT's preflight.json) and the session's
+// configuration: a claude_code role may not run in a container or under a non-local executor, and a
+// key a role names must be a defined Nextflow secret. `labels` maps a process name to its labels,
+// `config` is the session's config, `qualified` the prefix of fully qualified process names, and
+// `defined` answers whether a secret exists. Returns the first refusal, or null.
+//
+def checkSite(preflight, labels, config, qualified, defined) {
+    def roles   = new groovy.json.JsonSlurper().parseText(preflight.text).roles
+    def engines = [ 'docker', 'podman', 'singularity', 'apptainer', 'charliecloud', 'shifter', 'sarus' ]
+    for (entry in roleProcesses().entrySet()) {
+        def role = entry.key
+        def proc = entry.value
+        if (roles[role]?.kind != 'claude_code') {
+            continue
+        }
+        def on = engines.find { config[it]?.enabled?.toString() == 'true' }
+        if (on) {
+            return "role '${role}' maps to claude_code, which must run outside a container, but ${on} is enabled; a site that uses claude_code runs without a container engine"
+        }
+        def exec = executorOf([ proc, "${qualified}:${proc}".toString() ], labels[proc] ?: [], config.process)
+        if (exec == null) {
+            return "role '${role}' maps to claude_code but the executor of ${proc} cannot be decided from the configuration (a selector this check cannot evaluate); claude_code runs only under the local executor"
+        }
+        if (exec != 'local') {
+            return "role '${role}' maps to claude_code but its process ${proc} would run under the ${exec} executor; claude_code runs only under the local executor"
+        }
+    }
+    for (entry in roles.entrySet()) {
+        def key = entry.value.key_env
+        if (key && !defined(key)) {
+            return "role '${entry.key}' names key ${key}, which is not a defined Nextflow secret; define it with: nextflow secrets set ${key} <value>"
+        }
+    }
+    return null
+}

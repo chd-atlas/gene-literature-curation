@@ -6,7 +6,12 @@
 include { softwareVersionsToYAML } from '../subworkflows/nf-core/utils_nfcore_pipeline'
 include { PREFLIGHT              } from '../modules/local/preflight'
 include { BASE                   } from '../modules/local/base'
-include { checkRows; runId; atlasHead; sha256Hex } from '../subworkflows/local/utils_nfcore_literature-pipeline_pipeline'
+include { TRIAGE_SCREEN          } from '../modules/local/triage_screen'
+include { TRIAGE_CHECK           } from '../modules/local/triage_check'
+include { EXTRACT                } from '../modules/local/extract'
+include { BLIND_READ             } from '../modules/local/blind_read'
+include { JUDGE                  } from '../modules/local/judge'
+include { checkRows; checkSite; roleProcesses; secretDefined; runId; atlasHead; sha256Hex } from '../subworkflows/local/utils_nfcore_literature-pipeline_pipeline'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -40,6 +45,12 @@ workflow LITERATURE_PIPELINE {
         params.triage_shadow
     )
 
+    // The labels each model process declares (module.nf), which decide where a role's process may run
+    def meta_of_modules = nextflow.script.ScriptMeta.get(this)
+    def modelLabels = roleProcesses().values().collectEntries { name ->
+        [ name, meta_of_modules.getProcess(name).getProcessConfig().getLabels() ]
+    }
+
     // The checks that need preflight.json, then one BASE per gene
     def ch_checked = ch_samplesheet
         .collect(flat: false)
@@ -49,6 +60,12 @@ workflow LITERATURE_PIPELINE {
             def checked = checkRows(rows, preflight, run_id)
             if (checked.error) {
                 throw new nextflow.exception.AbortOperationException(checked.error)
+            }
+            // after the rows: a claude_code role placed under a non-local executor or a container, or a
+            // key that is not a defined secret, stops the run before any gene process (BASE) starts
+            def refusal = checkSite(preflight, modelLabels, session.config, 'CHDATLAS_LITERATURE_PIPELINE:LITERATURE_PIPELINE', { name -> secretDefined(name) })
+            if (refusal) {
+                throw new nextflow.exception.AbortOperationException(refusal)
             }
             checked.rows
         }

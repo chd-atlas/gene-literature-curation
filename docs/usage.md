@@ -50,6 +50,17 @@ TREATMENT_REP3,AEG588A6_S6_L004_R1_001.fastq.gz,
 
 An [example samplesheet](../assets/samplesheet.csv) has been provided with the pipeline.
 
+## Keys
+
+A model role whose backend needs a key names an environment variable in the site YAML (`key_env`); the pipeline supports two names, `ANTHROPIC_API_KEY` and `LLM_KEY`, and refuses any other at start. Define the one you use as a Nextflow secret, never in a file, a parameter or the environment:
+
+```bash
+nextflow secrets set ANTHROPIC_API_KEY <value>
+nextflow secrets set LLM_KEY <value>
+```
+
+Only the model process of a role whose backend names a key receives that secret (a task sees the one variable, nothing else); the code processes receive none. The run is refused before any gene is worked on when a key a role names is not a defined secret. A role mapped to `claude_code` needs no key but must run under the local executor and outside any container engine; the run is refused at start otherwise, naming the role.
+
 ## Running the pipeline
 
 The typical command for running the pipeline is as follows:

@@ -66,6 +66,13 @@ process PREFLIGHT {
         name: {"kind": b.kind, "model": b.model, "key_env": b.key_env}
         for name, b in sorted(site.roles.items())
     }
+    # Only two secret names are supported (docs/usage.md, Keys); a role naming any other is refused here,
+    # before a secret is looked up, so a misspelt name is not reported as "secret not defined".
+    allowed = ("ANTHROPIC_API_KEY", "LLM_KEY")
+    for name, role in roles.items():
+        if role["key_env"] is not None and role["key_env"] not in allowed:
+            print(f"role {name}: key_env '{role['key_env']}' is not one of {', '.join(allowed)}", file=sys.stderr)
+            sys.exit(2)
     out = {"genes": genes, "shadow": sys.argv[1] == "true", "roles": roles}
     Path("preflight.json").write_text(json.dumps(out, indent=2, sort_keys=True) + "\\n")
     PYEOF
