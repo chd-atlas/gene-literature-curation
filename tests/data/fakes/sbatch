@@ -2,10 +2,17 @@
 # A fake `sbatch`: logs argv, then RUNS the batch script at once, in the foreground, with the
 # --export variables (and SLURM_JOB_ID, SLURM_CPUS_PER_TASK) set and its output in --output. Prints
 # the job id with --parsable. The script's exit status is kept for the fake `sacct`.
+# Scripted behaviour, by files in $FAKE_CLUSTER/.fake:
+#   sbatch_exit   its content is an exit status: sbatch prints an error and exits with it, no job
+#   sbatch_junk   sbatch exits 0 and prints something that is not a job id
+#   sbatch_noop   the job is accepted (id printed) but its script is not run
+#   after-run     a bash snippet run after the script, with $ANS the answers path it was given
 set -u
 : "${FAKE_CLUSTER:?FAKE_CLUSTER: the folder standing in for the cluster}"
 dir="$FAKE_CLUSTER/.fake"; mkdir -p "$dir"
 { printf 'sbatch'; printf ' [%s]' "$@"; printf '\n'; } >> "$dir/argv.log"
+[[ -s "$dir/sbatch_exit" ]] && { echo "sbatch: error: fake failure" >&2; exit "$(cat "$dir/sbatch_exit")"; }
+[[ -e "$dir/sbatch_junk" ]] && { echo "Submitted batch job soon"; exit 0; }
 out=/dev/null; cpus=""; script=""
 while (( $# > 0 )); do
   case "$1" in
@@ -22,11 +29,18 @@ while (( $# > 0 )); do
     *) script="$1"; shift; break ;;
   esac
 done
+ANS=""
+for (( i = 1; i <= $#; i++ )); do [[ "${!i}" == --answers ]] && { j=$((i + 1)); ANS="${!j}"; }; done
 touch "$dir/jobs.log"
 id=$(( 7000 + $(wc -l < "$dir/jobs.log") + 1 ))
 echo "$id" >> "$dir/jobs.log"
 export SLURM_JOB_ID="$id"
 [[ -n "$cpus" ]] && export SLURM_CPUS_PER_TASK="$cpus"
-bash "$script" "$@" > "$out" 2>&1
-echo $? > "$dir/rc.$id"
+if [[ -e "$dir/sbatch_noop" ]]; then
+  echo 0 > "$dir/rc.$id"
+else
+  bash "$script" "$@" > "$out" 2>&1
+  echo $? > "$dir/rc.$id"
+fi
+[[ -f "$dir/after-run" ]] && source "$dir/after-run"
 echo "$id"

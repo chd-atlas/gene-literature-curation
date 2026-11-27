@@ -42,6 +42,11 @@ process CLUSTER_ASK {
     REMOTE_CURATOR=${sq(params.cluster_curator)}
     POLL=${sq(params.cluster_poll_seconds)}
     MODULES=${sq(params.cluster_modules ?: '')}
+    MODEL_FILE=${sq(params.cluster_model_file)}
+    LLAMA_SERVER=${sq(params.cluster_llama_server)}
+    MAX_EMPTY=${sq(params.cluster_max_empty_polls)}
+    RULES=${sq(rules)}
+    SITE=${sq(site_config)}
     DQ='"'
     DOL='\$'
     q() { printf '%q' "\$1"; }
@@ -56,22 +61,25 @@ process CLUSTER_ASK {
     # empty root is refused, a root holding only that file answers with the same rules_digest as the
     # atlas), so that is the whole root shipped: the cluster needs no atlas checkout.
     mkdir -p root/curator
-    cp ${sq(rules)} root/curator/curator-rules.md || fail "cannot read the rules file ${rules}" 2
+    cp "\$RULES" root/curator/curator-rules.md || fail "cannot read the rules file \$RULES" 2
 
     # A one-role site (triage-screen only, every field as given) written by curator's own loader.
     EXE="\$(command -v chd-curator)" || fail "chd-curator is not on PATH" 2
     FIRST="\$(head -n 1 "\$EXE")"
     case "\$FIRST" in "#!"*python*) PY="\${FIRST#??}"; PY="\${PY%% *}" ;; *) PY=python3 ;; esac
-    "\$PY" -m chd_curator.jobs site ${sq(site_config)} triage-screen http://127.0.0.1/v1 cluster-site.yaml || fail "cannot write the one-role site from ${site_config}" 2
+    "\$PY" -m chd_curator.jobs site "\$SITE" triage-screen http://127.0.0.1/v1 cluster-site.yaml || fail "cannot write the one-role site from \$SITE" 2
 
     ssh_ "mkdir -p -- \$(q "\$FOLDER")" || fail "ssh \$HOST: cannot create \$FOLDER"
     rsync -aL -- root ${sq(requests)} cluster-site.yaml "\$HOST:\$FOLDER/" || fail "rsync to \$HOST:\$FOLDER failed"
 
     EXPORT="ALL,ASK_SITE=\$FOLDER/cluster-site.yaml,ASK_ROLE=triage-screen"
-    EXPORT="\$EXPORT,MODEL_FILE=${params.cluster_model_file},CHD_CURATOR=\$REMOTE_CURATOR"
-    EXPORT="\$EXPORT,LLAMA_SERVER=${params.cluster_llama_server}"
+    EXPORT="\$EXPORT,MODEL_FILE=\$MODEL_FILE,CHD_CURATOR=\$REMOTE_CURATOR"
+    EXPORT="\$EXPORT,LLAMA_SERVER=\$LLAMA_SERVER"
     [ -n "\$MODULES" ] && EXPORT="\$EXPORT,CLUSTER_MODULES=\$MODULES"
     ANSWERS=${sq(answers)}
+    # A retry or -resume reuses this folder (it is keyed on the task hash): an answers file or sidecar left by an
+    # earlier job must never be fetched as this job's.
+    ssh_ "rm -f -- \$(q "\$FOLDER/\$ANSWERS") \$(q "\$FOLDER/\$ANSWERS.local-usage.json")" || fail "ssh \$HOST: cannot clear earlier answers in \$FOLDER"
     # \$SBATCH_ARGS is word-split on the cluster on purpose; every other value is quoted.
     SUBMIT="sbatch --parsable \$SBATCH_ARGS --output=\$(q "\$FOLDER/job.log") --export=\$(q "\$EXPORT")"
     SUBMIT="\$SUBMIT \${DQ}\${DOL}(\$(q "\$REMOTE_CURATOR") job-script cluster-ask.sbatch)\${DQ}"
@@ -82,17 +90,29 @@ process CLUSTER_ASK {
     case "\$JOB" in ''|*[!0-9]*) fail "sbatch on \$HOST printed no job id (got: \$JOB)" ;; esac
     echo "CLUSTER_ASK: submitted job \$JOB on \$HOST, folder \$FOLDER" >&2
 
-    # Poll until the job reaches a state that is not waiting or running.
+    # From here the job exists on the cluster: a cancelled task (TERM, INT) or a poll that cannot tell the job's state
+    # must not leave it running, so both cancel it first.
+    cancel() { ssh_ "scancel \$JOB" > /dev/null 2>&1 || true; echo "CLUSTER_ASK: asked \$HOST to cancel job \$JOB" >&2; }
+    abandon() { cancel; fail "\$1"; }
+    trap 'cancel; exit 143' TERM
+    trap 'cancel; exit 130' INT
+
+    # Poll until the job reaches a state that is not waiting or running. sacct can fail (ssh down) or answer nothing
+    # (the job is not in accounting): each is counted in a row and bounded.
     UNREAD=0
+    EMPTY=0
     while true; do
         if STATE="\$(ssh_ "sacct -j \$JOB -n -X -P -o State" | head -n 1)"; then UNREAD=0; else UNREAD=\$((UNREAD + 1)); STATE=""; fi
         STATE="\${STATE%% *}"
-        [ "\$UNREAD" -ge 5 ] && fail "job \$JOB: sacct on \$HOST failed \$UNREAD times in a row"
+        [ "\$UNREAD" -ge 5 ] && abandon "job \$JOB: sacct on \$HOST failed \$UNREAD times in a row"
+        if [ -z "\$STATE" ] && [ "\$UNREAD" -eq 0 ]; then EMPTY=\$((EMPTY + 1)); else EMPTY=0; fi
+        [ "\$EMPTY" -ge "\$MAX_EMPTY" ] && abandon "job \$JOB: sacct on \$HOST returned no state \$EMPTY times in a row"
         case "\$STATE" in
             ''|PENDING|RUNNING|CONFIGURING|COMPLETING|REQUEUED|RESIZING|SUSPENDED) sleep "\$POLL" ;;
             *) break ;;
         esac
     done
+    trap - TERM INT
 
     rsync -a "\$HOST:\$FOLDER/\$ANSWERS" "\$HOST:\$FOLDER/\$ANSWERS.local-usage.json" "\$HOST:\$FOLDER/job.log" . || true
     if [ "\$STATE" != COMPLETED ]; then
@@ -101,5 +121,10 @@ process CLUSTER_ASK {
     fi
     [ -s "\$ANSWERS" ] || fail "job \$JOB COMPLETED but \$ANSWERS did not come back from \$HOST:\$FOLDER"
     [ -s "\$ANSWERS.local-usage.json" ] || fail "job \$JOB COMPLETED but \$ANSWERS.local-usage.json did not come back"
+    # chd-curator ask writes one answers row per request, an error row included (its documented contract), so a
+    # different count means a short or foreign file.
+    WANT="\$(grep -c . ${sq(requests)} || true)"
+    GOT="\$(grep -c . "\$ANSWERS" || true)"
+    [ "\$GOT" -eq "\$WANT" ] || fail "job \$JOB: \$ANSWERS has \$GOT rows for \$WANT requests"
     """
 }

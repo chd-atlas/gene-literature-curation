@@ -233,11 +233,18 @@ in this repository.
    | `cluster_model_file` | the GGUF on the cluster |
    | `cluster_modules` | optional: space-separated modules the job loads first (no commas) |
    | `cluster_poll_seconds` | seconds between `sacct` polls (default 120) |
+   | `cluster_max_empty_polls` | how many polls in a row may return no state before the job is cancelled and the task fails (default 30) |
 
    The cluster needs curator installed once, in a virtual environment the site keeps (`cluster_curator` is its
    `chd-curator`), and a built `llama-server`. It needs no atlas checkout: what `chd-curator ask` reads under
    `--root` for this role is one file, `curator/curator-rules.md`, which the task copies from `--atlas` into a
    small root it ships with the requests (the answers' `rules_digest` is then the digest of the rules that ran).
+   If the task is cancelled (Ctrl-C, `-resume` after a kill, a Nextflow shutdown) the pipeline asks the cluster to
+   `scancel` the job it submitted; it does the same when `sacct` fails five times in a row or returns no state
+   `cluster_max_empty_polls` times in a row. A job killed outright (the Nextflow process or the machine dies without
+   running its handlers) is not cancelled: check `squeue` on the cluster. Before it submits, the task removes any
+   answers file left in its remote folder by an earlier try, and after the fetch it fails (exit 1) unless the
+   answers file has one row per request.
    The answer cache is not used on this route: nothing is read from it or added to it.
 
 For routes 2 and 3 the GGUF must be on a disk that is not memory-mapped from a network filesystem. The server is

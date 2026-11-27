@@ -165,6 +165,14 @@
                     "description": "Route 3: seconds between sacct polls.",
                     "fa_icon": "fas fa-server",
                     "hidden": true
+                },
+                "cluster_max_empty_polls": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "default": 30,
+                    "description": "Route 3: how many sacct polls in a row may return no state before the job is cancelled and the task fails.",
+                    "fa_icon": "fas fa-server",
+                    "hidden": true
                 }
             }
         },

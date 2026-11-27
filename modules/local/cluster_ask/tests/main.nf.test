@@ -128,7 +128,7 @@ nextflow_process {
         }
     }
 
-    test("cluster_modules are exported for the job to load first, and a comma in any exported value is refused") {
+    test("cluster_modules are exported to the job, which loads them first") {
         def dir = File.createTempDir()
         def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
         prep.waitFor()
@@ -192,6 +192,78 @@ nextflow_process {
             assert process.errorReport.contains('Command exit status:\n  2')
             assert process.errorReport.contains('params.cluster_modules must not contain a comma')
             assert !new File(dir, 'cluster/.fake/argv.log').exists()
+        }
+    }
+
+    // Every guard of the task, each by one scripted failure of a fake (tests/data/fakes: the files named in
+    // `files` go in <cluster_dir>/.fake/). Each case asserts the exit status and the message naming its cause.
+    def answersName = 'TBX5.triage-screen.answers.jsonl'
+    def cases = [
+        [name: 'a COMPLETED job whose answers file is gone', files: ['after-run': 'rm -f "$ANS"'], exit: 1,
+         msgs: ["job 7001 COMPLETED but ${answersName} did not come back"]],
+        [name: 'a COMPLETED job whose answers file is empty', files: ['after-run': ': > "$ANS"'], exit: 1,
+         msgs: ["job 7001 COMPLETED but ${answersName} did not come back"]],
+        [name: 'a COMPLETED job whose sidecar is gone', files: ['after-run': 'rm -f "$ANS.local-usage.json"'], exit: 1,
+         msgs: ["job 7001 COMPLETED but ${answersName}.local-usage.json did not come back"]],
+        [name: 'an answers file with fewer rows than requests', files: ['after-run': 'head -n 2 "$ANS" > "$ANS.t"; mv "$ANS.t" "$ANS"'], exit: 1,
+         msgs: ["job 7001: ${answersName} has 2 rows for 3 requests"]],
+        [name: 'answers fetched back that the job did not write (a stale file from an earlier try)', exit: 1,
+         files: ['sbatch_noop': '', 'states': 'COMPLETED\n',
+                 'after-rsync-up': """printf '{"key":"a"}\\n{"key":"b"}\\n{"key":"c"}\\n' > "\$DEST/${answersName}"; echo '{"cpus":1,"seconds":1,"job_id":null}' > "\$DEST/${answersName}.local-usage.json" """],
+         msgs: ["job 7001 COMPLETED but ${answersName} did not come back"]],
+        [name: 'a failed rsync back of a COMPLETED job', files: ['rsync_down_fail': ''], exit: 1,
+         msgs: ["job 7001 COMPLETED but ${answersName} did not come back"]],
+        [name: 'a failing sbatch', files: ['sbatch_exit': '3'], exit: 1, msgs: ['sbatch on testcluster failed'], lacks: ['sacct']],
+        [name: 'an sbatch that prints no job id', files: ['sbatch_junk': ''], exit: 1,
+         msgs: ['sbatch on testcluster printed no job id (got: Submitted batch job soon)'], lacks: ['sacct']],
+        [name: 'a sacct that fails five times in a row', files: ['sacct_fail': ''], exit: 1,
+         msgs: ['job 7001: sacct on testcluster failed 5 times in a row'], has: ['scancel [7001]'], sacct: 5],
+        [name: 'a sacct that returns no state, bounded by params.cluster_max_empty_polls', files: ['states': 'EMPTY\n'], exit: 1, maxEmpty: 3,
+         msgs: ['job 7001: sacct on testcluster returned no state 3 times in a row'], has: ['scancel [7001]'], sacct: 3],
+        [name: 'a task cancelled while the job runs asks the cluster to scancel it', files: ['states': 'KILLTASK\nCOMPLETED\n'], exit: 143,
+         msgs: ['asked testcluster to cancel job 7001'], has: ['scancel [7001]']],
+        [name: 'a failed rsync to the cluster', files: ['rsync_fail': ''], exit: 1, msgs: ['rsync to testcluster:'], lacks: ['sbatch', 'scancel']],
+        [name: 'an ssh that cannot create the remote folder', files: ['ssh_fail': 'mkdir'], exit: 1, msgs: ['cannot create'], lacks: ['rsync', 'sbatch']],
+        [name: 'an ssh that cannot clear earlier answers', files: ['ssh_fail': 'rm'], exit: 1, msgs: ['cannot clear earlier answers'], lacks: ['sbatch']],
+    ]
+    cases.each { c ->
+        test("guard: ${c.name} fails the task with exit ${c.exit}, naming its cause") {
+            def dir = File.createTempDir()
+            def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+            prep.waitFor()
+            assert prep.exitValue() == 0
+            new File(dir, 'model.gguf').text = ''
+            def fake = new File(dir, 'cluster/.fake'); fake.mkdirs()
+            c.files.each { k, v -> new File(fake, k).text = v }
+            when {
+                params {
+                    cluster_host            = 'testcluster'
+                    cluster_dir             = "${dir}/cluster"
+                    cluster_sbatch_args     = '--partition=p1 --cpus-per-task=2'
+                    cluster_curator         = ['bash', '-c', 'command -v chd-curator'].execute().text.trim()
+                    cluster_llama_server    = "${projectDir}/tests/data/fakes/llama-server"
+                    cluster_model_file      = "${dir}/model.gguf"
+                    cluster_poll_seconds    = 0.1
+                    cluster_max_empty_polls = c.maxEmpty ?: 30
+                }
+                process {
+                    """
+                    input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/requests/triage-screen.jsonl')]
+                    input[1] = System.getenv('CHD_ATLAS_ROOT')
+                    input[2] = file("${projectDir}/tests/data/site/llama.yaml")
+                    input[3] = '${dir}/cache'
+                    """
+                }
+            }
+            then {
+                assert process.failed
+                assert process.errorReport.contains("Command exit status:\n  ${c.exit}")
+                c.msgs.each { m -> assert process.errorReport.contains(m) }
+                def log = new File(dir, 'cluster/.fake/argv.log').readLines()
+                (c.has ?: []).each { h -> assert log.any { it.contains(h) } }
+                (c.lacks ?: []).each { l -> assert !log.any { it.startsWith(l) } }
+                if (c.sacct) assert log.count { it.startsWith('sacct') } == c.sacct
+            }
         }
     }
 
