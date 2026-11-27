@@ -1,0 +1,139 @@
+// The two pure start-up helpers: the executor a process gets from a config scope, and the secret each
+// role's process is given (checkRows' meta.key_env). Needs only the plugins (no atlas, no curator).
+
+nextflow_function {
+
+    name "Start-up helpers"
+    script "../main.nf"
+    tag "subworkflows"
+    tag "subworkflows_local"
+    tag "startup"
+
+    test("executorOf: NXF_EXECUTOR is the default executor") {
+        function "executorOf"
+        when {
+            function {
+                """
+                input[0] = ['EXTRACT']
+                input[1] = ['tier_capable']
+                input[2] = [:]
+                input[3] = 'slurm'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'slurm'
+        }
+    }
+
+    test("executorOf: a generic process.executor beats NXF_EXECUTOR") {
+        function "executorOf"
+        when {
+            function {
+                """
+                input[0] = ['EXTRACT']
+                input[1] = ['tier_capable']
+                input[2] = [executor: 'local']
+                input[3] = 'slurm'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'local'
+        }
+    }
+
+    test("executorOf: a ! label selector is not applied when any label matches the positive part (measured on Nextflow 25.10.4)") {
+        function "executorOf"
+        when {
+            function {
+                """
+                input[0] = ['EXTRACT']
+                input[1] = ['a', 'b']
+                input[2] = ['withLabel:!a': [executor: 'slurm']]
+                input[3] = null
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'local'
+        }
+    }
+
+    test("executorOf: a ! name selector reaches a process through its qualified name, which is tried after the simple one") {
+        function "executorOf"
+        when {
+            function {
+                """
+                input[0] = ['EXTRACT', 'A:B:EXTRACT']
+                input[1] = []
+                input[2] = ['withName:!JUDGE': [executor: 'lsf'], 'withName:BASE|EXTRACT': [executor: 'slurm'], 'withName:!EXTRACT': [executor: 'pbs']]
+                input[3] = null
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'pbs'
+        }
+    }
+
+    test("executorOf: a | name selector, and a qualified match beating a simple one declared later") {
+        function "executorOf"
+        when {
+            function {
+                """
+                input[0] = ['EXTRACT', 'A:B:EXTRACT']
+                input[1] = []
+                input[2] = ['withName:.*:EXTRACT': [executor: 'lsf'], 'withName:BASE|EXTRACT': [executor: 'slurm']]
+                input[3] = null
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'lsf'
+        }
+    }
+
+    test("executorOf: a dynamic executor cannot be decided") {
+        function "executorOf"
+        when {
+            function {
+                """
+                input[0] = ['EXTRACT']
+                input[1] = []
+                input[2] = ['withName:EXTRACT': [executor: { 'slurm' }]]
+                input[3] = null
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+
+    test("keyEnv: the keys of roles whose backend names one, and none for a claude_code role") {
+        function "keyEnv"
+        when {
+            function {
+                """
+                input[0] = [
+                    'triage-screen': [kind: 'openai_compat', key_env: 'LLM_KEY'],
+                    'extract'      : [kind: 'claude_code',   key_env: 'ANTHROPIC_API_KEY'],
+                    'judge'        : [kind: 'fake',          key_env: null],
+                    'blind-read'   : [kind: 'anthropic',     key_env: 'ANTHROPIC_API_KEY'],
+                ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == ['triage-screen': 'LLM_KEY', 'blind-read': 'ANTHROPIC_API_KEY']
+        }
+    }
+}

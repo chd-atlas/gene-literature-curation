@@ -163,9 +163,19 @@ def checkRows(rows, preflight, run_id) {
                 return [ error: problem ]
             }
         }
-        out << [ meta + [ gene: approved, shadow: genes.shadow, run_id: run_id ], state ]
+        out << [ meta + [ gene: approved, shadow: genes.shadow, run_id: run_id, key_env: keyEnv(genes.roles) ], state ]
     }
     return [ rows: out ]
+}
+
+//
+// The Nextflow secret each model role's process receives, as PREFLIGHT read it from the site with
+// curator's own loader: role -> key name, for the roles whose backend names a key. A claude_code
+// role is given none. The `secret` directives in conf/modules.config read this from `meta` and
+// nowhere else, so no second reader of the site file exists.
+//
+def keyEnv(roles) {
+    return roles.findAll { name, role -> role.key_env && role.kind != 'claude_code' }.collectEntries { name, role -> [ name, role.key_env ] }
 }
 
 //
@@ -247,53 +257,59 @@ def roleProcesses() {
 
 //
 // Whether a Nextflow secret of this name is defined. Asks the secrets provider for the entry and
-// keeps only whether it exists: the value is never read into a variable, a log line or a file.
+// keeps only whether it exists: the value is never read into a variable, a log line or a file. A
+// store that cannot be read throws; checkSite reports that as such, never as "not defined".
 //
 def secretDefined(name) {
-    try {
-        return nextflow.secret.SecretsLoader.instance.load().getSecret(name) != null
-    } catch (Exception e) {
-        return false
-    }
+    return nextflow.secret.SecretsLoader.instance.load().getSecret(name) != null
 }
 
 //
-// Whether a withLabel / withName selector pattern matches a string: a regular expression that must
-// match the whole string, `|` alternatives inside it, and a leading `!` negating it.
+// Whether a withLabel / withName selector pattern matches a process, given its labels or its names:
+// a regular expression that must match one whole value, `|` alternatives inside it, and a leading
+// `!` that applies the selector when NO value matches (measured on Nextflow 25.10.4: a process
+// labelled a and b is not selected by `withLabel: '!a'`).
 //
-def selectorMatches(pattern, value) {
+def selectorMatches(pattern, values) {
     def negated = pattern.startsWith('!')
     def regex   = negated ? pattern.substring(1) : pattern
-    def hit     = value ==~ regex
+    def hit     = values.any { it ==~ regex }
     return negated ? !hit : hit
 }
 
 //
 // The executor one process gets from a session's `process` config scope, or null when it cannot be
 // decided (an executor that is not a plain string, a selector whose regular expression does not
-// compile). Nextflow's order: the generic `process.executor` (default local), then withLabel
-// selectors, then withName selectors, a later selector over an earlier one. A withName selector is
-// tried against the simple name and the fully qualified one.
+// compile). `names` is [ simple name, fully qualified name ]. The order, each step measured on
+// Nextflow 25.10.4: the generic `process.executor`, else the NXF_EXECUTOR variable (a default that
+// `process.executor` overrides), else local; then the withLabel selectors; then the withName
+// selectors tried against the SIMPLE name; then the withName selectors tried against the
+// QUALIFIED name, so a qualified match beats a simple one wherever it is declared (a `!X` selector
+// therefore always matches the qualified name of X itself). Within a step a later selector wins.
 //
-def executorOf(names, labels, process_scope) {
+def executorOf(names, labels, process_scope, env_executor) {
     def scope = process_scope ?: [:]
-    def exec  = 'local'
+    def exec  = env_executor ?: 'local'
     if (scope.containsKey('executor')) {
         if (!(scope.executor instanceof CharSequence)) {
             return null
         }
         exec = scope.executor.toString()
     }
+    def steps = [
+        [ 'withLabel', labels.collect { it as String } ],
+        [ 'withName',  [ names[0] as String ] ],
+        [ 'withName',  [ names[1] as String ] ],
+    ]
     try {
-        for (kind in ['withLabel', 'withName']) {
+        for (step in steps) {
             for (entry in scope.entrySet()) {
                 def key = entry.key.toString()
-                if (!key.startsWith(kind + ':') || !(entry.value instanceof Map)) {
+                if (!key.startsWith(step[0] + ':') || !(entry.value instanceof Map)) {
                     continue
                 }
-                def pattern = key.substring(kind.size() + 1).trim()
-                def values  = kind == 'withLabel' ? labels : names
-                if (values.any { selectorMatches(pattern, it as String) } && entry.value.containsKey('executor')) {
+                def pattern = key.substring(step[0].size() + 1).trim()
+                if (selectorMatches(pattern, step[1]) && entry.value.containsKey('executor')) {
                     if (!(entry.value.executor instanceof CharSequence)) {
                         return null
                     }
@@ -314,7 +330,7 @@ def executorOf(names, labels, process_scope) {
 // `config` is the session's config, `qualified` the prefix of fully qualified process names, and
 // `defined` answers whether a secret exists. Returns the first refusal, or null.
 //
-def checkSite(preflight, labels, config, qualified, defined) {
+def checkSite(preflight, labels, config, qualified, defined, env_executor) {
     def roles   = new groovy.json.JsonSlurper().parseText(preflight.text).roles
     def engines = [ 'docker', 'podman', 'singularity', 'apptainer', 'charliecloud', 'shifter', 'sarus' ]
     for (entry in roleProcesses().entrySet()) {
@@ -327,7 +343,7 @@ def checkSite(preflight, labels, config, qualified, defined) {
         if (on) {
             return "role '${role}' maps to claude_code, which must run outside a container, but ${on} is enabled; a site that uses claude_code runs without a container engine"
         }
-        def exec = executorOf([ proc, "${qualified}:${proc}".toString() ], labels[proc] ?: [], config.process)
+        def exec = executorOf([ proc, "${qualified}:${proc}".toString() ], labels[proc] ?: [], config.process, env_executor)
         if (exec == null) {
             return "role '${role}' maps to claude_code but the executor of ${proc} cannot be decided from the configuration (a selector this check cannot evaluate); claude_code runs only under the local executor"
         }
@@ -337,7 +353,17 @@ def checkSite(preflight, labels, config, qualified, defined) {
     }
     for (entry in roles.entrySet()) {
         def key = entry.value.key_env
-        if (key && !defined(key)) {
+        // a claude_code role is given no secret, so a key it names is not looked up
+        if (!key || entry.value.kind == 'claude_code') {
+            continue
+        }
+        def found
+        try {
+            found = defined(key)
+        } catch (Exception e) {
+            return "role '${entry.key}' names key ${key}, but the Nextflow secrets store could not be read (${e.getClass().getName()})"
+        }
+        if (!found) {
             return "role '${entry.key}' names key ${key}, which is not a defined Nextflow secret; define it with: nextflow secrets set ${key} <value>"
         }
     }

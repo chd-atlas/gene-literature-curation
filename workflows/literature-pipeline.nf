@@ -63,7 +63,7 @@ workflow LITERATURE_PIPELINE {
             }
             // after the rows: a claude_code role placed under a non-local executor or a container, or a
             // key that is not a defined secret, stops the run before any gene process (BASE) starts
-            def refusal = checkSite(preflight, modelLabels, session.config, 'CHDATLAS_LITERATURE_PIPELINE:LITERATURE_PIPELINE', { name -> secretDefined(name) })
+            def refusal = checkSite(preflight, modelLabels, session.config, 'CHDATLAS_LITERATURE_PIPELINE:LITERATURE_PIPELINE', { name -> secretDefined(name) }, System.getenv('NXF_EXECUTOR'))
             if (refusal) {
                 throw new nextflow.exception.AbortOperationException(refusal)
             }
