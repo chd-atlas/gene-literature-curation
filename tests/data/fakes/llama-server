@@ -1,0 +1,11 @@
+#!/bin/sh
+# `llama-server` for the module tests: runs curator's stub (llama_server.py) with the interpreter
+# chd-curator itself runs under (PATH's python3 may be too old). Set LLAMA_SERVER to this file.
+here="$(cd "$(dirname "$0")" && pwd)"
+py=python3
+exe="$(command -v chd-curator 2>/dev/null)"
+if [ -n "$exe" ]; then
+  first="$(head -n 1 "$exe")"
+  case "$first" in "#!"*python*) py="${first#\#!}"; py="${py%% *}" ;; esac
+fi
+exec "$py" "$here/llama_server.py" "$@"

@@ -103,6 +103,71 @@
                 }
             }
         },
+        "local_model_options": {
+            "title": "Local model options",
+            "type": "object",
+            "fa_icon": "fas fa-server",
+            "description": "Where a local model for the triage screen runs: a llama-server inside a task (route 2) or a Slurm job over ssh (route 3). Site-specific; set only in a private config.",
+            "hidden": true,
+            "properties": {
+                "local_model_file": {
+                    "type": "string",
+                    "description": "Route 2 (LLAMA_ASK): the GGUF file the local llama-server loads. Set in a site's private config.",
+                    "fa_icon": "fas fa-server",
+                    "hidden": true
+                },
+                "cluster_host": {
+                    "type": "string",
+                    "description": "Route 3 (CLUSTER_ASK): the ssh alias of the cluster's login node.",
+                    "fa_icon": "fas fa-server",
+                    "hidden": true
+                },
+                "cluster_dir": {
+                    "type": "string",
+                    "description": "Route 3: the remote working folder; each task uses <cluster_dir>/<run id>/<gene>/<task hash>/.",
+                    "fa_icon": "fas fa-server",
+                    "hidden": true
+                },
+                "cluster_sbatch_args": {
+                    "type": "string",
+                    "description": "Route 3: the sbatch options (partition, account, cpus, memory, time), one string.",
+                    "fa_icon": "fas fa-server",
+                    "hidden": true
+                },
+                "cluster_curator": {
+                    "type": "string",
+                    "description": "Route 3: the chd-curator executable on the cluster (a venv the site installs once).",
+                    "fa_icon": "fas fa-server",
+                    "hidden": true
+                },
+                "cluster_llama_server": {
+                    "type": "string",
+                    "description": "Route 3: the llama-server executable on the cluster.",
+                    "fa_icon": "fas fa-server",
+                    "hidden": true
+                },
+                "cluster_model_file": {
+                    "type": "string",
+                    "description": "Route 3: the GGUF file on the cluster.",
+                    "fa_icon": "fas fa-server",
+                    "hidden": true
+                },
+                "cluster_modules": {
+                    "type": "string",
+                    "description": "Route 3: space-separated environment modules the job loads first (optional; no commas).",
+                    "fa_icon": "fas fa-server",
+                    "hidden": true
+                },
+                "cluster_poll_seconds": {
+                    "type": "number",
+                    "minimum": 0,
+                    "default": 120,
+                    "description": "Route 3: seconds between sacct polls.",
+                    "fa_icon": "fas fa-server",
+                    "hidden": true
+                }
+            }
+        },
         "institutional_config_options": {
             "title": "Institutional config options",
             "type": "object",
@@ -230,6 +295,9 @@
         },
         {
             "$ref": "#/$defs/container_options"
+        },
+        {
+            "$ref": "#/$defs/local_model_options"
         },
         {
             "$ref": "#/$defs/institutional_config_options"

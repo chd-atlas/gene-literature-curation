@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# A fake `rsync`: logs argv, strips a leading `host:` from any argument that has one (the "remote"
+# is a local folder), then runs the real rsync.
+set -u
+: "${FAKE_CLUSTER:?FAKE_CLUSTER: the folder standing in for the cluster}"
+mkdir -p "$FAKE_CLUSTER/.fake"
+{ printf 'rsync'; printf ' [%s]' "$@"; printf '\n'; } >> "$FAKE_CLUSTER/.fake/argv.log"
+args=()
+for a in "$@"; do
+  if [[ "$a" != -* && "$a" =~ ^[A-Za-z][A-Za-z0-9_.-]*:(/.*)$ ]]; then
+    echo "host=${a%%:*}" >> "$FAKE_CLUSTER/.fake/hosts.log"; a="${BASH_REMATCH[1]}"
+  fi
+  args+=("$a")
+done
+exec /usr/bin/rsync "${args[@]}"

@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# A fake `sbatch`: logs argv, then RUNS the batch script at once, in the foreground, with the
+# --export variables (and SLURM_JOB_ID, SLURM_CPUS_PER_TASK) set and its output in --output. Prints
+# the job id with --parsable. The script's exit status is kept for the fake `sacct`.
+set -u
+: "${FAKE_CLUSTER:?FAKE_CLUSTER: the folder standing in for the cluster}"
+dir="$FAKE_CLUSTER/.fake"; mkdir -p "$dir"
+{ printf 'sbatch'; printf ' [%s]' "$@"; printf '\n'; } >> "$dir/argv.log"
+out=/dev/null; cpus=""; script=""
+while (( $# > 0 )); do
+  case "$1" in
+    --parsable) shift ;;
+    --output=*) out="${1#--output=}"; shift ;;
+    --cpus-per-task=*) cpus="${1#--cpus-per-task=}"; shift ;;
+    --export=*)
+      rest="${1#--export=}"
+      # ALL,K=V,K=V (a value may hold spaces, never a comma)
+      IFS=',' read -ra pairs <<< "$rest"
+      for p in "${pairs[@]}"; do [[ "$p" == *=* ]] && export "${p%%=*}=${p#*=}"; done
+      shift ;;
+    -*) shift ;;
+    *) script="$1"; shift; break ;;
+  esac
+done
+touch "$dir/jobs.log"
+id=$(( 7000 + $(wc -l < "$dir/jobs.log") + 1 ))
+echo "$id" >> "$dir/jobs.log"
+export SLURM_JOB_ID="$id"
+[[ -n "$cpus" ]] && export SLURM_CPUS_PER_TASK="$cpus"
+bash "$script" "$@" > "$out" 2>&1
+echo $? > "$dir/rc.$id"
+echo "$id"

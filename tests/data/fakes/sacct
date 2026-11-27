@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# A fake `sacct -j ID ...`: logs argv and prints one state per call. $FAKE_CLUSTER/.fake/states
+# holds scripted states, one per line, consumed first to last (the last one repeats); with no such
+# file the state is COMPLETED when the job's script exited 0, FAILED otherwise.
+set -u
+: "${FAKE_CLUSTER:?FAKE_CLUSTER: the folder standing in for the cluster}"
+dir="$FAKE_CLUSTER/.fake"; mkdir -p "$dir"
+{ printf 'sacct'; printf ' [%s]' "$@"; printf '\n'; } >> "$dir/argv.log"
+id=""; while (( $# > 0 )); do [[ "$1" == -j ]] && id="$2"; shift; done
+if [[ -s "$dir/states" ]]; then
+  head -n 1 "$dir/states"
+  if [[ $(wc -l < "$dir/states") -gt 1 ]]; then sed -i 1d "$dir/states"; fi
+else
+  [[ "$(cat "$dir/rc.$id" 2>/dev/null)" == 0 ]] && echo COMPLETED || echo FAILED
+fi
+exit 0

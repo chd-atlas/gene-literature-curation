@@ -203,6 +203,47 @@ See the main [Nextflow documentation](https://www.nextflow.io/docs/latest/config
 
 If you have any questions or issues please send us a message on [Slack](https://nf-co.re/join/slack) on the [`#configs` channel](https://nfcore.slack.com/channels/configs).
 
+## Local models
+
+The triage screen is the one role a local model fills today. A site reaches one in three ways; each is a
+different module that the workflow runs under the name `TRIAGE_SCREEN`, and the site config's `triage-screen`
+role says which model it is. Every value below is site-specific: set it in your own private config, never
+in this repository.
+
+1. **An endpoint the site already runs.** `TRIAGE_SCREEN` as built: the role is an `openai_compat` backend whose
+   `base_url` is that server. Nothing here needs setting.
+2. **A server inside the task (`LLAMA_ASK`).** The task starts a `llama-server` from the GGUF file, asks every
+   request, and stops it. It runs in the `curator-llama` image (`params.curator_llama_container`) under the
+   `local_model_big` label. It needs `params.local_model_file`, the GGUF's path; the file is staged as a link and
+   never copied. The server's flags are the role's `settings.server_args` in the site config, which must contain
+   `--load-mode none` and `--reasoning on` or `--reasoning off`.
+3. **A Slurm job over ssh (`CLUSTER_ASK`).** The task, which runs under the `cluster_ssh` label and is meant for the
+   local executor, copies the requests to the cluster with `rsync`, submits `cluster-ask.sbatch` with
+   `ssh <host> sbatch`, polls `sacct`, and copies the answers back. A job that ends in any state but `COMPLETED`
+   fails the task with the job id and the state, and the answers that came back stay in the task folder.
+   It needs these params, and refuses to start (exit 2, naming the missing one) without any of them:
+
+   | param | what it is |
+   | --- | --- |
+   | `cluster_host` | an ssh alias (the pipeline uses `ssh -o BatchMode=yes`, so the login must not prompt) |
+   | `cluster_dir` | the remote working folder; each task uses `<cluster_dir>/<run id>/<gene>/<task hash>/` |
+   | `cluster_sbatch_args` | partition, account, cpus, memory and time, one string |
+   | `cluster_curator` | the `chd-curator` executable on the cluster |
+   | `cluster_llama_server` | the `llama-server` executable on the cluster |
+   | `cluster_model_file` | the GGUF on the cluster |
+   | `cluster_modules` | optional: space-separated modules the job loads first (no commas) |
+   | `cluster_poll_seconds` | seconds between `sacct` polls (default 120) |
+
+   The cluster needs curator installed once, in a virtual environment the site keeps (`cluster_curator` is its
+   `chd-curator`), and a built `llama-server`. It needs no atlas checkout: what `chd-curator ask` reads under
+   `--root` for this role is one file, `curator/curator-rules.md`, which the task copies from `--atlas` into a
+   small root it ships with the requests (the answers' `rules_digest` is then the digest of the rules that ran).
+   The answer cache is not used on this route: nothing is read from it or added to it.
+
+For routes 2 and 3 the GGUF must be on a disk that is not memory-mapped from a network filesystem. The server is
+started with `--load-mode none`, which loads the model into memory, because a model memory-mapped from a network
+filesystem was measured generating at 0.08-0.9 tokens per second (curator's CPU benchmark).
+
 ## Running in the background
 
 Nextflow handles job submissions and supervises the running jobs. The Nextflow process must run until the pipeline is finished.

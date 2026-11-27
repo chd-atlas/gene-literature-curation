@@ -1,0 +1,109 @@
+// Route 2: a llama-server started inside the task. The server is curator's stub (tests/data/fakes/llama_server.py);
+// every paper and hit is synthetic (tests/data/synthetic/README.md). The GGUF is an empty file the stub ignores.
+// Needs CHD_ATLAS_ROOT and the curator venv's bin on PATH.
+
+nextflow_process {
+
+    name "Test Process LLAMA_ASK"
+    script "../main.nf"
+    process "LLAMA_ASK"
+    config "./nextflow.config"
+    tag "modules"
+    tag "modules_local"
+    tag "llama_ask"
+
+    test("answers every request through the server and writes the local-usage sidecar") {
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        def gguf = new File(dir, 'model.gguf'); gguf.text = ''
+        when {
+            params {
+                local_model_file = "${gguf}"
+            }
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/requests/triage-screen.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file("${projectDir}/tests/data/site/llama.yaml")
+                input[3] = '${dir}/cache'
+                input[4] = file('${gguf}')
+                """
+            }
+        }
+        then {
+            assert process.success
+            def out = process.out.answers[0]
+            assert out[0].gene == 'TBX5'
+            assert out[1].endsWith('/TBX5.triage-screen.answers.jsonl')
+            def rows = new File(out[1]).readLines().collect { new groovy.json.JsonSlurper().parseText(it) }
+            assert rows*.key == ['PMID:91000002', 'PMID:91000004', 'PMID:91000003']
+            assert rows.every { it.parsed && !it.error }
+            assert rows.every { it.model_key.startsWith('openai_compat:') }
+            def usage = new groovy.json.JsonSlurper().parseText(new File(process.out.local_usage[0][1]).text)
+            assert usage.keySet() == ['cpus', 'job_id', 'seconds'] as Set
+            assert usage.cpus > 0 && usage.seconds > 0 && usage.job_id == null
+            assert process.out.local_usage[0][1].endsWith('/TBX5.triage-screen.answers.jsonl.local-usage.json')
+            assert process.stdout.any { it.contains('answered 3') && it.contains('failed 0') }
+            def task = new File(out[1]).parentFile
+            assert new File(task, '.command.sh').text.contains('--allow-errors --shadow')
+            assert !new File(task, '.command.sh').text.contains('--server-args')
+            // the model file was staged as a link, never copied
+            assert new File(new File(out[1]).parentFile, 'model.gguf').toPath().toFile().exists()
+            assert java.nio.file.Files.isSymbolicLink(new File(new File(out[1]).parentFile, 'model.gguf').toPath())
+        }
+    }
+
+    test("a server that exits at once fails the task with exit 1 and names the server") {
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        def gguf = new File(dir, 'model.gguf'); gguf.text = ''
+        when {
+            params {
+                local_model_file = "${gguf}"
+                stub_mode = 'exit_at_once'
+            }
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/requests/triage-screen.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file("${projectDir}/tests/data/site/llama.yaml")
+                input[3] = '${dir}/cache'
+                input[4] = file('${gguf}')
+                """
+            }
+        }
+        then {
+            assert process.failed
+            assert process.errorReport.contains('Command exit status:\n  1')
+            assert process.errorReport.contains('the server process exited before it became healthy')
+        }
+    }
+
+    test("a run without params.local_model_file is refused with exit 2, naming it") {
+        def dir = File.createTempDir()
+        def gguf = new File(dir, 'model.gguf'); gguf.text = ''
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        when {
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/requests/triage-screen.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file("${projectDir}/tests/data/site/llama.yaml")
+                input[3] = '${dir}/cache'
+                input[4] = file('${gguf}')
+                """
+            }
+        }
+        then {
+            assert process.failed
+            assert process.errorReport.contains('Command exit status:\n  2')
+            assert process.errorReport.contains('local_model_file')
+        }
+    }
+}
