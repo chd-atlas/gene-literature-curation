@@ -2,7 +2,7 @@
 # The offline end-to-end test: the drift check, then run-chain.sh for both genes and the two
 # variants, with assertions on what each run left. No Nextflow, no network, no model.
 # Usage: test-chain.sh <atlas> [work parent dir]     (chd-curator on PATH; CHD_ATLAS_CLI as run-chain.sh)
-# Measured: 509 s on the workstation (see README.md for the per-run times).
+# Measured once on the workstation: 509 s in all. The script prints each run's seconds; they are recorded nowhere else.
 set -euo pipefail
 atlas="$(cd "$1" && pwd)"
 parent="${2:-$(mktemp -d)}"

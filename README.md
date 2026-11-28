@@ -1,33 +1,65 @@
 # chd-atlas/literature-pipeline
 
-[![GitHub Actions CI Status](https://github.com/chd-atlas/literature-pipeline/actions/workflows/nf-test.yml/badge.svg)](https://github.com/chd-atlas/literature-pipeline/actions/workflows/nf-test.yml)
-[![GitHub Actions Linting Status](https://github.com/chd-atlas/literature-pipeline/actions/workflows/linting.yml/badge.svg)](https://github.com/chd-atlas/literature-pipeline/actions/workflows/linting.yml)[![Cite with Zenodo](http://img.shields.io/badge/DOI-10.5281/zenodo.XXXXXXX-1073c8?labelColor=000000)](https://doi.org/10.5281/zenodo.XXXXXXX)
-[![nf-test](https://img.shields.io/badge/unit_tests-nf--test-337ab7.svg)](https://www.nf-test.com)
-
+[![CI](https://github.com/chd-atlas/literature-pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/chd-atlas/literature-pipeline/actions/workflows/ci.yml)
+[![Run nf-test](https://github.com/chd-atlas/literature-pipeline/actions/workflows/nf-test.yml/badge.svg)](https://github.com/chd-atlas/literature-pipeline/actions/workflows/nf-test.yml)
+[![nf-core linting](https://github.com/chd-atlas/literature-pipeline/actions/workflows/linting.yml/badge.svg)](https://github.com/chd-atlas/literature-pipeline/actions/workflows/linting.yml)
 [![Nextflow](https://img.shields.io/badge/version-%E2%89%A525.10.4-green?style=flat&logo=nextflow&logoColor=white&color=%230DC09D&link=https%3A%2F%2Fnextflow.io)](https://www.nextflow.io/)
 [![nf-core template version](https://img.shields.io/badge/nf--core_template-4.2.2-green?style=flat&logo=nfcore&logoColor=white&color=%2324B064&link=https%3A%2F%2Fnf-co.re)](https://github.com/nf-core/tools/releases/tag/4.2.2)
-[![run with conda](http://img.shields.io/badge/run%20with-conda-3EB049?labelColor=000000&logo=anaconda)](https://docs.conda.io/en/latest/)
-[![run with docker](https://img.shields.io/badge/run%20with-docker-0db7ed?labelColor=000000&logo=docker)](https://www.docker.com/)
-[![run with singularity](https://img.shields.io/badge/run%20with-singularity-1d355c.svg?labelColor=000000)](https://sylabs.io/docs/)
-[![Launch on Seqera Platform](https://img.shields.io/badge/Launch%20%F0%9F%9A%80-Seqera%20Platform-%234256e7)](https://cloud.seqera.io/launch?pipeline=https://github.com/chd-atlas/literature-pipeline)
 
 ## Introduction
 
-**chd-atlas/literature-pipeline** takes a gene from a PubMed search to a curation proposal for the CHD atlas. It
-drives the `chd-curator` command line, one process per step, and never writes the atlas checkout it reads: what a
-run produces is a proposal package and a review page, and the atlas's own commands integrate it after the owner's
-review.
+**chd-atlas/literature-pipeline** takes a gene from a PubMed search to a curation proposal for the
+[CHD atlas](https://github.com/chd-atlas/chd-atlas.github.io). For each gene of a samplesheet it searches PubMed,
+triages the hits, has two independent readers extract the findings of the included papers, compares the two readings,
+sends only the findings that differ to a judge, assembles the literature file, places the variants, checks the quotes
+and writes a review page and a proposal package. A language model proposes; a named human approves. The pipeline
+writes nothing to the atlas: the package is integrated on the atlas side with `chd-curator integrate`, then reviewed and
+applied there with the atlas's own commands. It drives the [`chd-curator`](https://github.com/chd-atlas/curator)
+command line, one process per step, and only reads the atlas checkout it is given.
+
+```text
+gene
+ |
+ v
+PREFLIGHT --> BASE            (the run stops here if the atlas or the site config refuses)
+ |
+ v
+SEARCH > TRIAGE_REQUESTS > TRIAGE_SCREEN > TRIAGE_COMBINE > TRIAGE_CHECK > TRIAGE_APPLY
+          LLAMA_ASK or CLUSTER_ASK replace TRIAGE_SCREEN on a local-model route;
+          TRIAGE_CHECK runs once more when the first round leaves a class escalated
+ |
+ v
+TEXTS > BATCH ----------------> every triaged hit is excluded (or already cited): the gene leaves the run
+ |        |                     here as "nothing to read"; its triage decisions are published, no package
+ |        +-- one task per batch --+--> EXTRACT      (first reader)
+ |                                 +--> BLIND_READ   (second reader, blind to the first)
+ v
+MERGE > COMPARE --------------> the readers agree on every finding: no judge row, JUDGE is skipped
+ |        +-- one task per judge row --> JUDGE
+ v
+ASSEMBLE > PLACE > CHECKS > PAGE > PACKAGE > REPORT
+                                      |          |
+                                      |          +--> <outdir>/<GENE>/  proposal/ run/ texts/ review.html
+                                      |               package.json base.json report.json report.md
+                                      +--> <outdir>/pipeline_info/  genes.tsv preflight.json Nextflow reports
+```
+
+Every gene runs through this chain on its own. A gene that fails on its own content is dropped and the run goes on with
+the others (see [docs/usage.md](docs/usage.md#when-a-gene-does-not-finish)).
 
 ## Steps
 
 Every process below is a module under `modules/local/`. The table is checked against those modules in CI
 (`bin/check_step_table.py`), so the documentation cannot drift from the labels that run.
 
-- **Tier** is the kind of work: code, code that reads an outside service, or a model role.
+- **Tier** is the kind of work: code, code that reads an outside service, or a model role. It is prose, and the
+  check does **not** compare it.
 - **Tier label** is every Nextflow `label` the process declares except `process_single` (the resource label all of
   them carry) and `network`; `-` means none.
 - **network** is `yes` when the process carries the `network` label, which marks the processes that reach an outside
   service.
+
+The check compares exactly three columns, per process: **Process**, **Tier label** and **network**.
 
 <!-- steps:start -->
 | Process | Tier | Tier label | network | What it does |
@@ -62,52 +94,115 @@ Every process below is a module under `modules/local/`. The table is checked aga
 > [!NOTE]
 > If you are new to Nextflow and nf-core, please refer to [this page](https://nf-co.re/docs/get_started/environment_setup/overview) on how to set-up Nextflow. Make sure to [test your setup](https://nf-co.re/docs/get_started/run-your-first-pipeline) with `-profile test` before running the workflow on actual data.
 
-<!-- TODO nf-core: Describe the minimum required steps to execute the pipeline, e.g. how to prepare samplesheets.
-     Explain what rows and columns represent. For instance (please edit as appropriate):
+The full reference is [docs/usage.md](docs/usage.md); the files a run writes are described in
+[docs/output.md](docs/output.md).
 
-First, prepare a samplesheet with your input data that looks as follows:
+1. **Prepare a samplesheet**, one gene per row. The only required column is `gene`:
 
-`samplesheet.csv`:
+   ```csv
+   gene
+   MMP21
+   ```
 
-```csv
-sample,fastq_1,fastq_2
-CONTROL_REP1,AEG588A1_S1_L002_R1_001.fastq.gz,AEG588A1_S1_L002_R2_001.fastq.gz
-```
+   The optional columns are `mode`, `start_at` and `state`. `mode` takes one value, `new`. `start_at` is `search` (the
+   default) or `batch`; `batch` also needs a `state` folder. `mode: backfill` is refused at start because curator's
+   `assemble` needs `--verifier` for a backfill and the pipeline has no source for that name; `mode: reread` is
+   refused because curator's `batch` cannot plan a reread yet; `start_at: judge` is not available because fix rounds
+   are not part of this pipeline.
 
-Each row represents a fastq file (single-end) or a pair of fastq files (paired end).
+2. **Write a site config**, the YAML that says which backend answers each of the five model roles
+   (`triage-screen`, `triage-check`, `extract`, `blind-read`, `judge`). Keep it outside every repository and never
+   commit it. It names, but never holds, the environment variable of a key (`key_env`). Pass it with
+   `--site_config`. See [docs/usage.md](docs/usage.md#the-site-config-and-its-backends).
 
--->
+3. **Store the one secret the site's `key_env` names**, as a Nextflow secret, never in a file or a parameter. The
+   pipeline accepts two names, `ANTHROPIC_API_KEY` and `LLM_KEY`:
 
-Now, you can run the pipeline using:
+   ```bash
+   nextflow secrets set LLM_KEY <value>
+   ```
 
-<!-- TODO nf-core: update the following command to include all required parameters for a minimal example -->
+   A site whose roles all run on `claude_code` names no key and needs no secret.
 
-```bash
-nextflow run chd-atlas/literature-pipeline \
-   -profile <docker/singularity/.../institute> \
-   --input samplesheet.csv \
-   --outdir <OUTDIR>
-```
+4. **Run the pipeline** against an atlas checkout, which it only reads:
 
-> [!WARNING]
-> Please provide pipeline parameters via the CLI or Nextflow `-params-file` option. Custom config files including those provided by the `-c` Nextflow option can be used to provide any configuration _**except for parameters**_; see [docs](https://nf-co.re/docs/running/run-pipelines#using-parameter-files).
+   ```bash
+   nextflow run chd-atlas/literature-pipeline -r <release> \
+      -profile <singularity|apptainer|your institution's profile> \
+      --input samplesheet.csv \
+      --atlas <atlas checkout> \
+      --site_config <site.yaml> \
+      --reviewer "<the name the review page shows>" \
+      --outdir <OUTDIR>
+   ```
+
+   `-r <release>` pins the pipeline version. `--reviewer` has no default: the review page names who reviews it, never a
+   guess. Give parameters on the command line or in a `-params-file`, not in a `-c` config file. A container run has
+   not been measured, and it needs the two images to be pullable; see
+   [Container profiles](docs/usage.md#container-profiles).
+
+5. **Try it first with `-profile test`.** It runs one gene (GATA4) from search to a package, offline and natively, on
+   synthetic data: HTTP is answered from a recorded cassette, and every model role runs on the scripted fake backend of
+   `tests/data/e2e/site/shadow.GATA4.yaml`. It needs `chd-curator` on the `PATH` and `CHD_ATLAS_ROOT` naming an atlas
+   checkout at the commit `tests/data/e2e/atlas-commit` pins. The site names no key, so it needs no secret.
+
+   ```bash
+   CHD_ATLAS_ROOT=<atlas checkout> nextflow run chd-atlas/literature-pipeline -profile test \
+      --reviewer "<name>" --outdir <OUTDIR>
+   ```
+
+   Without `CHD_ATLAS_ROOT` the run stops at start with `Missing required parameter(s): atlas`.
+
+What a run leaves for each gene is a proposal package under `<OUTDIR>/<GENE>/`. A gene whose every triaged hit is
+excluded finishes as `nothing to read` instead: its triage decisions are published under `<OUTDIR>/<GENE>/`, and it
+gets no package and no review page. Its row in `<OUTDIR>/pipeline_info/genes.tsv` says so.
+
+## Running at EBI
+
+The EBI partner's answers (2026-11-28) were: Slurm; Singularity, with Apptainer supported too; internet on the compute
+nodes; and a gateway serving Gemini and DeepSeek behind one endpoint and one token. This is how each maps onto the
+pipeline.
+
+- **Scheduler.** The pipeline commits no scheduler profile. Use your institution's nf-core profile, which Nextflow
+  loads from [nf-core/configs](https://github.com/nf-core/configs) at run time (`params.custom_config_base`), so the
+  executor and queue settings come from there and not from this repository.
+- **Containers.** `-profile singularity` or `-profile apptainer`. Both bind the atlas read-only and the answer cache
+  read-write. The images are pinned by digest and pulled from GHCR. At the last check (2026-11-28) the GHCR packages
+  were still private, and no container run of this pipeline has been measured. See
+  [Container profiles](docs/usage.md#container-profiles).
+- **Internet.** The processes labelled `network` (`SEARCH`, `TRIAGE_REQUESTS`, `TEXTS`, `MERGE`, `PLACE`) reach
+  PubMed, Europe PMC, OpenAlex and VariantValidator, so the node they run on needs outbound access.
+- **The gateway.** Declare it as an `openai_compat` backend in the site YAML, with the gateway's token as the Nextflow
+  secret `LLM_KEY` (`key_env: LLM_KEY`), its base URL as `settings.base_url` (`<gateway base URL>`) and the model id
+  it accepts as `model` (`<model id the gateway accepts>`). A complete example is in
+  [docs/usage.md](docs/usage.md#an-ebi-gateway-example).
+- **A gateway model must be qualified for its role.** As curator says it: "A model may fill a role only if
+  `src/chd_curator/workflow/qualification.yaml` records it as `pass` or `reference` for that role; `fail` and absent
+  are refused." Only `triage-screen` may be shadowed (`--shadow-role triage-screen`); in shadow the check decides every
+  hit, and the pipeline shadows the screen for you under `--triage_shadow auto` when its model is not qualified. A
+  gateway model in any other role is refused at start (exit 2) until it holds a `pass` entry.
 
 ## Credits
 
-chd-atlas/literature-pipeline was originally written by chd-atlas.
+chd-atlas/literature-pipeline was originally written by chd-atlas, the project's maintainers (the `manifest` of
+`nextflow.config` records no individual contributors), and is licensed under Apache-2.0 (see `LICENSE`).
 
-We thank the following people for their extensive assistance in the development of this pipeline:
+The layout of this documentation (README, `docs/usage.md`, `docs/output.md`) follows
+[bigbio/sdrf-agentic-annotator](https://github.com/bigbio/sdrf-agentic-annotator) (MIT, Copyright Jonas Scheid), whose
+structure an EBI reader will know. The text is this pipeline's own.
 
-<!-- TODO nf-core: If applicable, make list of people who have also contributed -->
+The pipeline follows nf-core guidelines and is built on the nf-core pipeline template (4.2.2); it is not an nf-core
+pipeline.
 
-## Contributions and Support
+## Contributions and support
 
-If you would like to contribute to this pipeline, please see the [contributing guidelines](docs/CONTRIBUTING.md).
+If you would like to contribute to this pipeline, please see the [contributing guidelines](docs/CONTRIBUTING.md). For a
+problem or a question, open an issue at <https://github.com/chd-atlas/literature-pipeline/issues>.
 
 ## Citations
 
-<!-- TODO nf-core: Add citation for pipeline after first release. Uncomment lines below and update Zenodo doi and badge at the top of this file. -->
-<!-- If you use chd-atlas/literature-pipeline for your analysis, please cite it using the following doi: [10.5281/zenodo.XXXXXX](https://doi.org/10.5281/zenodo.XXXXXX) -->
+The tools and services the pipeline uses are listed in [CITATIONS.md](CITATIONS.md): Nextflow, nf-core, nf-schema,
+nf-test, and the services its processes call (PubMed E-utilities, Europe PMC, OpenAlex, VariantValidator).
 
 This pipeline uses code and infrastructure developed and maintained by the [nf-core](https://nf-co.re) community, reused here under the [MIT license](https://github.com/nf-core/tools/blob/main/LICENSE); this pipeline is licensed under Apache-2.0.
 

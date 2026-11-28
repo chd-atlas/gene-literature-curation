@@ -125,14 +125,14 @@
             "properties": {
                 "curator_container": {
                     "type": "string",
-                    "default": "ghcr.io/chd-atlas/curator@sha256:025ced7b7c8895c282bd7959fe3f4eb88ec4fe14f01456b8775a773581e74209",
+                    "default": "ghcr.io/chd-atlas/curator@sha256:e0c74bec2c219c08745818843f5bde05b1bcde45bf4edc39306c11436923e80f",
                     "description": "The curator image every process runs in, pinned by digest.",
                     "fa_icon": "fas fa-box",
                     "hidden": true
                 },
                 "curator_llama_container": {
                     "type": "string",
-                    "default": "ghcr.io/chd-atlas/curator-llama@sha256:efbb53abd37558930cd0934aabfef76cb4a9907114cca613dc70aa9fcdaf64e8",
+                    "default": "ghcr.io/chd-atlas/curator-llama@sha256:d6a3b51e6314a924bd3f16fc685a8e512dcdeba3fd97919ba659b0a05a622950",
                     "description": "The curator image with the llama.cpp server a local triage screen runs in, pinned by digest.",
                     "fa_icon": "fas fa-box",
                     "hidden": true

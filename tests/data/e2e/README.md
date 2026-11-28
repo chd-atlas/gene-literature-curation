@@ -1,9 +1,9 @@
 # Synthetic end-to-end data
 
-Everything here is synthetic. The PMIDs (`92000001`... for GATA4, `93000001`... for NKX2-5) are from a
-range far above any PMID assigned when this was written (not checked against PubMed); every title, abstract, quote, finding and model answer is made up and says
-so. Nothing is a real paper, title or model wording. The two genes are real (GATA4, HGNC:4173; NKX2-5,
-HGNC:2488) because the atlas needs a published gene with no literature file; no variant is named.
+Everything here is synthetic. The PMIDs (`92000001`... for GATA4, `93000001`... for NKX2-5) are from a range far above
+any PMID assigned when this was written (not checked against PubMed); every title, abstract, quote, finding and model
+answer is made up and says so. Nothing is a real paper, title or model wording. The two genes are real (GATA4,
+HGNC:4173; NKX2-5, HGNC:2488) because the atlas needs a published gene with no literature file; no variant is named.
 
 The files take two genes from `search` to an integrated package, offline, with curator's own commands
 and no Nextflow (`run-chain.sh`). The pipeline's tests (B5b and B5c) and the comparison run on the same
@@ -15,6 +15,7 @@ data.
 | `generate.py` | turns the spec into `cassette/` and `site/` (run with the interpreter chd-curator lives in) |
 | `cassette/` | generated, committed: curator's HTTP cassette (`<sha256>.json` + `.bin` per request) |
 | `site/<scenario>.<GENE>.yaml` | generated, committed: curator site configs on the `fake` backend, answers inline, no path and no key |
+| `site/mixed.yaml`, `site/nothing.yaml` | generated, committed: the two sites that serve both genes in one run (the `mixed` and `nothing` scenarios) |
 | `check-drift.sh` | regenerates into a temporary folder and requires `cassette/` and `site/` byte-identical |
 | `run-chain.sh <atlas> <work> <gene> [scenario]` | the chain, one gene |
 | `test-chain.sh <atlas> [work parent]` | the drift check, then the chain for both genes and the variants, with assertions |
@@ -32,8 +33,10 @@ Regenerate after any edit of `spec.yaml` or `generate.py`:
 ## One site per scenario and gene
 
 The readers' and the judge's request keys are bare batch ids (`01`, `02`), which both genes share, and
-the `fake` backend answers by key. So a site holds one gene's answers, and a run of two genes in one
-pipeline run needs the site chosen per gene. The triage keys are PMIDs and do not collide.
+the `fake` backend answers by key. So a site holds the answers of one gene's readers and judge, and a run of two genes in
+one pipeline run needs the site chosen per gene. The exceptions are `mixed.yaml` and `nothing.yaml`, one site for both
+genes: `mixed.yaml` holds both genes' triage answers (they are keyed by PMID and do not collide) and only GATA4's readers'
+and judge's answers, and `nothing.yaml` does the same with NKX2-5's triage answers replaced.
 
 ## Scenarios
 
