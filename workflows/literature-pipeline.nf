@@ -15,7 +15,7 @@ include { TRIAGE_CHECK           } from '../modules/local/triage_check'
 include { EXTRACT                } from '../modules/local/extract'
 include { BLIND_READ             } from '../modules/local/blind_read'
 include { JUDGE                  } from '../modules/local/judge'
-include { checkRows; checkSite; roleProcesses; secretDefined; runId; atlasHead; sha256Hex; genesSummary } from '../subworkflows/local/utils_nfcore_literature-pipeline_pipeline'
+include { checkRows; checkSite; roleProcesses; simpleName; secretDefined; runId; atlasHead; sha256Hex; genesSummary; sharedBaseWarning } from '../subworkflows/local/utils_nfcore_literature-pipeline_pipeline'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -38,11 +38,19 @@ workflow LITERATURE_PIPELINE {
     // each run records its own failures: the file base.config's error strategy appends to
     file("${outdir}/pipeline_info/failed_tasks.tsv").delete()
 
-    // The atlas is made absolute once and passed everywhere as a value, never staged.
-    def atlas      = file(params.atlas, checkIfExists: true).toAbsolutePath().toString()
+    // The atlas is made absolute once, with symbolic links resolved (the path a container binds), and passed
+    // everywhere as a value, never staged.
+    def atlas      = file(params.atlas, checkIfExists: true).toRealPath().toString()
     def atlas_head = atlasHead(atlas)
     def run_id     = runId(params.run_id, workflow.sessionId)
     log.info "run id: ${run_id}"
+
+    // The answer cache is created here, on the host, before the first task: a container engine binds it into every
+    // task, and one given a missing source folder refuses to start the task (or creates it owned by root). It is named
+    // by its real path, the one nextflow.config binds.
+    def answer_cache_dir = file(params.answer_cache ?: "${outdir}/answer-cache")
+    answer_cache_dir.mkdirs()
+    def answer_cache = answer_cache_dir.toRealPath().toString()
 
     //
     // PREFLIGHT: the atlas resolves every gene, the site is checked; nothing else starts before it succeeds
@@ -56,7 +64,7 @@ workflow LITERATURE_PIPELINE {
 
     // The labels each model process declares (module.nf), which decide where a role's process may run
     def meta_of_modules = nextflow.script.ScriptMeta.get(this)
-    def modelLabels = roleProcesses().values().collectEntries { name ->
+    def modelLabels = roleProcesses().values().flatten().collect { simpleName(it) }.unique().collectEntries { name ->
         [ name, meta_of_modules.getProcess(name).getProcessConfig().getLabels() ]
     }
 
@@ -66,7 +74,7 @@ workflow LITERATURE_PIPELINE {
         .map { rows -> [ rows ] }
         .combine(PREFLIGHT.out.json)
         .flatMap { rows, preflight ->
-            def checked = checkRows(rows, preflight, run_id)
+            def checked = checkRows(rows, preflight, run_id, atlas, params.allow_multi_gene_runs)
             if (checked.error) {
                 throw new nextflow.exception.AbortOperationException(checked.error)
             }
@@ -81,8 +89,9 @@ workflow LITERATURE_PIPELINE {
 
     BASE(ch_checked.map { meta, _state -> meta }, atlas, atlas_head ?: '')
 
-    // meta.base is the sha256 of base.json's bytes, and meta is an input of every later task: an atlas that changed
-    // under a gene changes the cache key of every task of that gene, so a resume re-runs it from the first one.
+    // meta.base is the sha256 of base.json's bytes (the atlas's HEAD commit, the digests of the gene's three files and of
+    // every text folder), and meta is an input of every later task: any new atlas commit changes the cache key of every
+    // task of every gene, so a resume re-runs them all from the first one.
     // Rows are [ meta, base.json, state ]; BASE does not carry the sheet's state, so it is joined back by gene.
     def ch_based = BASE.out.base
         .map { meta, base -> [ meta.gene, meta + [ base: sha256Hex(base) ], base ] }
@@ -98,7 +107,6 @@ workflow LITERATURE_PIPELINE {
         read: true
     }
     def site_config  = file(params.site_config, checkIfExists: true)
-    def answer_cache = file(params.answer_cache ?: "${outdir}/answer-cache").toAbsolutePath().toString()
 
     TRIAGE(routed.triage.map { meta, state -> [ meta, state ?: [] ] }, atlas, site_config, answer_cache)
     READ(TRIAGE.out.state.mix(routed.read), atlas, site_config, answer_cache)
@@ -130,6 +138,10 @@ workflow LITERATURE_PIPELINE {
         def nothing = rows.findAll { it[1] == 'nothing to read' }
         if (nothing) {
             log.info "genes with no paper to read (triage decisions published, no package): " + nothing.collect { it[0] }.join(', ') + " -- see ${outdir}/pipeline_info/genes.tsv"
+        }
+        def shared = sharedBaseWarning(packaged_done ?: [])
+        if (shared) {
+            log.warn shared
         }
         def failed = rows.findAll { it[1] == 'failed' }
         if (failed) {

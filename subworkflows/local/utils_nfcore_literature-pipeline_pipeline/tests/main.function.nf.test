@@ -117,6 +117,78 @@ nextflow_function {
         }
     }
 
+    test("executorOf: the executor scope's name beats NXF_EXECUTOR (measured on Nextflow 25.10.4)") {
+        function "executorOf"
+        when {
+            function {
+                """
+                input[0] = ['EXTRACT']
+                input[1] = ['tier_capable']
+                input[2] = [:]
+                input[3] = 'local'
+                input[4] = [name: 'slurm']
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'slurm'
+        }
+    }
+
+    test("executorOf: a generic process.executor beats the executor scope's name (measured on Nextflow 25.10.4)") {
+        function "executorOf"
+        when {
+            function {
+                """
+                input[0] = ['EXTRACT']
+                input[1] = ['tier_capable']
+                input[2] = [executor: 'local']
+                input[3] = null
+                input[4] = [name: 'slurm']
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'local'
+        }
+    }
+
+    // The call site (the workflow's onComplete) is not reached by a test that packages two genes: no fixture site answers two genes'
+    // readers (the fake backend answers by batch id, which both genes share), so only the message is pinned here.
+    test("sharedBaseWarning: two packaged genes are named, one or none give no warning") {
+        function "sharedBaseWarning"
+        when {
+            function {
+                """
+                input[0] = ['NKX2-5', 'GATA4']
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.startsWith('2 genes were packaged (GATA4, NKX2-5) against one base.')
+            assert function.result.contains('integrate refuses a package when publications.yaml, .id_registry.yaml or the gene\'s literature file changed')
+            assert function.result.endsWith('re-run each remaining gene from the updated atlas')
+        }
+    }
+
+    test("sharedBaseWarning: a single packaged gene gives none") {
+        function "sharedBaseWarning"
+        when {
+            function {
+                """
+                input[0] = ['GATA4']
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+
     test("keyEnv: the keys of roles whose backend names one, and none for a claude_code role") {
         function "keyEnv"
         when {

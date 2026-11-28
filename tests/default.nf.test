@@ -76,6 +76,233 @@ nextflow_pipeline {
         }
     }
 
+    // start_at batch takes the state's literature file, publications.yaml and .id_registry.yaml in place of the atlas's, so
+    // a state from another base must be refused at start (before BASE), naming each file that differs. The three tests
+    // build the state from the atlas under test, then change one thing; the unchanged state is accepted by the e2e
+    // "start_at batch" test in pipeline.nf.test.
+    test("a state whose id registry differs from the atlas's by one byte is refused at start, naming only that file") {
+        when {
+            def sheet = { header, row -> def f = new File("$outputDir/in.csv"); f.parentFile.mkdirs(); f.text = "${header}\n${row}\n"; f.toString() }
+            def atlasDir = System.getenv('CHD_ATLAS_ROOT')
+            file("$outputDir/state/curation").mkdirs()
+            file("$outputDir/state/local/literature/runs/GATA4/r1").mkdirs()
+            new File("$outputDir/state/curation/publications.yaml").bytes = new File(atlasDir, 'curation/publications.yaml').bytes
+            new File("$outputDir/state/curation/.id_registry.yaml").text = new File(atlasDir, 'curation/.id_registry.yaml').text + '#'
+            def csv = sheet('gene,start_at,state', "GATA4,batch,$outputDir/state")
+            params {
+                input       = csv
+                atlas       = atlasDir
+                site_config = "${projectDir}/tests/data/site/fake.yaml"
+                run_id      = 'r1'
+                outdir = "$outputDir"
+            }
+        }
+        then {
+            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert workflow.failed
+            assert ran == ['PREFLIGHT']
+            assert text.contains("not at the same base as --atlas")
+            assert text.contains("curation/.id_registry.yaml")
+            assert !text.contains("curation/publications.yaml")
+            assert text.contains("same base as --atlas")
+        }
+    }
+
+    test("a state whose literature file differs from the atlas's is refused at start, naming that file") {
+        when {
+            def sheet = { header, row -> def f = new File("$outputDir/in.csv"); f.parentFile.mkdirs(); f.text = "${header}\n${row}\n"; f.toString() }
+            def atlasDir = System.getenv('CHD_ATLAS_ROOT')
+            file("$outputDir/state/curation/literature").mkdirs()
+            file("$outputDir/state/local/literature/runs/MMP21/r1").mkdirs()
+            new File("$outputDir/state/curation/publications.yaml").bytes = new File(atlasDir, 'curation/publications.yaml').bytes
+            new File("$outputDir/state/curation/.id_registry.yaml").bytes = new File(atlasDir, 'curation/.id_registry.yaml').bytes
+            new File("$outputDir/state/curation/literature/MMP21.yaml").text = "gene: MMP21\n"
+            def csv = sheet('gene,start_at,state', "MMP21,batch,$outputDir/state")
+            params {
+                input       = csv
+                atlas       = atlasDir
+                site_config = "${projectDir}/tests/data/site/fake.yaml"
+                run_id      = 'r1'
+                outdir = "$outputDir"
+            }
+        }
+        then {
+            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert workflow.failed
+            assert ran == ['PREFLIGHT']
+            assert text.contains("curation/literature/MMP21.yaml")
+            assert !text.contains("curation/publications.yaml") && !text.contains("curation/.id_registry.yaml")
+        }
+    }
+
+    test("a state that holds no run folder named by --run_id is refused at start, not later in BATCH") {
+        when {
+            def sheet = { header, row -> def f = new File("$outputDir/in.csv"); f.parentFile.mkdirs(); f.text = "${header}\n${row}\n"; f.toString() }
+            def atlasDir = System.getenv('CHD_ATLAS_ROOT')
+            file("$outputDir/state/curation").mkdirs()
+            file("$outputDir/state/local/literature/runs/GATA4/r1").mkdirs()
+            new File("$outputDir/state/curation/publications.yaml").bytes = new File(atlasDir, 'curation/publications.yaml').bytes
+            new File("$outputDir/state/curation/.id_registry.yaml").bytes = new File(atlasDir, 'curation/.id_registry.yaml').bytes
+            def csv = sheet('gene,start_at,state', "GATA4,batch,$outputDir/state")
+            params {
+                input       = csv
+                atlas       = atlasDir
+                site_config = "${projectDir}/tests/data/site/fake.yaml"
+                run_id      = 'other'
+                outdir = "$outputDir"
+            }
+        }
+        then {
+            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert workflow.failed
+            assert ran == ['PREFLIGHT']
+            assert text.contains("holds no run folder 'other' for GATA4 (it holds: r1)")
+            assert text.contains("give --run_id the state's run folder")
+        }
+    }
+
+    // curator's `base` refuses (exit 2, on stdout) while an interrupted `integrate` has left a `.<name>.replaced` folder among the
+    // atlas's texts. BASE used to pipe that output into a JSON parser, which swallowed the message and turned exit 2 into exit 1
+    // (a content failure that drops the gene and lets the run succeed). The atlas here is a folder of links to the real one,
+    // with its own `local/` holding the leftover, so the real atlas is never written.
+    test("a refusing `chd-curator base` stops the run with exit 2 and its message in the task's error output") {
+        when {
+            def sheet = { header, row -> def f = new File("$outputDir/in.csv"); f.parentFile.mkdirs(); f.text = "${header}\n${row}\n"; f.toString() }
+            def atlasDir = new File(System.getenv('CHD_ATLAS_ROOT'))
+            def scratch = new File("$outputDir/scratch-atlas"); scratch.mkdirs()
+            atlasDir.listFiles().findAll { it.name != 'local' }.each { java.nio.file.Files.createSymbolicLink(new File(scratch, it.name).toPath(), it.toPath()) }
+            new File(scratch, 'local/literature/texts/9999').mkdirs()
+            new File(scratch, 'local/literature/texts/.9999.replaced').mkdirs()
+            def csv = sheet('gene', 'GATA4')
+            params {
+                input       = csv
+                atlas       = scratch.toString()
+                site_config = "${projectDir}/tests/data/site/fake.yaml"
+                outdir = "$outputDir"
+            }
+        }
+        then {
+            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert workflow.failed
+            assert ran == ['BASE', 'PREFLIGHT']
+            assert text.contains("interrupted integrate")
+            // exit 2 is the infrastructure kind (it stops the run); exit 1 would be `content` and let the run go on
+            assert new File("$outputDir/pipeline_info/failed_tasks.tsv").readLines().any { it.split('\t')[1..3] == ['BASE', '2', 'infrastructure'] }
+        }
+    }
+
+    // `minItems: 1` in the samplesheet schema: a sheet with a header and no gene used to start a run that did nothing and exited 0.
+    test("a samplesheet with no gene is refused at start") {
+        when {
+            def sheet = { header, row -> def f = new File("$outputDir/in.csv"); f.parentFile.mkdirs(); f.text = "${header}\n${row}\n"; f.toString() }
+            def csv = sheet('gene', '')
+            params {
+                input       = csv
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = "${projectDir}/tests/data/site/fake.yaml"
+                outdir = "$outputDir"
+            }
+        }
+        then {
+            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
+            assert workflow.failed
+            assert ran == []
+        }
+    }
+
+    // What a container may see: the atlas and the answer cache, each at its REAL path (curator's scratch roots link to resolved
+    // paths) and the cache folder created on the host before the first task. A nested `nextflow run -profile test,docker` (the
+    // outer run only starts the test: nf-test passes `-profile test` itself, and a second `-profile` is refused) writes the
+    // engine's `run` line, with the profile's runOptions, into the first task's `.command.run` before anything runs; the task
+    // then fails (no Docker here, or no such image), and nothing is measured about a container run. Not measured: that
+    // Singularity, Apptainer or Docker accept these binds.
+    test("a container profile binds the atlas and the answer cache at their real paths, and the cache folder exists before the first task") {
+        when {
+            def sheet = { header, row -> def f = new File("$outputDir/in.csv"); f.parentFile.mkdirs(); f.text = "${header}\n${row}\n"; f.toString() }
+            def csv = sheet('gene', 'NOTAGENE')
+            params {
+                input       = csv
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = "${projectDir}/tests/data/site/fake.yaml"
+                outdir = "$outputDir"
+            }
+        }
+        then {
+            def inner = new File("$outputDir/inner"); inner.mkdirs()
+            def realAtlas = new File(System.getenv('CHD_ATLAS_ROOT')).toPath().toRealPath().toString()
+            def link = new File(inner, 'atlas-link')
+            java.nio.file.Files.createSymbolicLink(link.toPath(), new File(realAtlas).toPath())
+            new File(inner, 'real-out').mkdirs()
+            java.nio.file.Files.createSymbolicLink(new File(inner, 'out-link').toPath(), new File(inner, 'real-out').toPath())
+            def sheet = new File(inner, 'in.csv'); sheet.text = "gene\nGATA4\n"
+            def pf = new File(inner, 'params.json')
+            pf.text = groovy.json.JsonOutput.toJson([input: sheet.path, atlas: link.path, site_config: "${projectDir}/tests/data/site/fake.yaml".toString(), outdir: new File(inner, 'out-link').path])
+            def cmd = ['nextflow', 'run', "${projectDir}/main.nf", '-profile', 'test,docker', '-c', "${projectDir}/tests/nextflow.config",
+                       '-params-file', pf.path, '-work-dir', new File(inner, 'work').path]
+            def p = new ProcessBuilder(cmd*.toString()).directory(inner).redirectErrorStream(true).start()
+            def out = p.inputStream.text; p.waitFor()
+            def realOut = new File(inner, 'real-out').toPath().toRealPath().toString()
+            assert realAtlas != link.path
+            def runs = []
+            new File(inner, 'work').eachFileRecurse(groovy.io.FileType.FILES) { if (it.name == '.command.run') { runs << it } }
+            assert runs.size() == 1, out
+            def line = runs[0].readLines().find { it.contains(' run ') && it.contains('-v ') }
+            assert line.contains(" -v ${realAtlas}:${realAtlas}:ro"), line
+            assert line.contains(" -v ${realOut}/answer-cache:${realOut}/answer-cache"), line
+            assert !line.contains('atlas-link') && !line.contains('out-link')
+            assert new File("${realOut}/answer-cache").isDirectory()
+        }
+    }
+
+    // One gene per run until `integrate` can merge packages: the packages of one run share one base, so after the first is
+    // integrated the others are refused. A two-gene sheet is refused before any gene work, unless the flag is set.
+    test("a samplesheet of two genes is refused at start, naming the count and the flag") {
+        when {
+            def sheet = { header, row -> def f = new File("$outputDir/in.csv"); f.parentFile.mkdirs(); f.text = "${header}\n${row}\n"; f.toString() }
+            def csv = sheet('gene', 'GATA4\nNKX2-5')
+            params {
+                input       = csv
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = "${projectDir}/tests/data/site/fake.yaml"
+                outdir = "$outputDir"
+            }
+        }
+        then {
+            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert workflow.failed
+            assert ran == ['PREFLIGHT']
+            assert text.contains("the samplesheet lists 2 genes")
+            assert text.contains("share one base")
+            assert text.contains("run each gene separately")
+            assert text.contains("--allow_multi_gene_runs")
+        }
+    }
+
+    test("a samplesheet of two genes is accepted with --allow_multi_gene_runs") {
+        when {
+            def sheet = { header, row -> def f = new File("$outputDir/in.csv"); f.parentFile.mkdirs(); f.text = "${header}\n${row}\n"; f.toString() }
+            def csv = sheet('gene', 'GATA4\nNKX2-5')
+            params {
+                input       = csv
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = "${projectDir}/tests/data/site/fake.yaml"
+                allow_multi_gene_runs = true
+                outdir = "$outputDir"
+            }
+        }
+        then {
+            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert !text.contains("the samplesheet lists")
+            assert ran.count('BASE') == 2   // both genes got past the start-up checks
+        }
+    }
+
     test("reread is refused at start") {
         when {
             def sheet = { header, row -> def f = new File("$outputDir/in.csv"); f.parentFile.mkdirs(); f.text = "${header}\n${row}\n"; f.toString() }
@@ -123,6 +350,7 @@ nextflow_pipeline {
             def sheet = { header, row -> def f = new File("$outputDir/in.csv"); f.parentFile.mkdirs(); f.text = "${header}\n${row}\n"; f.toString() }
             def csv = sheet('gene', 'ZIC3\nHTX1')
             params {
+                allow_multi_gene_runs = true
                 input       = csv
                 atlas       = System.getenv('CHD_ATLAS_ROOT')
                 site_config = "${projectDir}/tests/data/site/fake.yaml"

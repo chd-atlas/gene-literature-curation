@@ -1,4 +1,4 @@
-// The start-up checks of B3b: a missing or misnamed key, a claude_code role placed where it may not run, an
+// The start-up checks: a missing or misnamed key, a claude_code role placed where it may not run, an
 // unqualified model. Every test asserts the message AND which processes ran.
 // Needs CHD_ATLAS_ROOT (an atlas checkout), the curator venv's bin on PATH, and a scratch Nextflow home with
 // its own secrets store: run as `tests/with-test-home.sh nf-test test tests/startup.nf.test`. That home defines
@@ -689,6 +689,112 @@ nextflow_pipeline {
             assert workflow.failed
             assert ran == ['PREFLIGHT']
             assert text.contains("process EXTRACT would run under the slurm executor")
+        }
+    }
+
+    test("a name selector on the qualified path READ:EXTRACT hits the process a real run names") {
+        config "./data/config/qualified_extract_slurm.config"
+        when {
+            def site = new File("$outputDir/site.yaml"); site.parentFile.mkdirs()
+            site.text = """roles:
+  triage-screen:
+    id: triage-screen
+    kind: fake
+    model: fake-screen
+    context_tokens: 8192
+    concurrency: 2
+  triage-check:
+    id: triage-check
+    kind: fake
+    model: fake-check
+    context_tokens: 8192
+    concurrency: 2
+  extract:
+    id: extract
+    kind: claude_code
+    model: claude-sonnet-5-5
+    context_tokens: 200000
+    concurrency: 2
+  blind-read:
+    id: blind-read
+    kind: fake
+    model: fake-reader-b
+    context_tokens: 8192
+    concurrency: 2
+  judge:
+    id: judge
+    kind: fake
+    model: fake-judge
+    context_tokens: 8192
+    concurrency: 1
+"""
+            params {
+                input       = "${projectDir}/assets/samplesheet.csv"
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = site.toString()
+                outdir      = "$outputDir"
+            }
+        }
+        then {
+            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert new File(System.getenv('NXF_HOME') ?: '/nonexistent', '.test-home').exists()
+            assert workflow.failed
+            assert ran == ['PREFLIGHT']
+            assert text.contains("role 'extract' maps to claude_code but its process EXTRACT would run under the slurm executor")
+        }
+    }
+
+    test("a default executor of slurm hits a claude code role no selector names") {
+        config "./data/config/default_executor_slurm.config"
+        when {
+            def site = new File("$outputDir/site.yaml"); site.parentFile.mkdirs()
+            site.text = """roles:
+  triage-screen:
+    id: triage-screen
+    kind: fake
+    model: fake-screen
+    context_tokens: 8192
+    concurrency: 2
+  triage-check:
+    id: triage-check
+    kind: fake
+    model: fake-check
+    context_tokens: 8192
+    concurrency: 2
+  extract:
+    id: extract
+    kind: claude_code
+    model: claude-sonnet-5-5
+    context_tokens: 200000
+    concurrency: 2
+  blind-read:
+    id: blind-read
+    kind: fake
+    model: fake-reader-b
+    context_tokens: 8192
+    concurrency: 2
+  judge:
+    id: judge
+    kind: fake
+    model: fake-judge
+    context_tokens: 8192
+    concurrency: 1
+"""
+            params {
+                input       = "${projectDir}/assets/samplesheet.csv"
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = site.toString()
+                outdir      = "$outputDir"
+            }
+        }
+        then {
+            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert new File(System.getenv('NXF_HOME') ?: '/nonexistent', '.test-home').exists()
+            assert workflow.failed
+            assert ran == ['PREFLIGHT']
+            assert text.contains("role 'extract' maps to claude_code but its process EXTRACT would run under the slurm executor")
         }
     }
 

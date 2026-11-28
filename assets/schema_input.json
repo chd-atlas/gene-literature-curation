@@ -1,9 +1,10 @@
 {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "$id": "https://raw.githubusercontent.com/chd-atlas/literature-pipeline/master/assets/schema_input.json",
+    "$id": "https://raw.githubusercontent.com/chd-atlas/literature-pipeline/dev/assets/schema_input.json",
     "title": "chd-atlas/literature-pipeline pipeline - params.input schema",
     "description": "Schema for the file provided with params.input: one row per gene",
     "type": "array",
+    "minItems": 1,
     "items": {
         "type": "object",
         "properties": {

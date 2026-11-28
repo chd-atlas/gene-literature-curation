@@ -141,7 +141,10 @@ workflow PIPELINE_COMPLETION {
 // exception thrown inside an imported function reaches the user as an InvocationTargetException
 // with the message hidden in the log.
 //
-def checkRows(rows, preflight, run_id) {
+def checkRows(rows, preflight, run_id, atlas, allow_multi = false) {
+    if (rows.size() > 1 && !allow_multi) {
+        return [ error: "the samplesheet lists ${rows.size()} genes. The packages of one run share one base, so after the first is integrated `chd-curator integrate` refuses the others: run each gene separately (one gene per samplesheet). To run several genes in one run anyway, set --allow_multi_gene_runs" ]
+    }
     def genes = new groovy.json.JsonSlurper().parseText(preflight.text)
     def seen  = [:]
     def out   = []
@@ -158,7 +161,7 @@ def checkRows(rows, preflight, run_id) {
         }
         seen[approved] = n
         if (state) {
-            def problem = checkStateFolder(n, approved, file(state))
+            def problem = checkStateFolder(n, approved, file(state), run_id, file(atlas))
             if (problem) {
                 return [ error: problem ]
             }
@@ -179,10 +182,18 @@ def keyEnv(roles) {
 }
 
 //
-// A state folder `chd-curator export-state` wrote must be for this gene: its literature file
-// and its one run folder name the approved symbol. Returns the refusal, or null.
+// A state folder `chd-curator export-state` wrote (start_at batch) must be for this gene and this run, and
+// must come from the same base as the atlas the run is given. Returns the refusal, or null.
 //
-def checkStateFolder(n, approved, state) {
+// The gene: its literature file and its one gene folder under local/literature/runs name the approved
+// symbol. The run: that gene folder holds a folder named run_id (BATCH runs `batch --run <run_id>`).
+// The base: every scratch root takes the state's literature file, publications.yaml and .id_registry.yaml
+// in place of the atlas's, and the proposal's recorded base is the atlas's, so a state from an older or
+// newer checkout would pass integrate's base check while replacing the atlas's newer curation (approvals,
+// the registry's counter, other genes' publications). The two global files must be byte-identical to the
+// atlas's, and the gene's literature file must be absent from the atlas or byte-identical to the state's.
+//
+def checkStateFolder(n, approved, state, run_id, atlas) {
     def lit   = state.resolve('curation/literature')
     def runs  = state.resolve('local/literature/runs')
     def named = []
@@ -198,13 +209,35 @@ def checkStateFolder(n, approved, state) {
     }
     def dirs = runs.listFiles().findAll { it.isDirectory() }
     if (dirs.size() != 1) {
-        return "row ${n}, column 'state': ${state} must hold exactly one run folder under local/literature/runs, found ${dirs.size()}"
+        return "row ${n}, column 'state': ${state} must hold exactly one gene folder under local/literature/runs, found ${dirs.size()}"
     }
-    named << [ dirs[0].name, 'run folder' ]
+    named << [ dirs[0].name, 'gene folder' ]
     for (pair in named) {
         if (pair[0] != approved) {
             return "row ${n}, column 'state': the ${pair[1]} in ${state} is for ${pair[0]}, but gene ${approved} was asked for"
         }
+    }
+    if (!dirs[0].resolve(run_id.toString()).isDirectory()) {
+        def have = dirs[0].listFiles().findAll { it.isDirectory() }*.name.sort()
+        return "row ${n}, column 'state': ${state} holds no run folder '${run_id}' for ${approved} (it holds: ${have ? have.join(', ') : 'none'}); give --run_id the state's run folder"
+    }
+    def differing = []
+    for (name in [ 'curation/publications.yaml', 'curation/.id_registry.yaml' ]) {
+        def mine   = state.resolve(name).toFile()
+        def theirs = atlas.resolve(name).toFile()
+        if (mine.isFile() != theirs.isFile() || (mine.isFile() && sha256Hex(mine) != sha256Hex(theirs))) {
+            differing << name
+        }
+    }
+    def literature = "curation/literature/${approved}.yaml".toString()
+    def inAtlas    = atlas.resolve(literature).toFile()
+    def inState    = state.resolve(literature).toFile()
+    if (inAtlas.isFile() && (!inState.isFile() || sha256Hex(inState) != sha256Hex(inAtlas))) {
+        differing << literature
+    }
+    if (differing) {
+        return "row ${n}, column 'state': ${state} is not at the same base as --atlas ${atlas}: these files differ from the atlas's (or one side lacks them): ${differing.join(', ')}. " +
+            "The state must come from a checkout at the same base as --atlas, or integrate would replace the atlas's newer curation with the state's copies"
     }
     return null
 }
@@ -242,17 +275,29 @@ def sha256Hex(path) {
 }
 
 //
-// The process each model role runs as. curator's `report` matches trace rows on these names, so the
-// map is fixed; the start-up checks decide a role's executor from the process it becomes.
+// The processes each model role runs as, as the path below the workflow's own name: every subworkflow that
+// includes the process, then the process (`READ:EXTRACT` is `<prefix>:READ:EXTRACT`, whose simple name is
+// `EXTRACT`). Nextflow matches a `withName` selector against the simple name and then against this full
+// path, so the check has to try the real one; a role that runs in two places (the check, in two rounds) lists
+// both. curator's `report` matches trace rows on the simple names, so those are fixed too, and
+// tests/pipeline.nf.test compares this map with the names of a real run's trace. The screen is listed for its
+// `ask` route, the one a model role runs through; the llama and cluster routes run a local model.
 //
 def roleProcesses() {
     return [
-        'triage-screen': 'TRIAGE_SCREEN',
-        'triage-check' : 'TRIAGE_CHECK',
-        'extract'      : 'EXTRACT',
-        'blind-read'   : 'BLIND_READ',
-        'judge'        : 'JUDGE',
+        'triage-screen': [ 'TRIAGE:SCREEN_ASK:TRIAGE_SCREEN' ],
+        'triage-check' : [ 'TRIAGE:CHECK_FIRST:TRIAGE_CHECK', 'TRIAGE:CHECK_FOLLOWUP:TRIAGE_CHECK' ],
+        'extract'      : [ 'READ:EXTRACT' ],
+        'blind-read'   : [ 'READ:BLIND_READ' ],
+        'judge'        : [ 'JUDGE_PAGE:JUDGE' ],
     ]
+}
+
+//
+// The simple name of a path from roleProcesses(): its last segment.
+//
+def simpleName(path) {
+    return path.toString().tokenize(':')[-1]
 }
 
 //
@@ -281,15 +326,23 @@ def selectorMatches(pattern, values) {
 // The executor one process gets from a session's `process` config scope, or null when it cannot be
 // decided (an executor that is not a plain string, a selector whose regular expression does not
 // compile). `names` is [ simple name, fully qualified name ]. The order, each step measured on
-// Nextflow 25.10.4: the generic `process.executor`, else the NXF_EXECUTOR variable (a default that
-// `process.executor` overrides), else local; then the withLabel selectors; then the withName
-// selectors tried against the SIMPLE name; then the withName selectors tried against the
-// QUALIFIED name, so a qualified match beats a simple one wherever it is declared (a `!X` selector
-// therefore always matches the qualified name of X itself). Within a step a later selector wins.
+// Nextflow 25.10.4: the `executor.name` setting, else the NXF_EXECUTOR variable, else local (the
+// `executor` scope's name beats the variable: NXF_EXECUTOR=local with `executor.name = 'slurm'` ran
+// under slurm); then the generic `process.executor`, which beats both (local with
+// `executor.name = 'slurm'` ran locally); then the withLabel selectors; then the withName selectors
+// tried against the SIMPLE name; then the withName selectors tried against the QUALIFIED name, so a
+// qualified match beats a simple one wherever it is declared (a `!X` selector therefore always
+// matches the qualified name of X itself). Within a step a later selector wins.
 //
-def executorOf(names, labels, process_scope, env_executor) {
+def executorOf(names, labels, process_scope, env_executor, executor_scope = null) {
     def scope = process_scope ?: [:]
     def exec  = env_executor ?: 'local'
+    if (executor_scope instanceof Map && executor_scope.containsKey('name')) {
+        if (!(executor_scope.name instanceof CharSequence)) {
+            return null
+        }
+        exec = executor_scope.name.toString()
+    }
     if (scope.containsKey('executor')) {
         if (!(scope.executor instanceof CharSequence)) {
             return null
@@ -335,7 +388,6 @@ def checkSite(preflight, labels, config, qualified, defined, env_executor) {
     def engines = [ 'docker', 'podman', 'singularity', 'apptainer', 'charliecloud', 'shifter', 'sarus' ]
     for (entry in roleProcesses().entrySet()) {
         def role = entry.key
-        def proc = entry.value
         if (roles[role]?.kind != 'claude_code') {
             continue
         }
@@ -343,12 +395,15 @@ def checkSite(preflight, labels, config, qualified, defined, env_executor) {
         if (on) {
             return "role '${role}' maps to claude_code, which must run outside a container, but ${on} is enabled; a site that uses claude_code runs without a container engine"
         }
-        def exec = executorOf([ proc, "${qualified}:${proc}".toString() ], labels[proc] ?: [], config.process, env_executor)
-        if (exec == null) {
-            return "role '${role}' maps to claude_code but the executor of ${proc} cannot be decided from the configuration (a selector this check cannot evaluate); claude_code runs only under the local executor"
-        }
-        if (exec != 'local') {
-            return "role '${role}' maps to claude_code but its process ${proc} would run under the ${exec} executor; claude_code runs only under the local executor"
+        for (path in entry.value) {
+            def proc = simpleName(path)
+            def exec = executorOf([ proc, "${qualified}:${path}".toString() ], labels[proc] ?: [], config.process, env_executor, config.executor)
+            if (exec == null) {
+                return "role '${role}' maps to claude_code but the executor of ${proc} cannot be decided from the configuration (a selector this check cannot evaluate); claude_code runs only under the local executor"
+            }
+            if (exec != 'local') {
+                return "role '${role}' maps to claude_code but its process ${proc} would run under the ${exec} executor; claude_code runs only under the local executor"
+            }
         }
     }
     for (entry in roles.entrySet()) {
@@ -368,6 +423,22 @@ def checkSite(preflight, labels, config, qualified, defined, env_executor) {
         }
     }
     return null
+}
+
+//
+// The warning for a run that packaged more than one gene, or null. Every package of a run records the same base
+// for `curation/publications.yaml` and `curation/.id_registry.yaml`, and `chd-curator integrate` refuses a package
+// when any file it was based on (those two, the gene's literature file) changed since the run started; integrating
+// one package changes the first two, so the others are refused afterwards (curator's package.py, _integrate). MERGE
+// also numbers every gene's findings from the one counter the run started with, so the genes of a run carry
+// overlapping ids: the refusal is what keeps them apart.
+//
+def sharedBaseWarning(packaged) {
+    if (!packaged || packaged.size() < 2) {
+        return null
+    }
+    def genes = packaged.sort(false).join(', ')
+    return "${packaged.size()} genes were packaged (${genes}) against one base. chd-curator integrate refuses a package when publications.yaml, .id_registry.yaml or the gene's literature file changed since its run started, and integrating a package changes the first two: integrate one, then re-run each remaining gene from the updated atlas"
 }
 
 //
