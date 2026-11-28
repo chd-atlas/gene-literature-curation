@@ -1,4 +1,4 @@
-// What reaches the network passes `--network` to bin/in-scratch-root, which unsets the NCBI key there (R-SWB-27: no key
+// What reaches the network passes `--network` to bin/in-scratch-root, which unsets the NCBI key there (no NCBI key
 // reaches a task). Every offline test still passes without the flag, because the recorded cassette answers either way, so a
 // module that dropped it would go unnoticed: this reads the modules themselves.
 // (nf-test needs a function to call; sha256Hex is called with one file and its answer is not used.)
@@ -28,6 +28,25 @@ nextflow_function {
                 // the flag is an argument of the helper, in the command that calls it
                 assert script =~ /in-scratch-root[^"]*--network/, name
             }
+        }
+    }
+
+    // PLACE asks VariantValidator, which answers one request a second: `maxForks 1` is what keeps two genes' PLACE tasks apart.
+    // The offline tests never reach the service, so nothing else fails if it goes. This reads the module's own text, so it
+    // does not guard a site config that overrides the directive (a `withName: 'PLACE'` or `withLabel: 'network'` selector
+    // with its own `maxForks` wins over the module's): that is the site's to leave alone, and docs/usage.md says so.
+    test("PLACE runs one task at a time") {
+        when {
+            function {
+                """
+                input[0] = file('${projectDir}/nextflow.config')
+                """
+            }
+        }
+        then {
+            def place = new File("${projectDir}/modules/local/place/main.nf").text
+            assert place =~ /(?m)^\s*maxForks\s+1\b/
+            assert (place =~ /maxForks/).count == 1
         }
     }
 }

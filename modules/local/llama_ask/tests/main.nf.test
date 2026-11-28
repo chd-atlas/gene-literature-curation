@@ -41,6 +41,10 @@ nextflow_process {
             assert rows*.key == ['PMID:91000002', 'PMID:91000004', 'PMID:91000003']
             assert rows.every { it.parsed && !it.error }
             assert rows.every { it.model_key.startsWith('openai_compat:') }
+            // the validated answers reach the cache the process was given, one entry per answered request: a task that dropped
+            // --cache would leave the cache empty and every test above would still pass
+            def entries = new File("${dir}/cache").exists() ? new File("${dir}/cache").listFiles().collectMany { it.isDirectory() ? it.listFiles().toList() : [it] } : []
+            assert entries.size() > 0 && entries.size() == rows.findAll { it.parsed }.size()
             def usage = new groovy.json.JsonSlurper().parseText(new File(process.out.local_usage[0][1]).text)
             assert usage.keySet() == ['cpus', 'job_id', 'seconds'] as Set
             assert usage.cpus > 0 && usage.seconds > 0 && usage.job_id == null

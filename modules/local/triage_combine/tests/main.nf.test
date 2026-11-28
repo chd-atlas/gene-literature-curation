@@ -90,6 +90,42 @@ nextflow_process {
             assert owed == d.awaiting_check
             // the screen's trusted exclusions are decided without the check
             assert d.decisions.keySet().every { !(it in d.awaiting_check) }
+            // the control of the next test: these two hits (trusted `not_human_genetics` exclusions the audit does not sample at
+            // run r1, measured with curator 3e9c7b9) are decided by the screen alone when it answered them
+            assert ['PMID:92000008', 'PMID:92000009'].every { it in d.decisions.keySet() && !(it in d.awaiting_check) }
+        }
+    }
+
+    // A screen answer that is an error row, or no row at all, is no answer: the hit goes to the check, never dropped. Both hits
+    // below are decided by the screen alone in the test above, so they reach the check only because their answer is missing.
+    test("a hit whose screen answer is an error row, and a hit with no screen row at all, are both sent to the check") {
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def work = new File(File.createTempDir(), 'w').path
+        def made = ['bash', "${projectDir}/tests/data/e2e/make-state.sh", atlas, work, 'GATA4', 'decisions']*.toString().execute()
+        made.consumeProcessOutput(); made.waitFor()
+        assert made.exitValue() == 0
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
+        def a = "${work}/answers"
+        def slurper = new groovy.json.JsonSlurper()
+        def damaged = new File("${work}/screen-damaged.jsonl")
+        damaged.text = new File("${a}/screen.jsonl").readLines().findAll { it.trim() }.collect { slurper.parseText(it) }
+            .findAll { it.key != 'PMID:92000009' }
+            .collect { it.key == 'PMID:92000008' ? [key: it.key, error: 'the backend did not answer', attempts: 3, usage: [:], seconds: 0.0] : it }
+            .collect { groovy.json.JsonOutput.toJson(it) + '\n' }.join('')
+        when {
+            process {
+                """
+                input[0] = [[gene: 'GATA4', shadow: false, run_id: '${spec.run}'], file('${a}/triage-requests.jsonl'), file('${damaged}'), []]
+                """
+            }
+        }
+        then {
+            assert process.success
+            def d = new groovy.json.JsonSlurper().parseText(new File(process.out.decisions[0][1].toString()).text)
+            def both = ['PMID:92000008', 'PMID:92000009']
+            assert both.every { it in d.awaiting_check && !(it in d.decisions.keySet()) }
+            def owed = new File(process.out.check_requests[0][1].toString()).readLines().collect { new groovy.json.JsonSlurper().parseText(it).key }
+            assert owed == d.awaiting_check && both.every { it in owed }
         }
     }
 

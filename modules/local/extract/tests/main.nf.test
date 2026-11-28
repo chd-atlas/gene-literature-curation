@@ -50,6 +50,10 @@ nextflow_process {
             assert answers[1].endsWith('/TBX5.extract.answers.jsonl')
             def rows = new File(answers[1]).readLines().collect { new groovy.json.JsonSlurper().parseText(it) }
             assert rows.size() == 1 && rows[0].key == '01' && rows[0].parsed.findings*.id == ['CHDA:LIT:0901001', 'CHDA:LIT:0901002']
+            // the validated answers reach the cache the process was given, one entry per answered request: a task that dropped
+            // --cache would leave the cache empty and every test above would still pass
+            def entries = new File("${dir}/cache").exists() ? new File("${dir}/cache").listFiles().collectMany { it.isDirectory() ? it.listFiles().toList() : [it] } : []
+            assert entries.size() > 0 && entries.size() == rows.findAll { it.parsed }.size()
             assert !files.any { it.endsWith('.answers.jsonl') }
             assert ['git', '-C', atlas, 'status', '--porcelain', '--ignored'].execute().text == before
         }

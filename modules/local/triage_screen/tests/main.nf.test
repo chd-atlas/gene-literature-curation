@@ -38,6 +38,10 @@ nextflow_process {
             assert rows[0].parsed.decision == 'included'
             assert rows[1].parsed.reason == 'not_human_genetics'
             assert rows[2].error.contains('no recorded answer')
+            // the validated answers reach the cache the process was given, one entry per answered request: a task that dropped
+            // --cache would leave the cache empty and every test above would still pass
+            def entries = new File("${dir}/cache").exists() ? new File("${dir}/cache").listFiles().collectMany { it.isDirectory() ? it.listFiles().toList() : [it] } : []
+            assert entries.size() > 0 && entries.size() == rows.findAll { it.parsed }.size()
             assert process.stdout.any { it.contains('answered 2') && it.contains('failed 1 (PMID:91000003)') }
             assert !process.stdout.any { it.contains('shadow') }
         }
