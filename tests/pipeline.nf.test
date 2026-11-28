@@ -1,5 +1,5 @@
 // The whole pipeline on the synthetic data of tests/data/e2e, offline: HTTP from the recorded cassette, every model role on
-// the scripted fake backend. Needs CHD_ATLAS_ROOT (an atlas checkout at the pin tests/data/e2e/README.md names), the
+// the scripted fake backend. Needs CHD_ATLAS_ROOT (an atlas checkout at the pin tests/data/e2e/atlas-commit names), the
 // curator venv's bin on PATH, and the scratch Nextflow home of tests/with-test-home.sh. The error strategy under test is
 // the production one of conf/base.config: tests/nextflow.config sets none.
 // One site holds one gene's answers (README, "One site per scenario and gene"), so a run of one gene uses that gene's
@@ -21,7 +21,7 @@ nextflow_pipeline {
                 input           = sheet.toString()
                 atlas           = System.getenv('CHD_ATLAS_ROOT')
                 site_config     = "${projectDir}/tests/data/e2e/site/shadow.GATA4.yaml"
-                reviewer        = 'Synthetic Test Reviewer'
+                reviewer        = "Synthetic O'Brien Reviewer"   // an apostrophe: PAGE must quote the name for the shell
                 run_id          = 'r1'
                 run_on          = '2026-01-15'
                 batch_budget_kb = 1
@@ -50,8 +50,31 @@ nextflow_pipeline {
             // the proposal carries the triage decision of every hit
             def literature = new File(gene, 'proposal/curation/literature/GATA4.yaml').text
             spec.pmids.each { p -> assert literature.contains("PMID:${p}") }
-            // what is published: the package, the report and BASE's file, and no intermediate state
-            assert gene.list().sort() == ['base.json', 'package.json', 'proposal', 'report.json', 'report.md', 'review.html', 'run', 'texts']
+            // what is published: the package, the report, BASE's file and the triage record, and no intermediate state
+            assert gene.list().sort() == ['base.json', 'package.json', 'proposal', 'report.json', 'report.md', 'review.html', 'run', 'texts', 'triage']
+            // the reviewer's name reached the page whole (it has an apostrophe, which unquoted would end PAGE's shell string)
+            assert new File(gene, 'review.html').text.contains("Brien Reviewer")
+            // the triage record, which no package carries: the requests, the screen's answers, the check's answers and what the
+            // combine decided in each round. The fake backend holds a synthetic `reference` entry in curator's register, so
+            // the screen is not shadowed here and the check answers only the hits the combine owed it (9 of 18, measured).
+            def triage = new File(gene, 'triage')
+            assert triage.list().sort() == ['GATA4.triage-check-1.answers.jsonl', 'GATA4.triage-screen.answers.jsonl', 'decisions.round-0.json', 'decisions.round-1.json', 'triage-requests.jsonl']
+            def keysOf = { String name -> new File(triage, name).readLines().findAll { it.trim() }.collect { new groovy.json.JsonSlurper().parseText(it).key } }
+            def want = spec.pmids.collect { "PMID:${it}".toString() }
+            assert keysOf('triage-requests.jsonl').sort() == want.sort() && keysOf('GATA4.triage-screen.answers.jsonl').sort() == want.sort()
+            def round0 = new groovy.json.JsonSlurper().parseText(new File(triage, 'decisions.round-0.json').text)
+            def round1 = new groovy.json.JsonSlurper().parseText(new File(triage, 'decisions.round-1.json').text)
+            assert round0.awaiting_check.size() > 0 && round0.awaiting_check.size() < want.size()
+            assert keysOf('GATA4.triage-check-1.answers.jsonl').sort() == round0.awaiting_check.sort()
+            assert round1.awaiting_check == [] && round1.decisions.keySet().sort() == want.sort()
+            // the model roles' qualified process names that checkSite tries a site's selectors against are the names of this run's
+            // trace (the follow-up check round does not run here)
+            def prefix = 'CHDATLAS_LITERATURE_PIPELINE:LITERATURE_PIPELINE:'
+            def traced = rows.collect { it.name.replaceAll(/ \(.*/, '') }.findAll { it.tokenize(':')[-1] in ['TRIAGE_SCREEN', 'TRIAGE_CHECK', 'EXTRACT', 'BLIND_READ', 'JUDGE'] }.collect { it - prefix }.toSet()
+            def declared = (new File("${projectDir}/subworkflows/local/utils_nfcore_literature-pipeline_pipeline/main.nf").text =~ /(?s)def roleProcesses\(\) \{(.*?)\n\}/)[0][1]
+            def listed = (declared =~ /'([A-Z_]+(?::[A-Z_]+)+)'/).collect { it[1] }.toSet()
+            assert traced == listed - ['TRIAGE:CHECK_FOLLOWUP:TRIAGE_CHECK']
+            assert traced.size() == 5
             // the summary
             assert new File("$outputDir/pipeline_info/genes.tsv").readLines()*.split('\t', -1)*.toList() == [
                 ['gene', 'status', 'process', 'kind', 'exit', 'work_dir'], ['GATA4', 'packaged', '-', '-', '-', '-']]
@@ -87,7 +110,7 @@ nextflow_pipeline {
             assert !names.any { it.contains(':JUDGE (') }
             assert names.count { it.contains(':EXTRACT (') } == 1 && names.count { it.contains(':PACKAGE (') } == 1
             def gene = new File("$outputDir/NKX2-5")
-            assert gene.list().sort() == ['base.json', 'package.json', 'proposal', 'report.json', 'report.md', 'review.html', 'run', 'texts']
+            assert gene.list().sort() == ['base.json', 'package.json', 'proposal', 'report.json', 'report.md', 'review.html', 'run', 'texts', 'triage']
             def md5 = { File f -> java.security.MessageDigest.getInstance('MD5').digest(f.bytes).encodeHex().toString() }
             def proposal = [:]
             new File(gene, 'proposal').eachFileRecurse(groovy.io.FileType.FILES) { f -> proposal[new File(gene, 'proposal').toPath().relativize(f.toPath()).toString()] = md5(f) }
@@ -103,6 +126,7 @@ nextflow_pipeline {
         when {
             def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene\nGATA4\nNKX2-5\n"
             params {
+                allow_multi_gene_runs = true   // two genes in one run, to test one's failure beside the other's package
                 input           = sheet.toString()
                 atlas           = System.getenv('CHD_ATLAS_ROOT')
                 site_config     = "${projectDir}/tests/data/e2e/site/mixed.yaml"
@@ -126,7 +150,12 @@ nextflow_pipeline {
             // GATA4's package is there; NKX2-5 has none
             assert new File("$outputDir/GATA4/package.json").isFile() && new File("$outputDir/GATA4/proposal").isDirectory()
             assert !new File("$outputDir/NKX2-5/package.json").exists()
+            // the failed gene's triage was published when it finished, whatever came after
+            assert new File("$outputDir/NKX2-5/triage/triage-requests.jsonl").isFile() && new File("$outputDir/NKX2-5/triage/NKX2-5.triage-screen.answers.jsonl").isFile()
             assert text.contains('genes not packaged') && text.contains('NKX2-5')
+            // one packaged gene shares its base with no other: no warning (the two-package warning is unit-tested on its own, since
+            // no fixture site answers two genes' readers)
+            assert !text.contains('against one base')
             // the failed extract never reached MERGE: one MERGE in the run, and it is GATA4's
             def names = new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> l.split('\t', -1)[3] }
             assert names.count { it.contains(':MERGE (') } == 1 && names.any { it.contains(':MERGE (GATA4)') }
@@ -167,10 +196,12 @@ nextflow_pipeline {
             assert !new File("$outputDir/pipeline_info/failed_tasks.tsv").exists() || new File("$outputDir/pipeline_info/failed_tasks.tsv").text.trim() == ''
             // what is published: BASE's file, the triaged state (every hit's decision) and the note; no package
             def gene = new File("$outputDir/NKX2-5")
-            assert gene.list().sort() == ['base.json', 'curation', 'local', 'nothing-to-read.txt']
+            assert gene.list().sort() == ['base.json', 'curation', 'local', 'nothing-to-read.txt', 'triage']
             def literature = new File(gene, 'curation/literature/NKX2-5.yaml').text
             spec.pmids.each { p -> assert literature.contains("PMID:${p}") }
             assert new File(gene, 'nothing-to-read.txt').text.contains('no paper to read')
+            // the triage record is published for a gene that never reaches a package: all five hits excluded
+            assert new File(gene, 'triage').list().toList().containsAll(['NKX2-5.triage-screen.answers.jsonl', 'decisions.round-0.json', 'triage-requests.jsonl'])
             assert new File("${metaDir}/nextflow.log").text.contains('no paper to read')
         }
     }
@@ -182,6 +213,7 @@ nextflow_pipeline {
         when {
             def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene\nNKX2-5\nGATA4\n"
             params {
+                allow_multi_gene_runs = true   // two genes in one run, to test one's failure beside the other's package
                 input           = sheet.toString()
                 atlas           = System.getenv('CHD_ATLAS_ROOT')
                 site_config     = "${projectDir}/tests/data/e2e/site/nothing.yaml"
@@ -197,8 +229,8 @@ nextflow_pipeline {
             assert workflow.success
             def summary = new File("$outputDir/pipeline_info/genes.tsv").readLines().drop(1).collect { it.split('\t', -1).toList() }
             assert summary.sort { it[0] } == [['GATA4', 'packaged', '-', '-', '-', '-'], ['NKX2-5', 'nothing to read', 'BATCH', '-', '-', '-']]
-            assert new File("$outputDir/GATA4").list().sort() == ['base.json', 'package.json', 'proposal', 'report.json', 'report.md', 'review.html', 'run', 'texts']
-            assert new File("$outputDir/NKX2-5").list().sort() == ['base.json', 'curation', 'local', 'nothing-to-read.txt']
+            assert new File("$outputDir/GATA4").list().sort() == ['base.json', 'package.json', 'proposal', 'report.json', 'report.md', 'review.html', 'run', 'texts', 'triage']
+            assert new File("$outputDir/NKX2-5").list().sort() == ['base.json', 'curation', 'local', 'nothing-to-read.txt', 'triage']
             def names = new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> l.split('\t', -1)[3] }
             assert names.count { it.contains(':EXTRACT (') } == spec.batches.size() && names.count { it.contains(':PACKAGE (') } == 1
             assert !names.any { it.contains('(NKX2-5') && (it.contains(':EXTRACT') || it.contains(':MERGE') || it.contains(':PACKAGE') || it.contains(':REPORT')) }
@@ -232,6 +264,7 @@ nextflow_pipeline {
             assert !names.any { it.contains(':SEARCH (') || it.contains('TRIAGE') || it.contains(':TEXTS (') }
             assert names.any { it.contains(':BATCH (') } && names.any { it.contains(':PACKAGE (') }
             assert new File("$outputDir/NKX2-5/package.json").isFile()
+            assert !new File("$outputDir/NKX2-5/triage").exists()   // it did not triage here
             assert new File("$outputDir/pipeline_info/genes.tsv").readLines()[1].split('\t').toList() == ['NKX2-5', 'packaged', '-', '-', '-', '-']
         }
     }
