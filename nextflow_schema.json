@@ -10,13 +10,7 @@
             "type": "object",
             "fa_icon": "fas fa-terminal",
             "description": "Define where the pipeline should find input data and save output data.",
-            "required": [
-                "input",
-                "outdir",
-                "atlas",
-                "site_config",
-                "reviewer"
-            ],
+            "required": ["input", "outdir", "atlas", "site_config", "reviewer"],
             "properties": {
                 "input": {
                     "type": "string",
@@ -77,21 +71,14 @@
                 },
                 "triage_shadow": {
                     "type": "string",
-                    "enum": [
-                        "auto",
-                        "true"
-                    ],
+                    "enum": ["auto", "true"],
                     "default": "auto",
                     "description": "auto: run the triage screen in shadow only when its model is not qualified; true: always shadow.",
                     "fa_icon": "fas fa-clone"
                 },
                 "screen_route": {
                     "type": "string",
-                    "enum": [
-                        "ask",
-                        "llama",
-                        "cluster"
-                    ],
+                    "enum": ["ask", "llama", "cluster"],
                     "default": "ask",
                     "description": "Where the triage screen runs: ask (the site's own backend), llama (a local server in the pipeline's llama container) or cluster (a job over ssh).",
                     "fa_icon": "fas fa-route"
@@ -285,14 +272,7 @@
                     "description": "Method used to save pipeline results to output directory.",
                     "help_text": "The Nextflow `publishDir` option specifies which intermediate files should be saved to the output directory. This option tells the pipeline what method should be used to move these files. See [Nextflow docs](https://www.nextflow.io/docs/latest/process.html#publishdir) for details.",
                     "fa_icon": "fas fa-copy",
-                    "enum": [
-                        "symlink",
-                        "rellink",
-                        "link",
-                        "copy",
-                        "copyNoFollow",
-                        "move"
-                    ],
+                    "enum": ["symlink", "rellink", "link", "copy", "copyNoFollow", "move"],
                     "hidden": true
                 },
                 "monochrome_logs": {
@@ -322,10 +302,7 @@
                     "hidden": true
                 },
                 "help": {
-                    "type": [
-                        "boolean",
-                        "string"
-                    ],
+                    "type": ["boolean", "string"],
                     "description": "Display the help message."
                 },
                 "help_full": {

@@ -70,31 +70,33 @@ Every process below is a module under `modules/local/`. The table is checked aga
 The check compares exactly three columns, per process: **Process**, **Tier label** and **network**.
 
 <!-- steps:start -->
-| Process | Tier | Tier label | network | What it does |
-|---|---|---|---|---|
-| `PREFLIGHT` | Code | - | no | checks the site configuration and the genes against the atlas before anything starts; a refusal stops the run |
-| `BASE` | Code | - | no | records the atlas's base digests, its commit and the texts digested |
-| `SEARCH` | Code + fetch (PubMed) | - | yes | the gene's hits |
-| `TRIAGE_REQUESTS` | Code + fetch (PubMed) | - | yes | one request per pending hit, from PubMed's record of it |
-| `TRIAGE_SCREEN` | Local model | `tier_local` | no | include, or exclude with a reason, for every hit (shadowed until the screen qualifies) |
-| `LLAMA_ASK` | Local model | `local_model_big` | no | the screen's role on a local model server, in place of `TRIAGE_SCREEN` |
-| `CLUSTER_ASK` | Local model | `cluster_ssh` | no | the screen's role on a cluster over ssh, in place of `TRIAGE_SCREEN` |
-| `TRIAGE_CHECK` | Capable model | `tier_capable` | no | the screen's exclusions in risky classes, the audit sample, and every hit the screen did not answer |
-| `TRIAGE_COMBINE` | Code | - | no | included if either step includes it |
-| `TRIAGE_APPLY` | Code | - | no | writes the decisions into the gene's literature file |
-| `TEXTS` | Code + fetch (Europe PMC, PMC, OpenAlex) | - | yes | full texts and supplements |
-| `BATCH` | Code | - | no | batch manifests and each role's requests |
-| `EXTRACT` | Capable model | `tier_capable` | no | one reader's findings, per batch |
-| `BLIND_READ` | Capable model | `tier_capable` | no | a second reader's findings, per batch, blind to the first |
-| `MERGE` | Code + fetch (PubMed) | - | yes | gives the first reader's findings their ids and adds their publications (the second reader's are compared, not merged) |
-| `COMPARE` | Code | - | no | compares the two readings; writes the judge's requests for the findings that differ or that only one reader reported |
-| `JUDGE` | Capable model | `tier_capable` | no | settles the findings the readers differ on or that only one of them reported |
-| `ASSEMBLE` | Code | - | no | applies the judges' findings and the notation rules to the gene's literature file |
-| `PLACE` | Code + fetch (VariantValidator) | - | yes | normalises variants, one task at a time |
-| `CHECKS` | Code | - | no | checks the quotes and runs the validators |
-| `PAGE` | Code | - | no | the review page |
-| `PACKAGE` | Code | - | no | the proposal package |
-| `REPORT` | Code | - | no | the run report: per process, what ran and what it cost |
+
+| Process           | Tier                                     | Tier label        | network | What it does                                                                                                           |
+| ----------------- | ---------------------------------------- | ----------------- | ------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `PREFLIGHT`       | Code                                     | -                 | no      | checks the site configuration and the genes against the atlas before anything starts; a refusal stops the run          |
+| `BASE`            | Code                                     | -                 | no      | records the atlas's base digests, its commit and the texts digested                                                    |
+| `SEARCH`          | Code + fetch (PubMed)                    | -                 | yes     | the gene's hits                                                                                                        |
+| `TRIAGE_REQUESTS` | Code + fetch (PubMed)                    | -                 | yes     | one request per pending hit, from PubMed's record of it                                                                |
+| `TRIAGE_SCREEN`   | Local model                              | `tier_local`      | no      | include, or exclude with a reason, for every hit (shadowed until the screen qualifies)                                 |
+| `LLAMA_ASK`       | Local model                              | `local_model_big` | no      | the screen's role on a local model server, in place of `TRIAGE_SCREEN`                                                 |
+| `CLUSTER_ASK`     | Local model                              | `cluster_ssh`     | no      | the screen's role on a cluster over ssh, in place of `TRIAGE_SCREEN`                                                   |
+| `TRIAGE_CHECK`    | Capable model                            | `tier_capable`    | no      | the screen's exclusions in risky classes, the audit sample, and every hit the screen did not answer                    |
+| `TRIAGE_COMBINE`  | Code                                     | -                 | no      | included if either step includes it                                                                                    |
+| `TRIAGE_APPLY`    | Code                                     | -                 | no      | writes the decisions into the gene's literature file                                                                   |
+| `TEXTS`           | Code + fetch (Europe PMC, PMC, OpenAlex) | -                 | yes     | full texts and supplements                                                                                             |
+| `BATCH`           | Code                                     | -                 | no      | batch manifests and each role's requests                                                                               |
+| `EXTRACT`         | Capable model                            | `tier_capable`    | no      | one reader's findings, per batch                                                                                       |
+| `BLIND_READ`      | Capable model                            | `tier_capable`    | no      | a second reader's findings, per batch, blind to the first                                                              |
+| `MERGE`           | Code + fetch (PubMed)                    | -                 | yes     | gives the first reader's findings their ids and adds their publications (the second reader's are compared, not merged) |
+| `COMPARE`         | Code                                     | -                 | no      | compares the two readings; writes the judge's requests for the findings that differ or that only one reader reported   |
+| `JUDGE`           | Capable model                            | `tier_capable`    | no      | settles the findings the readers differ on or that only one of them reported                                           |
+| `ASSEMBLE`        | Code                                     | -                 | no      | applies the judges' findings and the notation rules to the gene's literature file                                      |
+| `PLACE`           | Code + fetch (VariantValidator)          | -                 | yes     | normalises variants, one task at a time                                                                                |
+| `CHECKS`          | Code                                     | -                 | no      | checks the quotes and runs the validators                                                                              |
+| `PAGE`            | Code                                     | -                 | no      | the review page                                                                                                        |
+| `PACKAGE`         | Code                                     | -                 | no      | the proposal package                                                                                                   |
+| `REPORT`          | Code                                     | -                 | no      | the run report: per process, what ran and what it cost                                                                 |
+
 <!-- steps:end -->
 
 ## Usage

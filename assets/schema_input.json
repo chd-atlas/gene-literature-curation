@@ -12,40 +12,27 @@
                 "type": "string",
                 "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
                 "errorMessage": "column 'gene' must be a gene symbol as typed (approved, alias or previous), with no spaces or quotes",
-                "meta": [
-                    "gene"
-                ]
+                "meta": ["gene"]
             },
             "mode": {
                 "type": "string",
-                "enum": [
-                    "new"
-                ],
+                "enum": ["new"],
                 "default": "new",
                 "errorMessage": "column 'mode' must be 'new': 'backfill' is not available (assemble needs --verifier for a backfill, because its blind pass records no extracted_by, and the pipeline has no source for that name yet) and 'reread' is not available (curator v0.1.1's batch cannot plan a reread yet)",
-                "meta": [
-                    "mode"
-                ]
+                "meta": ["mode"]
             },
             "fields": {
                 "type": "string",
                 "pattern": "^[A-Za-z0-9_]+(,[A-Za-z0-9_]+)*$",
                 "errorMessage": "column 'fields' must be comma-separated Finding field names",
-                "meta": [
-                    "fields"
-                ]
+                "meta": ["fields"]
             },
             "start_at": {
                 "type": "string",
-                "enum": [
-                    "search",
-                    "batch"
-                ],
+                "enum": ["search", "batch"],
                 "default": "search",
                 "errorMessage": "column 'start_at' must be 'search' or 'batch' (fix rounds, start_at 'judge', are not part of this pipeline yet)",
-                "meta": [
-                    "start_at"
-                ]
+                "meta": ["start_at"]
             },
             "state": {
                 "type": "string",
@@ -54,9 +41,7 @@
                 "errorMessage": "column 'state' must be an existing folder that `chd-curator export-state` wrote"
             }
         },
-        "required": [
-            "gene"
-        ],
+        "required": ["gene"],
         "allOf": [
             {
                 "if": {
@@ -65,21 +50,15 @@
                             "const": "backfill"
                         }
                     },
-                    "required": [
-                        "mode"
-                    ]
+                    "required": ["mode"]
                 },
                 "then": {
-                    "required": [
-                        "fields"
-                    ],
+                    "required": ["fields"],
                     "errorMessage": "column 'fields' is required when mode is 'backfill'"
                 },
                 "else": {
                     "not": {
-                        "required": [
-                            "fields"
-                        ]
+                        "required": ["fields"]
                     },
                     "errorMessage": "column 'fields' is allowed only when mode is 'backfill'"
                 }
@@ -91,21 +70,15 @@
                             "const": "batch"
                         }
                     },
-                    "required": [
-                        "start_at"
-                    ]
+                    "required": ["start_at"]
                 },
                 "then": {
-                    "required": [
-                        "state"
-                    ],
+                    "required": ["state"],
                     "errorMessage": "column 'state' is required when start_at is 'batch'"
                 },
                 "else": {
                     "not": {
-                        "required": [
-                            "state"
-                        ]
+                        "required": ["state"]
                     },
                     "errorMessage": "column 'state' is allowed only when start_at is 'batch'"
                 }
