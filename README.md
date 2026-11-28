@@ -107,6 +107,13 @@ The check compares exactly three columns, per process: **Process**, **Tier label
 The full reference is [docs/usage.md](docs/usage.md); the files a run writes are described in
 [docs/output.md](docs/output.md).
 
+> [!NOTE]
+> **Nextflow versions.** The manifest asks for Nextflow `!>=25.10.4`. The tests and the end-to-end runs were measured on
+> 25.10.4, the version CI pins; no run of the pipeline was measured on another version. The code and the config are
+> clean under Nextflow's strict syntax (`nextflow lint .`: 0 errors, 0 warnings) and the config parses
+> (`nextflow config -o json .`), both measured on 25.10.4 and on 26.10.7 (the latest stable release when this was
+> written), and `nf-core pipelines lint` (nf-core tools 4.2.2) passes on both (281 passed, 0 failed).
+
 > [!IMPORTANT]
 > **What passes start-up today: a native run under the local executor, with no container engine.** The register that
 > curator v0.1.1 ships (`src/chd_curator/workflow/qualification.yaml`) holds no `pass` entry for any role. For the four
