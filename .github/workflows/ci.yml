@@ -1,0 +1,65 @@
+name: CI
+# The pipeline's own checks. The nf-test shards are in nf-test.yml; the template's pull-request lint
+# and pre-commit run in linting.yml, so lint here runs on pushes only (once per event).
+on:
+  pull_request:
+  push:
+    branches: [dev, "feat/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  step-table:
+    name: README step table matches the process labels
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - name: Check the table against the modules
+        run: python bin/check_step_table.py
+      - name: Test the check (unittest exits non-zero when it runs no test)
+        run: python -m unittest -v tests/test_check_step_table.py
+
+  lint:
+    name: nf-core pipelines lint (pushes)
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: nf-core/setup-nextflow@c66f1bfa2dc817ae23f4b34eaa26fa5f1453ca71 # v3.1.0
+        with:
+          version: "25.10.4"
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+      - name: Lint (the version .nf-core.yml pins; a failure fails the job)
+        run: |
+          version="$(sed -n 's/^nf_core_version: *//p' .nf-core.yml)"
+          [ -n "$version" ] || { echo "no nf_core_version in .nf-core.yml" >&2; exit 1; }
+          uvx --from "nf-core==$version" nf-core pipelines lint --dir .
+
+  e2e-chain:
+    name: end-to-end chain (no Nextflow, no network, no model)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/native-env
+      - name: Run test-chain.sh (the drift check, then both genes and the variants)
+        run: tests/data/e2e/test-chain.sh "$CHD_ATLAS_ROOT" "$RUNNER_TEMP/e2e"

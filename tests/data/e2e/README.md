@@ -76,7 +76,7 @@ With run id `r1` the audit samples 92000007, 92000010, 92000012, 92000013, 92000
 
 * **The atlas pin.** The judge's answers name final finding ids, which are the atlas's `LIT` counter
   plus a rank, so `run-chain.sh` refuses an atlas whose counter is not `lit_counter` in the spec
-  (116 at atlas `eb364c9`). It also refuses an atlas that builds another PubMed query for a gene than the
+  (116 at the commit named in `atlas-commit`, the file CI reads the pin from). It also refuses an atlas that builds another PubMed query for a gene than the
   spec's `query`, because the cassette is keyed by that URL.
 * **The batch plan.** `batch --budget-kb 1` must plan the spec's `expected_batches`, else the run stops.
 * **No key, no network.** The script unsets `NCBI_API_KEY` and `CHD_CURATOR_HTTP_RECORD`; a request the

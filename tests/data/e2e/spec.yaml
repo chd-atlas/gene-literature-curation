@@ -5,7 +5,7 @@ format: 1
 run: r1                     # the run id; it seeds triage's audit sample
 run_on: "2026-01-15"        # the date `search` records
 budget_kb: 1                # `batch --budget-kb`: 1,000 bytes of main text per batch (abstracts here)
-# The LIT counter of the pinned test atlas (atlas dev eb364c9). A merged finding's final id is the
+# The LIT counter of the pinned test atlas (the commit in atlas-commit, beside this file). A merged finding's final id is the
 # counter plus its rank in merge order, so the judge's answers (which name final ids) are only valid
 # against an atlas holding this value; run-chain.sh refuses any other.
 lit_counter: 116

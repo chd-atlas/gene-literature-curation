@@ -1,0 +1,58 @@
+name: "Native test environment"
+description: >-
+  The environment the tests run in, with no container: the atlas at the commit tests/data/e2e/atlas-commit
+  names (checked out to atlas/ and installed), and chd-curator installed non-editable on PATH.
+  The GHCR images are private and pinned at curator v0.1.0, and the tests need v0.1.1 (ruling R-SWB-34).
+runs:
+  using: "composite"
+  steps:
+    - name: Read the atlas pin
+      id: pin
+      shell: bash
+      run: |
+        sha="$(tr -d '[:space:]' < tests/data/e2e/atlas-commit)"
+        [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "tests/data/e2e/atlas-commit is not a full commit sha: $sha" >&2; exit 1; }
+        echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+    - name: Check out the atlas at the pin
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        repository: chd-atlas/chd-atlas.github.io
+        ref: ${{ steps.pin.outputs.sha }}
+        path: atlas
+        persist-credentials: false
+
+    - name: Set up Python
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+      with:
+        python-version: "3.12"
+
+    - name: Setup uv
+      uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+
+    - name: Install the atlas
+      shell: bash
+      working-directory: atlas
+      run: uv sync --locked
+
+    # Curator is public; its branch feat/v0.1.1 (PR #22) holds v0.1.1. This moves to the v0.1.1 tag once it is tagged.
+    - name: Install chd-curator
+      shell: bash
+      run: |
+        python -m venv "$RUNNER_TEMP/curator"
+        "$RUNNER_TEMP/curator/bin/pip" install "git+https://github.com/chd-atlas/curator@3e9c7b91e57e01d73fcd6d02aa468b5eca95be1f"
+        echo "$RUNNER_TEMP/curator/bin" >> "$GITHUB_PATH"
+
+    - name: Point the tests at the atlas
+      shell: bash
+      run: |
+        echo "CHD_ATLAS_ROOT=$GITHUB_WORKSPACE/atlas" >> "$GITHUB_ENV"
+        echo "CHD_ATLAS_CLI=$GITHUB_WORKSPACE/atlas/.venv/bin/chd-atlas" >> "$GITHUB_ENV"
+        echo "CHD_ATLAS_PYTHON=$GITHUB_WORKSPACE/atlas/.venv/bin/python" >> "$GITHUB_ENV"
+
+    - name: Show what is installed
+      shell: bash
+      run: |
+        chd-curator --version || chd-curator --help | head -n 3
+        git -C atlas rev-parse HEAD
+        "$CHD_ATLAS_CLI" --help | head -n 3

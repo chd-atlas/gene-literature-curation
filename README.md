@@ -13,17 +13,49 @@
 
 ## Introduction
 
-**chd-atlas/literature-pipeline** is a bioinformatics pipeline that ...
+**chd-atlas/literature-pipeline** takes a gene from a PubMed search to a curation proposal for the CHD atlas. It
+drives the `chd-curator` command line, one process per step, and never writes the atlas checkout it reads: what a
+run produces is a proposal package and a review page, and the atlas's own commands integrate it after the owner's
+review.
 
-<!-- TODO nf-core:
-   Complete this sentence with a 2-3 sentence summary of what types of data the pipeline ingests, a brief overview of the
-   major pipeline sections and the types of output it produces. You're giving an overview to someone new
-   to nf-core here, in 15-20 seconds. For an example, see https://github.com/nf-core/rnaseq/blob/master/README.md#introduction
--->
+## Steps
 
-<!-- TODO nf-core: Include a figure that guides the user through the major workflow steps. Many nf-core
-     workflows use the "tube map" design for that. See https://nf-co.re/docs/community/brand/workflow-schematics#examples for examples.   -->
-<!-- TODO nf-core: Fill in short bullet-pointed list of the default steps in the pipeline -->
+Every process below is a module under `modules/local/`. The table is checked against those modules in CI
+(`bin/check_step_table.py`), so the documentation cannot drift from the labels that run.
+
+- **Tier** is the kind of work: code, code that reads an outside service, or a model role.
+- **Tier label** is every Nextflow `label` the process declares except `process_single` (the resource label all of
+  them carry) and `network`; `-` means none.
+- **network** is `yes` when the process carries the `network` label, which marks the processes that reach an outside
+  service.
+
+<!-- steps:start -->
+| Process | Tier | Tier label | network | What it does |
+|---|---|---|---|---|
+| `PREFLIGHT` | Code | - | no | checks the site configuration and the genes against the atlas before anything starts; a refusal stops the run |
+| `BASE` | Code | - | no | records the atlas's base digests, its commit and the texts digested |
+| `SEARCH` | Code + fetch (PubMed) | - | yes | the gene's hits |
+| `TRIAGE_REQUESTS` | Code + fetch (PubMed) | - | yes | one request per pending hit, from PubMed's record of it |
+| `TRIAGE_SCREEN` | Local model | `tier_local` | no | include, or exclude with a reason, for every hit (shadowed until the screen qualifies) |
+| `LLAMA_ASK` | Local model | `local_model_big` | no | the screen's role on a local model server, in place of `TRIAGE_SCREEN` |
+| `CLUSTER_ASK` | Local model | `cluster_ssh` | no | the screen's role on a cluster over ssh, in place of `TRIAGE_SCREEN` |
+| `TRIAGE_CHECK` | Capable model | `tier_capable` | no | the screen's exclusions in risky classes, the audit sample, and every hit the screen did not answer |
+| `TRIAGE_COMBINE` | Code | - | no | included if either step includes it |
+| `TRIAGE_APPLY` | Code | - | no | writes the decisions into the gene's literature file |
+| `TEXTS` | Code + fetch (Europe PMC, PMC, OpenAlex) | - | yes | full texts and supplements |
+| `BATCH` | Code | - | no | batch manifests and each role's requests |
+| `EXTRACT` | Capable model | `tier_capable` | no | one reader's findings, per batch |
+| `BLIND_READ` | Capable model | `tier_capable` | no | a second reader's findings, per batch, blind to the first |
+| `MERGE` | Code + fetch (PubMed) | - | yes | merges the two readers' findings |
+| `COMPARE` | Code | - | no | compares them; writes the judge's requests for the findings that differ |
+| `JUDGE` | Capable model | `tier_capable` | no | settles the findings that differ |
+| `ASSEMBLE` | Code | - | no | applies the judges' findings and the notation rules to the gene's literature file |
+| `PLACE` | Code + fetch (VariantValidator) | - | yes | normalises variants, one task at a time |
+| `CHECKS` | Code | - | no | checks the quotes and runs the validators |
+| `PAGE` | Code | - | no | the review page |
+| `PACKAGE` | Code | - | no | the proposal package |
+| `REPORT` | Code | - | no | the run report: per process, what ran and what it cost |
+<!-- steps:end -->
 
 ## Usage
 
