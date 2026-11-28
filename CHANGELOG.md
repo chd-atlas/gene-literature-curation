@@ -9,9 +9,12 @@ Initial release of chd-atlas/literature-pipeline, created with the [nf-core](htt
 
 ### `Added`
 
-- The whole pipeline: each gene goes from a PubMed search to a proposal package (triage, reading, judging, assembling, a review page, a report). A gene that fails on content (curator exit 1) is dropped and the run goes on; `pipeline_info/genes.tsv` lists every gene as packaged, nothing to read or failed. A gene whose triage leaves no paper to read finishes as `nothing to read` (its triage decisions are published, no package) instead of stopping the run.
+- The whole pipeline: each gene goes from a PubMed search to a proposal package (triage, reading, judging, assembling, a review page, a report). A gene that fails with exit 1 (curator's content failures, and also network outages) is dropped and the run goes on; exit 2 stops the run; `pipeline_info/genes.tsv` lists every gene as packaged, nothing to read or failed, and its `kind` records that treatment, not the cause. A gene whose triage leaves no paper to read finishes as `nothing to read` (its triage decisions are published, no package) and does not stop the run.
+- The triage screen's three routes (`--screen_route ask|llama|cluster`): the site's own backend, a local server in the llama image, or a Slurm job over ssh.
+- `start_at: batch`, from a `state` folder, which is refused at start unless it holds the run folder `--run_id` names and comes from a checkout at the same base as `--atlas`.
+- The triage record of every gene, published under `<outdir>/<GENE>/triage/`, and `pipeline_info/curator_version.txt`.
 - `--reviewer`, required: the name the review page shows.
-- `-profile test` runs GATA4 end to end offline on synthetic data.
+- `-profile test` runs GATA4 end to end on synthetic data, with no network request from any task.
 
 ### `Fixed`
 

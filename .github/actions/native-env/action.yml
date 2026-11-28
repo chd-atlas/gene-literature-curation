@@ -3,7 +3,7 @@ description: >-
   The environment the tests run in, with no container: the atlas at the commit tests/data/e2e/atlas-commit
   names (checked out to atlas/ and installed), and chd-curator installed non-editable on PATH.
   The container images the pipeline pins are curator v0.1.1's (public since 2026-11-28; no container run has been measured); the
-  tests run natively on the same version (ruling R-SWB-34).
+  tests run natively on the same version, so a native test and a container run use one curator.
 runs:
   using: "composite"
   steps:

@@ -16,22 +16,25 @@ Nothing is listed that those runs did not write, and nothing they wrote is left 
 ## Pipeline overview
 
 - [`<GENE>/`](#a-genes-package) - one folder per gene: the proposal package and the report of a packaged gene, or the
-  triage decisions and a note of a gene with nothing to read
+  triage decisions and a note of a gene with nothing to read; both with the gene's [triage record](#the-triage-record)
 - [Run summary](#run-summary) - which genes were packaged, finished with nothing to read, or failed, and why
 - [Pipeline information](#pipeline-information) - reports Nextflow generates about the run
 - [The answer cache](#the-answer-cache) - validated model answers, kept for the next run
 
-Nothing else is published: a gene's intermediate states, the requests it sent and the answers it got are inputs of the next
-task, and the answers also travel inside the package's `run/` folder.
+Nothing else is published: a gene's intermediate states are inputs of the next task. The triage requests and answers are
+published under `<GENE>/triage/` (below); the readers' and the judge's answers are not published as such, and what they
+produced travels inside the package's `run/` folder. A gene's package is written only after the run's last model task has
+finished (see [When a gene does not finish](usage.md#when-a-gene-does-not-finish)).
 
 ### A gene's package
 
-A gene that was packaged (GATA4 here) has these files, 64 in all:
+A gene that was packaged (GATA4 here) has these files, 69 in all (the 5 of its triage record included):
 
 <details markdown="1">
 <summary>Output files</summary>
 
 - `<GENE>/`
+  - `triage/`: the gene's triage record, described [below](#the-triage-record).
   - `proposal/`: the three files the run proposes for the atlas, as they would be after `chd-curator integrate`:
     `curation/literature/<GENE>.yaml` (the gene's literature file), `curation/publications.yaml` and
     `curation/.id_registry.yaml` (the id counter, a hidden file).
@@ -45,26 +48,43 @@ A gene that was packaged (GATA4 here) has these files, 64 in all:
     - `evidence/batch-NN.yaml`: the evidence of each batch under the final finding ids.
     - `comparison.json`: how the two readings compare (agreed, differing, read by one reader only).
     - `judging/judge-NN.md`, `judging/judge-NN.findings.yaml`, `judge/judge-NN.decisions.yaml`: for each batch with a
-      differing finding, the judge's manifest, the judge's findings and its decisions. A gene whose readers agree on
-      everything has none of these.
+      finding the readers differ on or that only one of them reported, the judge's manifest, the judge's findings and its
+      decisions. A gene whose readers agree on everything has none of these.
     - `assemble.json`: what the judges' findings and the notation rules changed in the literature file.
     - `normalise.json`: the variants `PLACE` normalised (`"variants": []` when no finding names one).
     - `quotes.json`: the check of every quote against its paper.
     - `review.html`: the review page, the same file as `<GENE>/review.html`.
-  - `texts/<PMID>/`: the text of each paper the run read, as `abstract.txt` and `fetch.json` (how and from where it was
-    fetched, its licence, and the failed attempts). The synthetic papers have an abstract and nothing else.
+  - `texts/<PMID>/`: what was fetched for each paper the run read. For a real paper that is `abstract.txt`, `fulltext.txt`
+    with the raw download in `raw/` when a full text was found, each supplement as text in `supplements/` and as the
+    downloaded file in `raw/supplements/`, and `fetch.json` (how and from where it was fetched, its licence, and the failed
+    attempts); curator's README ("Gather a run's texts") is the reference. **A package therefore carries the full texts,
+    supplements and raw downloads it read**, and sharing a package shares them, under the licence `fetch.json` records for
+    each. The synthetic papers of the listings below have an abstract and `fetch.json` and nothing else. Whether a package
+    that leaves the site may carry full texts is not decided by this pipeline.
   - `review.html`: the review page for the reviewer named by `--reviewer`.
   - `package.json`: the run id, the atlas commit, the digests of the files the run started from (`base`), and every model
     and its rules that answered (`models`).
-  - `base.json`: the same start digests, as `BASE` printed them.
+  - `base.json`: the same start digests, as `BASE` printed them (the atlas's `HEAD` commit, the digests of the gene's three
+    mutable files and of every text folder). `BASE` publishes it for every gene that reached it, so a gene that failed later
+    has a folder holding this file alone. Reusing an `--outdir` for a second run of the same gene is not measured (whether
+    `publishDir` replaces an earlier `run/` folder or merges into it was not checked, and a stale file would reach
+    `integrate`): use a new `--outdir` for each run.
   - `report.json`, `report.md`: how the run's findings were settled, and what each role cost (answers, cached, failed,
     seconds, tokens, wall seconds).
 
 </details>
 
 `package.json` records the atlas the run started from. `chd-curator integrate` refuses a package whose base no longer matches
-the atlas, so a package made before the atlas changed is not integrated by mistake. When a run is resumed after the atlas
-changed, every task of the gene runs again from `BASE`, and `package.json` carries the new base.
+the atlas it is given, so a package made from an atlas that has since changed is not integrated by mistake. That holds for a
+run that starts from the atlas (`start_at: search`), and for `start_at: batch` only because the pipeline refuses, at start, a
+state whose `curation/publications.yaml` and `curation/.id_registry.yaml` differ from `--atlas`'s or whose literature file is
+not the atlas's or absent from it (see [samplesheet input](usage.md#samplesheet-input)). When a run is resumed after the atlas
+changed, every task of the gene runs again from `BASE`, and `package.json` carries the new base. **This is why a run is limited to one
+gene**: the packages of one run share one base, so after the first is integrated `chd-curator integrate` refuses the others
+(MERGE also numbers every gene's findings from the one counter the run started with, so their ids overlap and the refusal is
+what keeps them apart). A samplesheet of more than one gene is therefore refused at start unless `--allow_multi_gene_runs` is
+set, and a run that then packages more than one gene warns of this at its end; re-run each remaining gene from the updated
+atlas.
 
 The listing for GATA4. The test run has three reading batches (01 to 03) and two judge rows (01, 02) and six papers
 (92000001 to 92000006); to keep this short, only batch 01, judge 01 and paper 92000001 are shown, and each other batch,
@@ -102,7 +122,30 @@ GATA4/run/verify/batch-01.papers.json
 GATA4/run/verify/batch-01.report.md
 GATA4/texts/92000001/abstract.txt
 GATA4/texts/92000001/fetch.json
+GATA4/triage/GATA4.triage-check-1.answers.jsonl
+GATA4/triage/GATA4.triage-screen.answers.jsonl
+GATA4/triage/decisions.round-0.json
+GATA4/triage/decisions.round-1.json
+GATA4/triage/triage-requests.jsonl
 ```
+
+### The triage record
+
+`<GENE>/triage/` is what the triage steps produced and no package carries (the package holds only the decisions the proposal
+applied). It is published for every gene that reaches triage, whether it is later packaged, finishes with nothing to read or
+fails, and a stage that scores the screen against a gold needs exactly these files:
+
+- `triage-requests.jsonl`: one request per pending hit (`SEARCH` found it and the literature file does not decide it yet).
+- `<GENE>.triage-screen.answers.jsonl`: the screen's answer to each request, whichever route made it (`ask`, `llama`, or the
+  answers `cluster` fetched). A gene with no pending hit has no screen file.
+- `<GENE>.triage-check-1.answers.jsonl`, and `<GENE>.triage-check-2.answers.jsonl` when a follow-up round ran: the check's
+  answers, only for the hits the combine step owed it.
+- `decisions.round-0.json`, `-1.json` and `-2.json`: what the combine step decided after the screen alone (round 0), after
+  the first check (round 1) and after the follow-up (round 2). Each lists the hits still `awaiting_check` and the
+  `decisions` made, with the tier that made each. A round exists only if the one before it owed a check, and **the highest
+  round that exists is the one that was applied**. A shadowed screen decides nothing in round 0.
+
+In the GATA4 run all 18 hits have a screen answer, the check answered 9 of them, and rounds 0 and 1 exist.
 
 The report's per-role wall seconds come from the trace Nextflow writes while the run is live
 (`pipeline_info/execution_trace_*.txt`). REPORT passes `chd-curator report` this gene's finished model tasks only
@@ -116,8 +159,8 @@ the report as the first run wrote it.
 ### A gene with nothing to read
 
 A gene whose triage includes no paper (or whose included papers are all already cited) leaves the run at `BATCH` as
-`nothing to read`. It gets no package, no review page and no report. What is published under `<GENE>/` is the triaged state
-and a note, six files for NKX2-5:
+`nothing to read`. It gets no package, no review page and no report. What is published under `<GENE>/` is the triaged state,
+a note and the triage record, eleven files for NKX2-5:
 
 <details markdown="1">
 <summary>Output files</summary>
@@ -129,6 +172,7 @@ and a note, six files for NKX2-5:
     held them.
   - `local/literature/runs/<GENE>/<run id>/texts.json`: the run's text record (`"papers": []` here, since no paper was
     included).
+  - `triage/`: the triage record, as for a packaged gene (see [above](#the-triage-record)).
   - `nothing-to-read.txt`: a one-line note naming the gene, the run and where the decisions are.
   - `base.json`: the start digests, as for a packaged gene (`null` for the literature file, which did not exist when the
     run started).
@@ -142,6 +186,11 @@ NKX2-5/curation/literature/NKX2-5.yaml
 NKX2-5/curation/publications.yaml
 NKX2-5/local/literature/runs/NKX2-5/r1/texts.json
 NKX2-5/nothing-to-read.txt
+NKX2-5/triage/NKX2-5.triage-check-1.answers.jsonl
+NKX2-5/triage/NKX2-5.triage-screen.answers.jsonl
+NKX2-5/triage/decisions.round-0.json
+NKX2-5/triage/decisions.round-1.json
+NKX2-5/triage/triage-requests.jsonl
 ```
 
 `pipeline_info/genes.tsv` lists the gene as `nothing to read`, process `BATCH`; the log says so at the end of the run, and
@@ -163,8 +212,10 @@ the run exits 0. See [When a gene does not finish](usage.md#when-a-gene-does-not
       the rest of the run went on; every exit 1 is classed this way, whatever caused it) or `infrastructure` (anything
       else, which stops the run), `exit` the exit status and `work_dir` the task's folder. A gene the run never finished
       (it stopped first) is `failed` with `-` for the process and `infrastructure`.
-    - A run that stopped during `PACKAGE` or `REPORT` can list as `failed` a gene whose package was already published,
-      because `packaged` waits for `REPORT`; a `-resume` runs the tasks that did not finish (not covered by a test).
+    - The `packaged` and `nothing to read` lists are read when the run reaches its end, so any stop before then (a stop during
+      `PACKAGE` or `REPORT`, one gene's exit 2, a Ctrl-C) lists as `failed` a gene whose package was already published; a
+      `-resume` runs the tasks that did not finish. After a start-up refusal `genes.tsv` holds only its header row, not one
+      row per samplesheet gene. Read from the code, not covered by a test.
   - `failed_tasks.tsv`: written only when a task failed: the failures as they happened (gene, process, exit, kind, work
     folder), which `genes.tsv` is made from. It is deleted at the start of each run.
 
@@ -186,14 +237,17 @@ GATA4	packaged	-	-	-	-
 - `pipeline_info/`
   - Reports generated by Nextflow, each with the run's date and time in its name: `execution_report_*.html`,
     `execution_timeline_*.html`, `execution_trace_*.txt` and `pipeline_dag_*.html`.
-  - `preflight.json`: how the atlas and the site resolved each gene (typed symbol to approved symbol) and each role (its
-    backend kind, model and `key_env`), written by `PREFLIGHT`.
+  - `preflight.json`: how the atlas and the site resolved each gene (typed symbol to approved symbol), whether the triage
+    screen was shadowed (`shadow`, the one record of that) and each role (its backend kind, model and `key_env`), written by
+    `PREFLIGHT`.
+  - `curator_version.txt`: the line `chd-curator <version>`, the curator that ran, written by `PREFLIGHT` (no other output
+    records it).
   - `params_*.json`: the parameters used by the pipeline run.
   - `literature-pipeline_software_versions.yml`: the pipeline and Nextflow versions.
 
 </details>
 
-Both runs wrote these eight files: the four Nextflow reports, `genes.tsv`, `preflight.json`, `params_*.json` and
+Both runs wrote these nine files: the four Nextflow reports, `genes.tsv`, `preflight.json`, `curator_version.txt`, `params_*.json` and
 `literature-pipeline_software_versions.yml`.
 
 [Nextflow](https://docs.seqera.io/platform-cloud/reports/overview) provides excellent functionality for generating various reports relevant to the running and execution of the pipeline. This will allow you to troubleshoot errors with the running of the pipeline, and also provide you with other information such as launch commands, run times and resource usage.
@@ -203,4 +257,5 @@ Both runs wrote these eight files: the four Nextflow reports, `genes.tsv`, `pref
 `answer-cache/<role>/<sha256>.json`: one file per validated model answer, in a folder per role (`triage-screen`,
 `triage-check`, `extract`, `blind-read`, `judge`). The GATA4 run wrote 35 (18, 9, 3, 3 and 2 in that order); the NKX2-5
 nothing-to-read run wrote 10 (5 `triage-screen`, 5 `triage-check`). It sits beside the results (or at `--answer_cache`) so a
-later run can reuse it; it is not part of a package.
+later run can reuse it; it is not part of a package. A run on the `cluster` screen route also leaves the task's folder
+`<cluster_dir>/<run id>/<gene>/<task hash>/` on the cluster, which nothing removes.

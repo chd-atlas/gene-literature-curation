@@ -6,8 +6,8 @@ answer is made up and says so. Nothing is a real paper, title or model wording. 
 HGNC:4173; NKX2-5, HGNC:2488) because the atlas needs a published gene with no literature file; no variant is named.
 
 The files take two genes from `search` to an integrated package, offline, with curator's own commands
-and no Nextflow (`run-chain.sh`). The pipeline's tests (B5b and B5c) and the comparison run on the same
-data.
+and no Nextflow (`run-chain.sh`). The pipeline's whole-run tests (`tests/pipeline.nf.test`, `tests/resume.nf.test`), its
+module tests and the comparison of the pipeline's package with the chain's run on the same data.
 
 | file | what it is |
 |---|---|
@@ -42,8 +42,8 @@ and judge's answers, and `nothing.yaml` does the same with NKX2-5's triage answe
 
 | scenario | sites | what it shows |
 |---|---|---|
-| `shadow` | `shadow.GATA4`, `shadow.NKX2-5` | triage in shadow (the check answers every hit), then the whole chain |
-| `hybrid` | the `shadow` sites | the same answers read as a non-shadow hybrid (no `--shadow` on `triage-combine`); `run-chain.sh` only |
+| `shadow` | `shadow.GATA4`, `shadow.NKX2-5` | `run-chain.sh` runs the screen with `--shadow` (the check answers every hit), then the whole chain. **The pipeline does not shadow here**: its tests and `-profile test` use these sites, the fake backend holds a synthetic `reference` entry in curator's register, so `--triage_shadow auto` leaves the screen unshadowed and the check answers only the hits the combine owes it (9 of GATA4's 18, measured). No real site runs that today |
+| `hybrid` | the `shadow` sites | the same answers read as a non-shadow hybrid (no `--shadow` on `triage-combine`): `run-chain.sh`'s explicit scenario, and what the pipeline's tests run on the `shadow` sites (see above) |
 | `escalation` | `escalation.GATA4` | GATA4's check includes one audited `not_human_genetics` exclusion (PMID:92000010), so that class escalates, follow-up requests are written and a second check round runs; triage only, no reading is scripted (the included set differs from `shadow`'s) |
 | `mixed` | `mixed.yaml` (one site for both genes) | both genes' triage answers plus GATA4's readers and judge, each repeated three times. GATA4 runs the whole chain; NKX2-5's readers get GATA4's batch `01` answer and `check-batch` refuses it on all three attempts ("cites PMID:92000001, which is not in batch 01"), so one gene of two fails on content |
 | `nothing` | `nothing.NKX2-5`, `nothing.yaml` (both genes) | NKX2-5's five hits are all excluded (the spec's `nothing_triage` replaces the two included papers' answers), so `texts` reads nothing (exit 0) and `batch` refuses with exit 2 and the stdout line `error: NKX2-5: no paper to read`; no page, no package. `nothing.yaml` is the one site of a run of both genes (GATA4 runs the whole chain); `run-chain.sh` stops at the refusal |
@@ -90,7 +90,7 @@ With run id `r1` the audit samples 92000007, 92000010, 92000012, 92000013, 92000
 
 Hosts are only the ones below. Each paper's text is its abstract only: Europe PMC finds no record
 (`hitCount: 0`), OpenAlex answers 404, and the PubMed record carries no PMC id and no DOI, so no PMC or
-publisher request follows. No VariantValidator request exists: no finding names a variant (R-SWB-25).
+publisher request follows. No VariantValidator request exists: no finding names a variant, so `normalise` has none to place.
 
 | request | answered for |
 |---|---|

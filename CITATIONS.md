@@ -28,8 +28,9 @@ by processes labelled `network`.
   Called by `TEXTS`. Europe PMC's documentation pages answered 403 behind a challenge when read, so no citation request
   is reproduced here; check its site for one.
 
-- [OpenAlex](https://docs.openalex.org): the open-access locations of a paper. Called by `TEXTS`. Its documentation page read (<https://docs.openalex.org>) loads its text with scripts and no
-  citation request could be read from it, so none is reproduced here; check its site for one.
+- [OpenAlex](https://docs.openalex.org): the open-access locations of a paper. Called by `TEXTS`.
+  Its documentation page (<https://docs.openalex.org>) loads its text with scripts, so no citation request could be read
+  from it and none is reproduced here; check its site for one.
 
 - [VariantValidator](https://variantvalidator.org): the normalisation of the variants a paper reports. Called by `PLACE`.
 

@@ -11,8 +11,8 @@
 **chd-atlas/literature-pipeline** takes a gene from a PubMed search to a curation proposal for the
 [CHD atlas](https://github.com/chd-atlas/chd-atlas.github.io). For each gene of a samplesheet it searches PubMed,
 triages the hits, has two independent readers extract the findings of the included papers, compares the two readings,
-sends only the findings that differ to a judge, assembles the literature file, places the variants, checks the quotes
-and writes a review page and a proposal package. A language model proposes; a named human approves. The pipeline
+sends the findings the readers differ on, or that only one of them reported, to a judge, assembles the literature file,
+places the variants, checks the quotes and writes a review page and a proposal package. A language model proposes; a named human approves. The pipeline
 writes nothing to the atlas: the package is integrated on the atlas side with `chd-curator integrate`, then reviewed and
 applied there with the atlas's own commands. It drives the [`chd-curator`](https://github.com/chd-atlas/curator)
 command line, one process per step, and only reads the atlas checkout it is given.
@@ -24,9 +24,10 @@ gene
 PREFLIGHT --> BASE            (the run stops here if the atlas or the site config refuses)
  |
  v
-SEARCH > TRIAGE_REQUESTS > TRIAGE_SCREEN > TRIAGE_COMBINE > TRIAGE_CHECK > TRIAGE_APPLY
+SEARCH > TRIAGE_REQUESTS > TRIAGE_SCREEN > TRIAGE_COMBINE > TRIAGE_CHECK > TRIAGE_COMBINE > TRIAGE_APPLY
           LLAMA_ASK or CLUSTER_ASK replace TRIAGE_SCREEN on a local-model route;
-          TRIAGE_CHECK runs once more when the first round leaves a class escalated
+          TRIAGE_CHECK and the combine run once more when the first round leaves a hit unanswered
+          (an error row) or a class escalated; every round's files are published under <GENE>/triage/
  |
  v
 TEXTS > BATCH ----------------> every triaged hit is excluded (or already cited): the gene leaves the run
@@ -41,11 +42,16 @@ ASSEMBLE > PLACE > CHECKS > PAGE > PACKAGE > REPORT
                                       |          |
                                       |          +--> <outdir>/<GENE>/  proposal/ run/ texts/ review.html
                                       |               package.json base.json report.json report.md
-                                      +--> <outdir>/pipeline_info/  genes.tsv preflight.json Nextflow reports
+                                      |               triage/ (from the triage steps, and BASE's base.json)
+                                      +--> <outdir>/pipeline_info/  genes.tsv preflight.json curator_version.txt
+                                                                    and Nextflow's reports
 ```
 
-Every gene runs through this chain on its own. A gene that fails on its own content is dropped and the run goes on with
-the others (see [docs/usage.md](docs/usage.md#when-a-gene-does-not-finish)).
+Every gene runs through this chain on its own, with one exception: PACKAGE waits until every gene of the run has finished
+all its model tasks (its answers are grouped across genes first), so no package appears before the run's last model task
+ends. By that grouping (read from `subworkflows/local/finish/main.nf`, not covered by a test), a run that stops before then
+publishes no package at all, and `-resume` recovers (see [docs/usage.md](docs/usage.md#when-a-gene-does-not-finish)). A gene that fails on its own content is dropped and the run
+goes on with the others.
 
 ## Steps
 
@@ -56,8 +62,9 @@ Every process below is a module under `modules/local/`. The table is checked aga
   check does **not** compare it.
 - **Tier label** is every Nextflow `label` the process declares except `process_single` (the resource label all of
   them carry) and `network`; `-` means none.
-- **network** is `yes` when the process carries the `network` label, which marks the processes that reach an outside
-  service.
+- **network** is `yes` when the process carries the `network` label, which marks the processes that fetch from an
+  outside service (PubMed, Europe PMC, OpenAlex, VariantValidator, publishers' pages). The model processes also reach
+  their backend, and `CLUSTER_ASK` reaches the cluster over ssh; neither carries the label.
 
 The check compares exactly three columns, per process: **Process**, **Tier label** and **network**.
 
@@ -78,8 +85,8 @@ The check compares exactly three columns, per process: **Process**, **Tier label
 | `BATCH` | Code | - | no | batch manifests and each role's requests |
 | `EXTRACT` | Capable model | `tier_capable` | no | one reader's findings, per batch |
 | `BLIND_READ` | Capable model | `tier_capable` | no | a second reader's findings, per batch, blind to the first |
-| `MERGE` | Code + fetch (PubMed) | - | yes | merges the two readers' findings |
-| `COMPARE` | Code | - | no | compares them; writes the judge's requests for the findings that differ |
+| `MERGE` | Code + fetch (PubMed) | - | yes | gives the first reader's findings their ids and adds their publications (the second reader's are compared, not merged) |
+| `COMPARE` | Code | - | no | compares the two readings; writes the judge's requests for the findings that differ or that only one reader reported |
 | `JUDGE` | Capable model | `tier_capable` | no | settles the findings that differ |
 | `ASSEMBLE` | Code | - | no | applies the judges' findings and the notation rules to the gene's literature file |
 | `PLACE` | Code + fetch (VariantValidator) | - | yes | normalises variants, one task at a time |
@@ -97,7 +104,19 @@ The check compares exactly three columns, per process: **Process**, **Tier label
 The full reference is [docs/usage.md](docs/usage.md); the files a run writes are described in
 [docs/output.md](docs/output.md).
 
-1. **Prepare a samplesheet**, one gene per row. The only required column is `gene`:
+> [!IMPORTANT]
+> **What passes start-up today: a native run under the local executor, with no container engine.** The register that
+> curator v0.1.1 ships (`src/chd_curator/workflow/qualification.yaml`) holds no `pass` entry for any role. For the four
+> capable roles (`triage-check`, `extract`, `blind-read`, `judge`) it holds only `reference` entries, all for `claude_code`
+> models, and the pipeline refuses, at start, a `claude_code` role under a container engine or under any executor but
+> `local`. The triage screen has only `fail` entries, so it always runs shadowed. So a site that wants real models in the
+> capable roles runs `claude_code` natively on one machine; **every container (`-profile singularity|apptainer`) and
+> scheduler (`slurm`, ...) command in these pages is for a site whose capable roles hold `pass` entries, and none does
+> today.** What has run is the test profile on synthetic data (below); no run with a real model has been measured.
+
+1. **Prepare a samplesheet** with one gene (more than one gene is refused at start unless `--allow_multi_gene_runs` is set:
+   the packages of one run share one base, so after the first is integrated `chd-curator integrate` refuses the others, and
+   each gene should be a run of its own). The only required column is `gene`:
 
    ```csv
    gene
@@ -105,7 +124,9 @@ The full reference is [docs/usage.md](docs/usage.md); the files a run writes are
    ```
 
    The optional columns are `mode`, `start_at` and `state`. `mode` takes one value, `new`. `start_at` is `search` (the
-   default) or `batch`; `batch` also needs a `state` folder. `mode: backfill` is refused at start because curator's
+   default) or `batch`; `batch` also needs a `state` folder from a checkout at the same base as `--atlas` and `--run_id`
+   naming that state's run folder (both are checked at start; see [docs/usage.md](docs/usage.md#samplesheet-input)).
+   `mode: backfill` is refused at start because curator's
    `assemble` needs `--verifier` for a backfill and the pipeline has no source for that name; `mode: reread` is
    refused because curator's `batch` cannot plan a reread yet; `start_at: judge` is not available because fix rounds
    are not part of this pipeline.
@@ -122,9 +143,13 @@ The full reference is [docs/usage.md](docs/usage.md); the files a run writes are
    nextflow secrets set LLM_KEY <value>
    ```
 
-   A site whose roles all run on `claude_code` names no key and needs no secret.
+   A site whose roles all run on `claude_code` names no key and needs no secret. A secret on the command line of
+   `nextflow secrets set` stays in your shell history, and Nextflow keeps the store as the file `$NXF_HOME/secrets/store.json`. How a secret reaches a task under a scheduler
+   executor was not measured: only the local executor was.
 
-4. **Run the pipeline** against an atlas checkout, which it only reads:
+4. **Run the pipeline** against an atlas checkout, which it only reads. This command is for a site whose capable roles
+   hold `pass` entries (none does today, see above), and it was not run: no release exists to give to `-r`, and no
+   container run is measured. Without `-profile`, it is a native run, which is the form that passes start-up today.
 
    ```bash
    nextflow run chd-atlas/literature-pipeline -r <release> \
@@ -136,32 +161,39 @@ The full reference is [docs/usage.md](docs/usage.md); the files a run writes are
       --outdir <OUTDIR>
    ```
 
-   `-r <release>` pins the pipeline version. `--reviewer` has no default: the review page names who reviews it, never a
+   `-r <release>` pins the pipeline version (the manifest's `defaultBranch` is `dev`). `--reviewer` has no default: the review page names who reviews it, never a
    guess. Give parameters on the command line or in a `-params-file`, not in a `-c` config file. A container run has
    not been measured, and it needs the two images to be pullable; see
    [Container profiles](docs/usage.md#container-profiles).
 
-5. **Try it first with `-profile test`.** It runs one gene (GATA4) from search to a package, offline and natively, on
-   synthetic data: HTTP is answered from a recorded cassette, and every model role runs on the scripted fake backend of
+5. **Try it first with `-profile test`.** It runs one gene (GATA4) from search to a package, natively, on synthetic data,
+   with no network request from any task (the launcher itself may fetch nf-core/configs and the nf-schema plugin unless
+   `NXF_OFFLINE` is set and the plugin cached): HTTP is answered from a recorded cassette, and every model role runs on the scripted fake backend of
    `tests/data/e2e/site/shadow.GATA4.yaml`. It needs `chd-curator` on the `PATH` and `CHD_ATLAS_ROOT` naming an atlas
    checkout at the commit `tests/data/e2e/atlas-commit` pins. The site names no key, and a run with no Nextflow secret defined completed normally, so it needs no secret.
 
    ```bash
-   CHD_ATLAS_ROOT=<atlas checkout> nextflow run chd-atlas/literature-pipeline -profile test \
-      --reviewer "<name>" --outdir <OUTDIR>
+   # from a checkout of this repository (the measured form: 27 tasks, 2 m 5 s)
+   CHD_ATLAS_ROOT=<atlas checkout> nextflow run . -profile test --reviewer "<name>" --outdir <OUTDIR>
    ```
 
+   The remote form, `nextflow run chd-atlas/literature-pipeline -r <revision> -profile test ...`, fetches that revision from
+   GitHub; it was not run.
    Without `CHD_ATLAS_ROOT` the run stops at start with `Missing required parameter(s): atlas`.
 
 What a run leaves for each gene is a proposal package under `<OUTDIR>/<GENE>/`. A gene whose every triaged hit is
-excluded finishes as `nothing to read` instead: its triage decisions are published under `<OUTDIR>/<GENE>/`, and it
-gets no package and no review page. Its row in `<OUTDIR>/pipeline_info/genes.tsv` says so.
+excluded (or whose included papers are all already cited) finishes as `nothing to read` instead: its triage decisions are published under `<OUTDIR>/<GENE>/`, and it
+gets no package and no review page (its `<GENE>/triage/` record is published). Its row in `<OUTDIR>/pipeline_info/genes.tsv` says so.
 
 ## Running at EBI
 
 The EBI partner's answers (2026-11-28) were: Slurm; Singularity, with Apptainer supported too; internet on the compute
 nodes; and a gateway serving Gemini and DeepSeek behind one endpoint and one token. This is how each maps onto the
-pipeline.
+pipeline. **None of it can run today.** A run at EBI would need the four capable roles (`triage-check`, `extract`,
+`blind-read`, `judge`) on gateway models, and curator's register holds no `pass` entry for any model in any role, so the
+pipeline refuses such a site at start; the partner's answers do not mention Claude Code, the only model with a `reference`
+entry for those roles, and it cannot run under Slurm or in a container here in any case. Read the bullets below as what
+each answer maps to once the capable roles hold `pass` entries, which a model earns by passing curator's qualification test.
 
 - **Scheduler.** The pipeline commits no scheduler profile. Use your institution's nf-core profile, which Nextflow
   loads from [nf-core/configs](https://github.com/nf-core/configs) at run time (`params.custom_config_base`), so the
@@ -172,7 +204,9 @@ pipeline.
   no pull and no container run of this pipeline has been measured. See
   [Container profiles](docs/usage.md#container-profiles).
 - **Internet.** The processes labelled `network` (`SEARCH`, `TRIAGE_REQUESTS`, `TEXTS`, `MERGE`, `PLACE`) reach
-  PubMed, Europe PMC, OpenAlex and VariantValidator, so the node they run on needs outbound access.
+  PubMed, Europe PMC, OpenAlex, VariantValidator and, for `TEXTS`, the DOI resolver and the publishers' own pages
+  (supplements), so the node they run on needs outbound access. The model processes need access to their backend (the
+  gateway), and `CLUSTER_ASK` to the cluster over ssh, though they carry no label.
 - **The gateway.** Declare it as an `openai_compat` backend in the site YAML, with the gateway's token as the Nextflow
   secret `LLM_KEY` (`key_env: LLM_KEY`), its base URL as `settings.base_url` (`<gateway base URL>`) and the model id
   it accepts as `model` (`<model id the gateway accepts>`). A complete example is in

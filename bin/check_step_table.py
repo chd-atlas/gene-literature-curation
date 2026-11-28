@@ -13,7 +13,7 @@ named `Process`, `Tier label` and `network` are compared, per process, with what
 Usage: check_step_table.py [--root DIR]     (DIR holds README.md and modules/; default: this repository)
 Exit: 0 the table matches; 1 it differs (every differing row is named); 2 the input cannot be read
 (no markers, no table, an unparseable row, no module found). Never 0 on an empty table or no module.
-Standard library only; runs on Python 3.9 or later.
+Standard library only; written for Python 3.9 or later; only the versions CI and the workstation have were run.
 """
 import argparse
 import re
