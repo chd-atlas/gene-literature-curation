@@ -17,8 +17,9 @@ nextflow_pipeline {
         def copy = new File(dir, 'atlas')
         def sh = { List cmd, File cwd = dir -> def p = new ProcessBuilder(cmd*.toString()).directory(cwd).redirectErrorStream(true).start(); def out = p.inputStream.text; p.waitFor(); assert p.exitValue() == 0, out; out }
         sh(['cp', '-a', System.getenv('CHD_ATLAS_ROOT'), copy.path])
-        // a repository of its own (the copy's .git file points into the shared checkout's git directory, which must stay untouched)
-        new File(copy, '.git').delete()
+        // a repository of its own: `.git` is a file pointing into the shared checkout's git directory in a worktree, which
+        // must stay untouched, and a directory (a clone) elsewhere, e.g. CI; `rm -rf` removes either, File.delete() only the file
+        sh(['rm', '-rf', new File(copy, '.git').path])
         sh(['git', 'init', '-q'], copy)
         sh(['git', 'add', '-A'], copy)
         sh(['git', '-c', 'user.name=test', '-c', 'user.email=test@example.invalid', 'commit', '-q', '-m', 'the atlas copy'], copy)
