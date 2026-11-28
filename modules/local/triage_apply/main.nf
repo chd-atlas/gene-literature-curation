@@ -1,3 +1,5 @@
+include { sq } from '../shell_quote'
+
 process TRIAGE_APPLY {
     tag "${meta.gene}"
     label 'process_single'
@@ -12,7 +14,6 @@ process TRIAGE_APPLY {
     tuple val(meta), path("state_out"), emit: state
 
     script:
-    def sq = { v -> "'" + v.toString().replace("'", "'\\''") + "'" }   // shell-quotes a value that came from the user
     // Exit 1 when a hit is still awaiting the check, or a screen-tier exclusion is in a risky class: that
     // fails this gene on content and stops nowhere else.
     """

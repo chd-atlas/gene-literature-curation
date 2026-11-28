@@ -1,3 +1,5 @@
+include { sq } from '../shell_quote'
+
 process BASE {
     tag "${meta.gene}"
     label 'process_single'
@@ -15,7 +17,6 @@ process BASE {
     tuple val(meta), path('base.json'), emit: base
 
     script:
-    def sq = { v -> "'" + v.toString().replace("'", "'\\''") + "'" }   // shell-quotes a value that came from the user
     """
     export PYTHONPATH=${sq(atlas + '/src')}
     export CHD_ATLAS_SRC=${sq(atlas + '/src')}

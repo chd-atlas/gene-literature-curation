@@ -1,3 +1,5 @@
+include { sq } from '../shell_quote'
+
 process CLUSTER_ASK {
     tag "${meta.gene}"
     label 'process_single'
@@ -22,12 +24,11 @@ process CLUSTER_ASK {
     def prefix = task.ext.prefix ?: "${meta.gene}.triage-screen"
     // Only the screen is ever shadowed: curator exits 2 for --shadow on any other role.
     def shadow = meta.shadow in [true, 'true'] ? ' --shadow' : ''
-    def sq = { v -> "'" + v.toString().replace("'", "'\\''") + "'" }
     // Every site-specific value is a param (nextflow_schema.json); refuse, naming it, before anything reaches ssh.
     def needed = ['cluster_host', 'cluster_dir', 'cluster_sbatch_args', 'cluster_curator', 'cluster_llama_server', 'cluster_model_file']
-    def missing = needed.find { params[it] == null || params[it].toString().trim().isEmpty() }
+    def missing = needed.find { x -> params[x] == null || params[x].toString().trim().isEmpty() }
     // --export takes a comma-separated list, so a comma in a value would split it.
-    def comma = (needed - ['cluster_sbatch_args'] + ['cluster_modules']).find { params[it] != null && params[it].toString().contains(',') }
+    def comma = (needed - ['cluster_sbatch_args'] + ['cluster_modules']).find { x -> params[x] != null && params[x].toString().contains(',') }
     def answers = "${prefix}.answers.jsonl"
     def rules = "${atlas}/curator/curator-rules.md"
     def refusal = missing ? "echo 'CLUSTER_ASK: params.${missing} is not set' >&2; exit 2"

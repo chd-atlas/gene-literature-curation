@@ -145,25 +145,36 @@ def checkRows(rows, preflight, run_id, atlas, allow_multi = false) {
     def genes = new groovy.json.JsonSlurper().parseText(preflight.text)
     def seen  = [:]
     def out   = []
-    for (int i = 0; i < rows.size(); i++) {
+    // the first refusal ends the walk: no later row is looked at once one is set
+    def error = null
+    rows.eachWithIndex { row, i ->
+        if (error) {
+            return
+        }
         def n        = i + 1
-        def meta     = rows[i][0]
-        def state    = rows[i][1]
+        def meta     = row[0]
+        def state    = row[1]
         def approved = genes.genes[meta.typed]
         if (!approved) {
-            return [ error: "row ${n}, column 'gene': '${meta.typed}' was not resolved by the atlas" ]
+            error = "row ${n}, column 'gene': '${meta.typed}' was not resolved by the atlas"
+            return
         }
         if (seen.containsKey(approved)) {
-            return [ error: "row ${n}, column 'gene': '${meta.typed}' is ${approved}, which row ${seen[approved]} already names" ]
+            error = "row ${n}, column 'gene': '${meta.typed}' is ${approved}, which row ${seen[approved]} already names"
+            return
         }
         seen[approved] = n
         if (state) {
             def problem = checkStateFolder(n, approved, file(state), run_id, file(atlas))
             if (problem) {
-                return [ error: problem ]
+                error = problem
+                return
             }
         }
         out << [ meta + [ gene: approved, shadow: genes.shadow, run_id: run_id, key_env: keyEnv(genes.roles) ], state ]
+    }
+    if (error) {
+        return [ error: error ]
     }
     // after the row checks, so a sheet that names one gene twice is told that, not that it lists two genes
     if (out.size() > 1 && !allow_multi) {
@@ -179,7 +190,7 @@ def checkRows(rows, preflight, run_id, atlas, allow_multi = false) {
 // nowhere else, so no second reader of the site file exists.
 //
 def keyEnv(roles) {
-    return roles.findAll { name, role -> role.key_env && role.kind != 'claude_code' }.collectEntries { name, role -> [ name, role.key_env ] }
+    return roles.findAll { _name, role -> role.key_env && role.kind != 'claude_code' }.collectEntries { name, role -> [ name, role.key_env ] }
 }
 
 //
@@ -199,7 +210,7 @@ def checkStateFolder(n, approved, state, run_id, atlas) {
     def runs  = state.resolve('local/literature/runs')
     def named = []
     if (lit.isDirectory()) {
-        for (f in lit.listFiles()) {
+        lit.listFiles().each { f ->
             if (f.name.endsWith('.yaml')) {
                 named << [ f.name - '.yaml', 'literature file' ]
             }
@@ -208,22 +219,21 @@ def checkStateFolder(n, approved, state, run_id, atlas) {
     if (!runs.isDirectory()) {
         return "row ${n}, column 'state': ${state} has no local/literature/runs folder (start_at batch needs the run)"
     }
-    def dirs = runs.listFiles().findAll { it.isDirectory() }
+    def dirs = runs.listFiles().findAll { x -> x.isDirectory() }
     if (dirs.size() != 1) {
         return "row ${n}, column 'state': ${state} must hold exactly one gene folder under local/literature/runs, found ${dirs.size()}"
     }
     named << [ dirs[0].name, 'gene folder' ]
-    for (pair in named) {
-        if (pair[0] != approved) {
-            return "row ${n}, column 'state': the ${pair[1]} in ${state} is for ${pair[0]}, but gene ${approved} was asked for"
-        }
+    def wrong = named.find { pair -> pair[0] != approved }
+    if (wrong) {
+        return "row ${n}, column 'state': the ${wrong[1]} in ${state} is for ${wrong[0]}, but gene ${approved} was asked for"
     }
     if (!dirs[0].resolve(run_id.toString()).isDirectory()) {
-        def have = dirs[0].listFiles().findAll { it.isDirectory() }*.name.sort()
+        def have = dirs[0].listFiles().findAll { x -> x.isDirectory() }*.name.sort()
         return "row ${n}, column 'state': ${state} holds no run folder '${run_id}' for ${approved} (it holds: ${have ? have.join(', ') : 'none'}); give --run_id the state's run folder"
     }
     def differing = []
-    for (name in [ 'curation/publications.yaml', 'curation/.id_registry.yaml' ]) {
+    [ 'curation/publications.yaml', 'curation/.id_registry.yaml' ].each { name ->
         def mine   = state.resolve(name).toFile()
         def theirs = atlas.resolve(name).toFile()
         if (mine.isFile() != theirs.isFile() || (mine.isFile() && sha256Hex(mine) != sha256Hex(theirs))) {
@@ -260,7 +270,7 @@ def atlasHead(atlas) {
         if (proc.waitFor() == 0 && text ==~ /[0-9a-f]{40}/) {
             return text
         }
-    } catch (Exception e) {
+    } catch (Exception _e) {
         // fall through to the warning
     }
     log.warn "could not read the atlas HEAD with git in ${atlas}; base.json will carry a null commit when the curator image has no git"
@@ -272,7 +282,7 @@ def atlasHead(atlas) {
 //
 def sha256Hex(path) {
     def md = java.security.MessageDigest.getInstance('SHA-256')
-    return md.digest(path.bytes).collect { String.format('%02x', it & 0xff) }.join('')
+    return md.digest(path.bytes).collect { x -> String.format('%02x', x & 0xff) }.join('')
 }
 
 //
@@ -319,7 +329,7 @@ def secretDefined(name) {
 def selectorMatches(pattern, values) {
     def negated = pattern.startsWith('!')
     def regex   = negated ? pattern.substring(1) : pattern
-    def hit     = values.any { it ==~ regex }
+    def hit     = values.any { x -> x ==~ regex }
     return negated ? !hit : hit
 }
 
@@ -351,27 +361,36 @@ def executorOf(names, labels, process_scope, env_executor, executor_scope = null
         exec = scope.executor.toString()
     }
     def steps = [
-        [ 'withLabel', labels.collect { it as String } ],
+        [ 'withLabel', labels.collect { x -> x as String } ],
         [ 'withName',  [ names[0] as String ] ],
         [ 'withName',  [ names[1] as String ] ],
     ]
+    // a selector whose executor is not a plain string ends the walk: nothing after it is looked at
+    def undecided = false
     try {
-        for (step in steps) {
-            for (entry in scope.entrySet()) {
+        steps.each { step ->
+            scope.entrySet().each { entry ->
+                if (undecided) {
+                    return
+                }
                 def key = entry.key.toString()
                 if (!key.startsWith(step[0] + ':') || !(entry.value instanceof Map)) {
-                    continue
+                    return
                 }
                 def pattern = key.substring(step[0].size() + 1).trim()
                 if (selectorMatches(pattern, step[1]) && entry.value.containsKey('executor')) {
                     if (!(entry.value.executor instanceof CharSequence)) {
-                        return null
+                        undecided = true
+                        return
                     }
                     exec = entry.value.executor.toString()
                 }
             }
         }
-    } catch (java.util.regex.PatternSyntaxException e) {
+    } catch (java.util.regex.PatternSyntaxException _e) {
+        return null
+    }
+    if (undecided) {
         return null
     }
     return exec
@@ -387,16 +406,16 @@ def executorOf(names, labels, process_scope, env_executor, executor_scope = null
 def checkSite(preflight, labels, config, qualified, defined, env_executor) {
     def roles   = new groovy.json.JsonSlurper().parseText(preflight.text).roles
     def engines = [ 'docker', 'podman', 'singularity', 'apptainer', 'charliecloud', 'shifter', 'sarus' ]
-    for (entry in roleProcesses().entrySet()) {
+    def claudeRefusal = roleProcesses().entrySet().findResult { entry ->
         def role = entry.key
         if (roles[role]?.kind != 'claude_code') {
-            continue
+            return null
         }
-        def on = engines.find { config[it]?.enabled?.toString() == 'true' }
+        def on = engines.find { x -> config[x]?.enabled?.toString() == 'true' }
         if (on) {
             return "role '${role}' maps to claude_code, which must run outside a container, but ${on} is enabled; a site that uses claude_code runs without a container engine"
         }
-        for (path in entry.value) {
+        return entry.value.findResult { path ->
             def proc = simpleName(path)
             def exec = executorOf([ proc, "${qualified}:${path}".toString() ], labels[proc] ?: [], config.process, env_executor, config.executor)
             if (exec == null) {
@@ -405,25 +424,29 @@ def checkSite(preflight, labels, config, qualified, defined, env_executor) {
             if (exec != 'local') {
                 return "role '${role}' maps to claude_code but its process ${proc} would run under the ${exec} executor; claude_code runs only under the local executor"
             }
+            return null
         }
     }
-    for (entry in roles.entrySet()) {
+    if (claudeRefusal) {
+        return claudeRefusal
+    }
+    return roles.entrySet().findResult { entry ->
         def key = entry.value.key_env
         // a claude_code role is given no secret, so a key it names is not looked up
         if (!key || entry.value.kind == 'claude_code') {
-            continue
+            return null
         }
         def found
         try {
-            found = defined(key)
+            found = defined.call(key)
         } catch (Exception e) {
             return "role '${entry.key}' names key ${key}, but the Nextflow secrets store could not be read (${e.getClass().getName()})"
         }
         if (!found) {
             return "role '${entry.key}' names key ${key}, which is not a defined Nextflow secret; define it with: nextflow secrets set ${key} <value>"
         }
+        return null
     }
-    return null
 }
 
 //
@@ -451,18 +474,18 @@ def sharedBaseWarning(packaged) {
 // no paper to read) is `nothing to read`, process BATCH, with no kind: it was finished, and has no package.
 //
 def genesSummary(genes, packaged, failures, nothing = []) {
-    def logged = failures.findAll { it.trim() }.collect { it.split('\t', -1) as List }
+    def logged = failures.findAll { x -> x.trim() }.collect { x -> x.split('\t', -1) as List }
     def rows   = [ [ 'gene', 'status', 'process', 'kind', 'exit', 'work_dir' ] ]
-    for (gene in genes) {
+    genes.each { gene ->
         if (gene in packaged) {
             rows << [ gene, 'packaged', '-', '-', '-', '-' ]
-            continue
+            return
         }
         if (gene in nothing) {
             rows << [ gene, 'nothing to read', 'BATCH', '-', '-', '-' ]
-            continue
+            return
         }
-        def mine = logged.findAll { it[0] == gene }.unique { it[1] }
+        def mine = logged.findAll { x -> x[0] == gene }.unique { x -> x[1] }
         if (mine) {
             mine.each { f -> rows << [ gene, 'failed', f[1], f[3], f[2], f[4] ] }
         } else {

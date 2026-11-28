@@ -1,3 +1,5 @@
+include { sq } from '../shell_quote'
+
 process LLAMA_ASK {
     tag "${meta.gene}"
     label 'process_single'
@@ -19,7 +21,6 @@ process LLAMA_ASK {
     tuple val(meta), path("*.answers.jsonl.local-usage.json"), emit: local_usage
 
     script:
-    def sq = { v -> "'" + v.toString().replace("'", "'\\''") + "'" }   // shell-quotes a value that came from the user
     def prefix = task.ext.prefix ?: "${meta.gene}.triage-screen"
     // Only the screen is ever shadowed: curator exits 2 for --shadow on any other role.
     def shadow = meta.shadow in [true, 'true'] ? ' --shadow' : ''

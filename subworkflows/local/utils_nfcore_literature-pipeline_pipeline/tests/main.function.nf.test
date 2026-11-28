@@ -208,4 +208,25 @@ nextflow_function {
             assert function.result == ['triage-screen': 'LLM_KEY', 'blind-read': 'ANTHROPIC_API_KEY']
         }
     }
+
+    // The first refusal ends the walk: with row 1 resolved and rows 2 and 3 both unresolved, the message is row 2's,
+    // and no row of the sheet is returned beside it.
+    test("checkRows: the first refusal is the one reported, and no rows come back with it") {
+        function "checkRows"
+        when {
+            function {
+                """
+                input[0] = [ [ [ typed: 'AAA' ], null ], [ [ typed: 'BBB' ], null ], [ [ typed: 'CCC' ], null ] ]
+                input[1] = [ text: '{"genes": {"AAA": "AAA"}, "shadow": false, "roles": {}}' ]
+                input[2] = 'r1'
+                input[3] = '/not/used'
+                input[4] = true
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == [ error: "row 2, column 'gene': 'BBB' was not resolved by the atlas" ]
+        }
+    }
 }

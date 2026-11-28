@@ -63,9 +63,9 @@ workflow LITERATURE_PIPELINE {
     )
 
     // The labels each model process declares (module.nf), which decide where a role's process may run
-    def meta_of_modules = nextflow.script.ScriptMeta.get(this)
-    def modelLabels = roleProcesses().values().flatten().collect { simpleName(it) }.unique().collectEntries { name ->
-        [ name, meta_of_modules.getProcess(name).getProcessConfig().getLabels() ]
+    def all_processes = nextflow.script.ScriptMeta.allProcesses()
+    def modelLabels = roleProcesses().values().flatten().collect { x -> simpleName(x) }.unique().collectEntries { name ->
+        [ name, all_processes.find { p -> p.name == name }.getProcessConfig().getLabels() ]
     }
 
     // The checks that need preflight.json, then one BASE per gene
@@ -80,7 +80,7 @@ workflow LITERATURE_PIPELINE {
             }
             // after the rows: a claude_code role placed under a non-local executor or a container, or a
             // key that is not a defined secret, stops the run before any gene process (BASE) starts
-            def refusal = checkSite(preflight, modelLabels, session.config, 'CHDATLAS_LITERATURE_PIPELINE:LITERATURE_PIPELINE', { name -> secretDefined(name) }, System.getenv('NXF_EXECUTOR'))
+            def refusal = checkSite(preflight, modelLabels, nextflow.Global.session.config, 'CHDATLAS_LITERATURE_PIPELINE:LITERATURE_PIPELINE', { name -> secretDefined(name) }, System.getenv('NXF_EXECUTOR'))
             if (refusal) {
                 throw new nextflow.exception.AbortOperationException(refusal)
             }
@@ -134,18 +134,18 @@ workflow LITERATURE_PIPELINE {
         def failures = file("${outdir}/pipeline_info/failed_tasks.tsv")
         def rows = genesSummary(sheet_done ?: [], packaged_done ?: [], failures.exists() ? failures.readLines() : [], nothing_done ?: [])
         file("${outdir}/pipeline_info").mkdirs()
-        file("${outdir}/pipeline_info/genes.tsv").text = rows.collect { it.join('\t') }.join('\n') + '\n'
-        def nothing = rows.findAll { it[1] == 'nothing to read' }
+        file("${outdir}/pipeline_info/genes.tsv").text = rows.collect { x -> x.join('\t') }.join('\n') + '\n'
+        def nothing = rows.findAll { x -> x[1] == 'nothing to read' }
         if (nothing) {
-            log.info "genes with no paper to read (triage decisions published, no package): " + nothing.collect { it[0] }.join(', ') + " -- see ${outdir}/pipeline_info/genes.tsv"
+            log.info "genes with no paper to read (triage decisions published, no package): " + nothing.collect { x -> x[0] }.join(', ') + " -- see ${outdir}/pipeline_info/genes.tsv"
         }
         def shared = sharedBaseWarning(packaged_done ?: [])
         if (shared) {
             log.warn shared
         }
-        def failed = rows.findAll { it[1] == 'failed' }
+        def failed = rows.findAll { x -> x[1] == 'failed' }
         if (failed) {
-            log.warn "genes not packaged: " + failed.collect { "${it[0]} (${it[2]}, ${it[3]})" }.join(', ') + " -- see ${outdir}/pipeline_info/genes.tsv"
+            log.warn "genes not packaged: " + failed.collect { x -> "${x[0]} (${x[2]}, ${x[3]})" }.join(', ') + " -- see ${outdir}/pipeline_info/genes.tsv"
         }
     }
 
@@ -169,7 +169,7 @@ workflow LITERATURE_PIPELINE {
             "${process}:\n${tool_versions.join('\n')}"
         }
 
-    def ch_collated_versions = softwareVersionsToYAML(ch_versions.mix(topic_versions.versions_file))
+    softwareVersionsToYAML(ch_versions.mix(topic_versions.versions_file))
         .mix(topic_versions_string)
         .collectFile(
             storeDir: "${outdir}/pipeline_info",

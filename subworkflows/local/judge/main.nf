@@ -23,19 +23,19 @@ workflow JUDGE_PAGE {
     main:
     // one job per judge row: COMPARE's state and that row
     def jobs = ch_state.combine(ch_rows, by: 0).flatMap { meta, state, folder ->
-        folder.listFiles().sort { it.name }.collect { f -> [ meta, new groovy.json.JsonSlurper().parseText(f.text).key as String, state, f ] }
+        folder.listFiles().sort { x -> x.name }.collect { f -> [ meta, new groovy.json.JsonSlurper().parseText(f.text).key as String, state, f ] }
     }
     JUDGE(jobs, atlas, site_config, answer_cache)
 
     // ASSEMBLE takes COMPARE's state and every judge's: a group is complete at rows + 1 states, and remainder: false
     // drops an incomplete one, so a gene whose judge failed never reaches ASSEMBLE (it would assemble without that
     // judge's findings and look finished). A gene with no judge row has a group of one.
-    def counts = ch_requests.map { meta, f -> [ meta, f.readLines().count { it.trim() } ] }
+    def counts = ch_requests.map { meta, f -> [ meta, f.readLines().count { x -> x.trim() } ] }
     def ch_assemble = ch_state.mix(JUDGE.out.state.map { meta, _batch, state -> [ meta, state ] })
         .combine(counts, by: 0)
         .map { meta, state, n -> [ groupKey(meta.gene, n + 1), meta, state ] }
         .groupTuple(remainder: false)
-        .map { _key, metas, states -> [ metas[0], states.sort { it.toString() } ] }
+        .map { _key, metas, states -> [ metas[0], states.sort { x -> x.toString() } ] }
     ASSEMBLE(ch_assemble, atlas)
     PLACE(ASSEMBLE.out.state, atlas)
     CHECKS(PLACE.out.state, atlas)

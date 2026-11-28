@@ -1,3 +1,5 @@
+include { sq } from '../shell_quote'
+
 process TRIAGE_CHECK {
     tag "${meta.gene}"
     label 'process_single'
@@ -16,7 +18,6 @@ process TRIAGE_CHECK {
     tuple val(meta), path("*.answers.jsonl"), emit: answers
 
     script:
-    def sq = { v -> "'" + v.toString().replace("'", "'\\''") + "'" }   // shell-quotes a value that came from the user
     def prefix = task.ext.prefix ?: "${meta.gene}.triage-check"
     // An error row is a hit the combine step sends on, so ask exits 0 over one.
     """

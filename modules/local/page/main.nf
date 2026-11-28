@@ -1,3 +1,5 @@
+include { sq } from '../shell_quote'
+
 process PAGE {
     tag "${meta.gene}"
     label 'process_single'
@@ -13,7 +15,6 @@ process PAGE {
     tuple val(meta), path("state_out"), emit: state
 
     script:
-    def sq = { v -> "'" + v.toString().replace("'", "'\\''") + "'" }   // shell-quotes a value that came from the user
     """
     in-scratch-root --atlas ${sq(atlas)} --gene '${meta.gene}' --state '${state}' \\
         --run '${meta.run_id}' --dest state_out \\

@@ -1,3 +1,5 @@
+include { sq } from '../shell_quote'
+
 process BATCH {
     tag "${meta.gene}"
     label 'process_single'
@@ -17,7 +19,6 @@ process BATCH {
     tuple val(meta), path("nothing_to_read/*"), emit: nothing, optional: true
 
     script:
-    def sq = { v -> "'" + v.toString().replace("'", "'\\''") + "'" }   // shell-quotes a value that came from the user
     // The extract and the blind-read rows of a batch are identical, so one file serves both roles.
     def fields = meta.mode == 'backfill' ? " --fields '${meta.fields}'" : ''
     def budget = params.batch_budget_kb ? " --budget-kb ${params.batch_budget_kb as int}" : ''

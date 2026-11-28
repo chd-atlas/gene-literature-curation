@@ -21,7 +21,7 @@ workflow REPORT_INPUTS {
     def ch_rows = ch_bundle.map { meta, bundle_dir -> [ meta.gene, meta, bundle_dir ] }
         .join(answers)
         .join(usage, remainder: true)
-        .filter { it[1] != null }
+        .filter { x -> x[1] != null }
         .map { _gene, meta, bundle_dir, roles, files, sidecars -> [ meta, bundle_dir, roles, files, sidecars ?: [] ] }
 
     emit:
@@ -49,7 +49,7 @@ workflow FINISH {
         }
     def usage = ch_usage.map { meta, f -> [ meta.gene, f ] }
         .groupTuple()
-        .map { gene, files -> [ gene, files.sort { it.toString() } ] }
+        .map { gene, files -> [ gene, files.sort { x -> x.toString() } ] }
 
     def ch_package = ch_state.map { meta, state -> [ meta.gene, meta, state ] }
         .join(ch_base.map { meta, text -> [ meta.gene, text ] })

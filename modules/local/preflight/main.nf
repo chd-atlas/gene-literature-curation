@@ -1,3 +1,5 @@
+include { sq } from '../shell_quote'
+
 process PREFLIGHT {
     label 'process_single'
     // A refusal (exit 2) stops the whole run: nothing else may start on a gene the atlas does not know.
@@ -19,8 +21,7 @@ process PREFLIGHT {
     path 'curator_version.txt', emit: curator_version   // which chd-curator ran, published beside preflight.json
 
     script:
-    def sq = { v -> "'" + v.toString().replace("'", "'\\''") + "'" }   // shell-quotes a value that came from the user
-    def typed = genes.collect { "'${it}'" }.join(' ')
+    def typed = genes.collect { x -> "'${x}'" }.join(' ')
     """
     export PYTHONPATH=${sq(atlas + '/src')}
     export CHD_ATLAS_SRC=${sq(atlas + '/src')}

@@ -1,3 +1,5 @@
+include { sq } from '../shell_quote'
+
 process PACKAGE {
     tag "${meta.gene}"
     label 'process_single'
@@ -14,7 +16,6 @@ process PACKAGE {
     tuple val(meta), path("package/*"), emit: bundle
 
     script:
-    def sq = { v -> "'" + v.toString().replace("'", "'\\''") + "'" }   // shell-quotes a value that came from the user
     // base_json is the text of BASE's base.json, so a resume with an unchanged base finds this task's inputs
     // unchanged (a staged copy would carry the path of BASE's new work folder). roles[i] names answers[i]:
     // the caller sorts both, so the order, and the cache key with it, does not depend on arrival.

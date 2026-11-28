@@ -1,3 +1,5 @@
+include { sq } from '../shell_quote'
+
 process CHECKS {
     tag "${meta.gene}"
     label 'process_single'
@@ -12,7 +14,6 @@ process CHECKS {
     tuple val(meta), path("state_out"), emit: state
 
     script:
-    def sq = { v -> "'" + v.toString().replace("'", "'\\''") + "'" }   // shell-quotes a value that came from the user
     // quotes writes quotes.json into the run (a quote not found is shown on the review page, not fatal).
     // check-validate fails the task (exit 1, content) for any validator error but the one review-page accepts.
     """

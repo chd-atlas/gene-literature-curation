@@ -16,7 +16,7 @@ process TRIAGE_COMBINE {
     // Shadow is the screen's alone and the combine's: the check decides every hit it answered.
     def shadow = meta.shadow in [true, 'true'] ? ' --shadow' : ''
     // one staged file arrives as a Path, which iterates its name parts: make it a list first
-    def checked = (checks instanceof List ? checks : [checks]).findAll { it }.collect { " --check '${it}'" }.join('')
+    def checked = (checks instanceof List ? checks : [checks]).findAll { x -> x }.collect { x -> " --check '${x}'" }.join('')
     // A gene with no pending hit never ran the screen: its screen file is an empty one, so the combine
     // still writes the decisions file (with the gene) that apply reads as a no-op.
     def screen_file = screen ? "'${screen}'" : 'no-screen.jsonl'

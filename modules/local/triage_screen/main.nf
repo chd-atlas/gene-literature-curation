@@ -1,3 +1,5 @@
+include { sq } from '../shell_quote'
+
 process TRIAGE_SCREEN {
     tag "${meta.gene}"
     label 'process_single'
@@ -16,7 +18,6 @@ process TRIAGE_SCREEN {
     tuple val(meta), path("*.answers.jsonl"), emit: answers
 
     script:
-    def sq = { v -> "'" + v.toString().replace("'", "'\\''") + "'" }   // shell-quotes a value that came from the user
     def prefix = task.ext.prefix ?: "${meta.gene}.triage-screen"
     // Only the screen is ever shadowed: curator exits 2 for --shadow on any other role.
     def shadow = meta.shadow in [true, 'true'] ? ' --shadow' : ''

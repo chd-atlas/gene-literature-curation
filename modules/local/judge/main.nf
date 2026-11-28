@@ -1,3 +1,5 @@
+include { sq } from '../shell_quote'
+
 process JUDGE {
     tag "${meta.gene}:${batch}"
     label 'process_single'
@@ -17,7 +19,6 @@ process JUDGE {
     tuple val(meta), path("*.answers.jsonl"), emit: answers
 
     script:
-    def sq = { v -> "'" + v.toString().replace("'", "'\\''") + "'" }   // shell-quotes a value that came from the user
     def prefix = task.ext.prefix ?: "${meta.gene}.judge"
     // ask writes the batch's contract files under the run directory of a scratch root, never the atlas;
     // export-state then carries out only what the next step may start from, and refuses anything else

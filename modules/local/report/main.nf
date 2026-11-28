@@ -13,9 +13,9 @@ process REPORT {
 
     script:
     def files   = answers instanceof List ? answers : [answers]
-    def sidecars = (usage instanceof List ? usage : [usage]).findAll { it }
+    def sidecars = (usage instanceof List ? usage : [usage]).findAll { x -> x }
     def given   = [ roles, files ].transpose().collect { role, file -> "--answers '${role}=${file}'" }.join(' ')
-    def local   = sidecars.collect { "--local-usage '${it}'" }.join(' ')
+    def local   = sidecars.collect { x -> "--local-usage '${x}'" }.join(' ')
     // The run's trace file is read by path while it is written (CHD_PIPELINE_TRACE, set in nextflow.config; never staged, so it is
     // not part of the cache key). It names every gene's tasks. gene-trace keeps this gene's finished model tasks; with none (no trace
     // file, or no row of this gene yet) --trace is omitted: the report's wall seconds read `-` (measured), and the task says

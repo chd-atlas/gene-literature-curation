@@ -1,3 +1,5 @@
+include { sq } from '../shell_quote'
+
 process TEXTS {
     tag "${meta.gene}"
     label 'process_single'
@@ -13,7 +15,6 @@ process TEXTS {
     tuple val(meta), path("state_out"), emit: state
 
     script:
-    def sq = { v -> "'" + v.toString().replace("'", "'\\''") + "'" }   // shell-quotes a value that came from the user
     def cassette = params.http_cassette ? "--cassette ${sq(params.http_cassette)}" : ''
     def from     = state ? "--state '${state}'" : ''
     """

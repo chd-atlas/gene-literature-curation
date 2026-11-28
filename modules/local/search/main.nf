@@ -1,3 +1,5 @@
+include { sq } from '../shell_quote'
+
 process SEARCH {
     tag "${meta.gene}"
     label 'process_single'
@@ -13,7 +15,6 @@ process SEARCH {
     tuple val(meta), path("state_out"), emit: state
 
     script:
-    def sq = { v -> "'" + v.toString().replace("'", "'\\''") + "'" }   // shell-quotes a value that came from the user
     // SEARCH starts from the atlas's own files, with no --state (the samplesheet refuses a state with
     // start_at search); with a state, the search would be recorded beside the earlier ones. The search writes the gene's
     // literature file inside a scratch root, never the atlas; export-state carries it out.

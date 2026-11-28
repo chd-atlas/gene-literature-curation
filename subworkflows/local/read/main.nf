@@ -43,7 +43,7 @@ workflow READ {
         .combine(counts, by: 0)
         .map { meta, state, n -> [ groupKey(meta.gene, 2 * n + 1), meta, state ] }
         .groupTuple(remainder: false)
-        .map { _key, metas, states -> [ metas[0], states.sort { it.toString() } ] }
+        .map { _key, metas, states -> [ metas[0], states.sort { x -> x.toString() } ] }
     MERGE(ch_merge, atlas)
     COMPARE(MERGE.out.state, atlas)
 

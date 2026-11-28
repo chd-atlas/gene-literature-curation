@@ -1,3 +1,5 @@
+include { sq } from '../shell_quote'
+
 process COMPARE {
     tag "${meta.gene}"
     label 'process_single'
@@ -14,7 +16,6 @@ process COMPARE {
     tuple val(meta), path("judge-rows"), emit: judge_rows                 // a folder holding each row as a file of its own; empty when none
 
     script:
-    def sq = { v -> "'" + v.toString().replace("'", "'\\''") + "'" }   // shell-quotes a value that came from the user
     """
     in-scratch-root --atlas ${sq(atlas)} --gene '${meta.gene}' --state '${state}' \\
         --run '${meta.run_id}' --dest state_out \\
