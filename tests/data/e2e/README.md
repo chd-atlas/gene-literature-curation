@@ -1,7 +1,7 @@
 # Synthetic end-to-end data
 
 Everything here is synthetic. The PMIDs (`92000001`... for GATA4, `93000001`... for NKX2-5) are from a
-range PubMed does not use; every title, abstract, quote, finding and model answer is made up and says
+range far above any PMID assigned when this was written (not checked against PubMed); every title, abstract, quote, finding and model answer is made up and says
 so. Nothing is a real paper, title or model wording. The two genes are real (GATA4, HGNC:4173; NKX2-5,
 HGNC:2488) because the atlas needs a published gene with no literature file; no variant is named.
 
@@ -39,7 +39,8 @@ pipeline run needs the site chosen per gene. The triage keys are PMIDs and do no
 | `shadow` | `shadow.GATA4`, `shadow.NKX2-5` | triage in shadow (the check answers every hit), then the whole chain |
 | `hybrid` | the `shadow` sites | the same answers read as a non-shadow hybrid (no `--shadow` on `triage-combine`); `run-chain.sh` only |
 | `escalation` | `escalation.GATA4` | GATA4's check includes one audited `not_human_genetics` exclusion (PMID:92000010), so that class escalates, follow-up requests are written and a second check round runs; triage only, no reading is scripted (the included set differs from `shadow`'s) |
-| `broken` | `broken.GATA4`, `broken.NKX2-5` | NKX2-5's extract answer for batch `01` is one `check-batch` refuses (`count_unit: not_a_unit`), three times (the attempt and its two retries), so `ask --role extract` exits 1; GATA4's site is the `shadow` one |
+| `mixed` | `mixed.yaml` (one site for both genes) | both genes' triage answers plus GATA4's readers and judge, each repeated three times. GATA4 runs the whole chain; NKX2-5's readers get GATA4's batch `01` answer and `check-batch` refuses it on all three attempts ("cites PMID:92000001, which is not in batch 01"), so one gene of two fails on content |
+| `broken` | `broken.GATA4`, `broken.NKX2-5` | NKX2-5's extract answer for batch `01` is one `check-batch` refuses (`count_unit: not_a_unit`), three times (the attempt and its two retries), so `ask --role extract` exits 1 (`run-chain.sh` pins the refusal: summary line `failed 1 (01)`, three attempts, and the text `count_unit: 'not_a_unit' is not valid`; any other cause of exit 1 fails the run); GATA4's site is the `shadow` one |
 
 ### GATA4 (18 hits)
 
@@ -57,7 +58,7 @@ pipeline run needs the site chosen per gene. The triage keys are PMIDs and do no
 | 92000018 | excluded, `other`; PubMed has no abstract (a thin hit: always sent to the check) | none |
 
 With run id `r1` the audit samples 92000007, 92000010, 92000012, 92000013, 92000014 of the eight
-(curator's `audit_sample`), so `escalation` makes the check include 92000010.
+(curator's `audit_sample`), so `escalation` makes the check include 92000010. That sample was measured once (curator 3e9c7b9); `test-chain.sh` asserts it as round 1's check requests.
 
 ### NKX2-5 (5 hits)
 

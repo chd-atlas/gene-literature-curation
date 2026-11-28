@@ -2,7 +2,7 @@
 # The offline end-to-end test: the drift check, then run-chain.sh for both genes and the two
 # variants, with assertions on what each run left. No Nextflow, no network, no model.
 # Usage: test-chain.sh <atlas> [work parent dir]     (chd-curator on PATH; CHD_ATLAS_CLI as run-chain.sh)
-# Measured: 309 s on the workstation (see README.md for the per-run times).
+# Measured: 509 s on the workstation (see README.md for the per-run times).
 set -euo pipefail
 atlas="$(cd "$1" && pwd)"
 parent="${2:-$(mktemp -d)}"
@@ -17,6 +17,7 @@ timed() { local s=$SECONDS; "$@"; echo "   ($((SECONDS - s)) s)"; }
 
 "$here/check-drift.sh"
 head="$(git -C "$atlas" rev-parse HEAD)"
+mkdir -p "$parent"
 git -C "$atlas" status --porcelain --ignored >"$parent/atlas-status.before"
 
 run() {  # run <gene> <scenario>
@@ -74,6 +75,12 @@ a = Path(sys.argv[1])
 last = sorted(a.glob("decisions-*.json"))[-1]
 d = json.load(open(last))
 assert d["shadow"] is False and d["escalated"] == ["not_human_genetics"] and d["awaiting_check"] == [], d
+# The audit sample (curator's audit_sample, seed r1, measured at curator 3e9c7b9) is in round 1's requests:
+# 3 risky + 1 thin + the 5 audited of the 8 trusted exclusions.
+want = {"PMID:92000007", "PMID:92000010", "PMID:92000012", "PMID:92000013", "PMID:92000014",
+        "PMID:92000015", "PMID:92000016", "PMID:92000017", "PMID:92000018"}
+sent = {json.loads(l)["key"] for l in open(a / "check-requests-1.jsonl")}
+assert sent == want, sent ^ want
 inc = d["decisions"]["PMID:92000010"]
 assert inc["decision"] == "included" and inc["tier"] == "check", inc
 P
@@ -85,6 +92,16 @@ d="$parent/NKX2-5-broken"
 [ ! -e "$d/package" ] || fail "the broken run packaged"
 [ ! -e "$d/root/local/literature/runs/NKX2-5/r1/extract/batch-01.findings.yaml" ] \
   || fail "the refused answer left its contract file"
+
+# The mixed site: GATA4 runs the whole chain on the site both genes share; NKX2-5's readers are given
+# GATA4's answer and check-batch refuses it (run-chain.sh pins the refusal's text and the summary line).
+run GATA4 mixed
+tool package "$spec" GATA4 "$parent/GATA4-mixed/package/package.json" "$head" triage-screen,triage-check,extract,blind-read,judge \
+  || fail "GATA4 mixed package.json"
+run NKX2-5 mixed
+d="$parent/NKX2-5-mixed"
+[ ! -e "$d/root/local/literature/runs/NKX2-5/r1/merge.json" ] || fail "the mixed NKX2-5 run reached merge"
+[ ! -e "$d/package" ] || fail "the mixed NKX2-5 run packaged"
 
 # Nothing run above wrote the atlas (each run also checks its own).
 git -C "$atlas" status --porcelain --ignored >"$parent/atlas-status.after"

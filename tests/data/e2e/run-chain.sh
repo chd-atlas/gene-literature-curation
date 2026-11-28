@@ -9,7 +9,10 @@
 #   <gene>      GATA4 or NKX2-5
 #   scenario    shadow (default), hybrid (the shadow site's answers, read as a non-shadow hybrid),
 #               escalation (GATA4 only; triage stops at triage-apply), broken (NKX2-5's first extract
-#               answer is refused: the script stops there and exits 0 when `ask` exited 1)
+#               answer is refused: the script stops there and exits 0 when `ask` exited 1 because
+#               check-batch refused batch 01 on all three attempts, and for no other reason),
+#               mixed (the one site both genes share: GATA4 runs to the end; NKX2-5's readers get
+#               GATA4's answer, so for NKX2-5 the same expected refusal as broken)
 #
 # Needs on PATH: chd-curator (v0.1.1). `CHD_ATLAS_CLI` names the atlas's chd-atlas executable
 # (default <atlas>/.venv/bin/chd-atlas). The atlas code runs from <atlas>/src.
@@ -30,9 +33,10 @@ case "$scenario" in
   shadow|broken) site_name="$scenario"; flow=shadow ;;
   hybrid) site_name=shadow; flow=hybrid ;;
   escalation) site_name=escalation; flow=hybrid ;;
+  mixed) site_name=mixed; flow=shadow ;;
   *) echo "run-chain.sh: unknown scenario $scenario" >&2; exit 2 ;;
 esac
-site="$here/site/$site_name.$gene.yaml"
+site="$here/site/$site_name.$gene.yaml"; [ "$scenario" = mixed ] && site="$here/site/mixed.yaml"
 [ -f "$site" ] || { echo "run-chain.sh: no site $site (that scenario has none for $gene)" >&2; exit 2; }
 [ ! -e "$work" ] || { echo "run-chain.sh: $work exists" >&2; exit 2; }
 
@@ -118,11 +122,28 @@ say "ask extract"
 rc=0
 chd-curator ask --role extract --validate check-batch --run "$run" --requests "$a/extract-requests.jsonl" \
   --answers "$a/extract.jsonl" --site "$site" --root "$root" >>"$log" 2>&1 || rc=$?
-if [ "$scenario" = broken ] && [ "$gene" = NKX2-5 ]; then
-  [ "$rc" -eq 1 ] || fail "the broken scenario's extract ask exited $rc, not 1"
+if [ "$gene" = NKX2-5 ] && { [ "$scenario" = broken ] || [ "$scenario" = mixed ]; }; then
+  [ "$rc" -eq 1 ] || fail "the $scenario scenario's extract ask exited $rc, not 1"
+  # Exit 1 alone is not enough: ask also exits 1 for an OSError. Pin the content refusal itself.
+  grep -q "failed 1 (01)" "$log" || fail "the extract ask's summary line does not say 'failed 1 (01)'"
+  "$PY" - "$a/extract.jsonl" "$scenario" <<'P' || fail "the extract answers do not hold the check-batch refusal of batch 01"
+import json, sys
+rows = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8")]
+assert [r["key"] for r in rows] == ["01"], rows
+r = rows[0]
+assert r["attempts"] == 3 and "parsed" not in r, r
+err = r["error"]
+assert err.startswith("the answer was refused after 3 attempts"), err
+# check-batch's own reasons, as measured: the Finding schema for the broken answer, the batch for the mixed one.
+want = {
+    "broken": "count_unit: 'not_a_unit' is not valid",
+    "mixed": "CHDA:LIT:0901001: cites PMID:92000001, which is not in batch 01",
+}[sys.argv[2]]
+assert want in err, err
+P
   git -C "$atlas" status --porcelain --ignored >"$work/atlas-status.after"
   cmp -s "$work/atlas-status.before" "$work/atlas-status.after" || fail "the atlas's git status changed"
-  say "DONE broken: extract exited 1 as the scenario requires"; exit 0
+  say "DONE $scenario: check-batch refused batch 01 three times (ask exit 1)"; exit 0
 fi
 [ "$rc" -eq 0 ] || { tail -n 15 "$log" >&2; echo "run-chain.sh: step 'ask extract' exited $rc" >&2; exit "$rc"; }
 step "ask blind-read" chd-curator ask --role blind-read --validate check-batch --run "$run" \
@@ -159,6 +180,10 @@ step "package" chd-curator package --root "$root" --gene "$gene" --run "$run" --
 step "integrate (scratch copy)" bash -c "
   chd-curator scratch-root --atlas '$atlas' --dest '$work/atlas-copy' --gene '$gene' &&
   chd-curator integrate '$work/package' --atlas '$work/atlas-copy'"
+# integrate must have written the proposal: the gene's literature file, byte for byte.
+cmp -s "$work/package/proposal/curation/literature/$gene.yaml" "$work/atlas-copy/curation/literature/$gene.yaml" \
+  || fail "integrate did not write the package's literature file into the scratch copy"
+[ -s "$work/atlas-copy/curation/literature/$gene.yaml" ] || fail "the integrated literature file is empty"
 git -C "$atlas" status --porcelain --ignored >"$work/atlas-status.after"
 cmp -s "$work/atlas-status.before" "$work/atlas-status.after" || fail "the atlas's git status changed"
 say "DONE $scenario $gene"
