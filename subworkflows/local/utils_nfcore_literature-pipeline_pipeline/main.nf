@@ -372,17 +372,22 @@ def checkSite(preflight, labels, config, qualified, defined, env_executor) {
 
 //
 // The run summary, one header row and then one row per samplesheet gene (per failed process for a gene that failed):
-// gene, status (packaged | failed), process, kind (content | infrastructure), exit status, work folder. `failures` are
+// gene, status (packaged | nothing to read | failed), process, kind (content | infrastructure), exit status, work folder. `failures` are
 // the lines base.config's error strategy appended while the run went: gene, process, exit, kind, work folder, tab
 // separated. A gene neither packaged nor named there was never finished (the run stopped, or was stopped, first): it
-// is failed with no process and kind infrastructure, never left out or called packaged.
+// is failed with no process and kind infrastructure, never left out or called packaged. A gene in `nothing` (BATCH found
+// no paper to read) is `nothing to read`, process BATCH, with no kind: it was finished, and has no package.
 //
-def genesSummary(genes, packaged, failures) {
+def genesSummary(genes, packaged, failures, nothing = []) {
     def logged = failures.findAll { it.trim() }.collect { it.split('\t', -1) as List }
     def rows   = [ [ 'gene', 'status', 'process', 'kind', 'exit', 'work_dir' ] ]
     for (gene in genes) {
         if (gene in packaged) {
             rows << [ gene, 'packaged', '-', '-', '-', '-' ]
+            continue
+        }
+        if (gene in nothing) {
+            rows << [ gene, 'nothing to read', 'BATCH', '-', '-', '-' ]
             continue
         }
         def mine = logged.findAll { it[0] == gene }.unique { it[1] }

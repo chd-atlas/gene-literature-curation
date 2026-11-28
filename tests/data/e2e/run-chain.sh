@@ -11,6 +11,8 @@
 #               escalation (GATA4 only; triage stops at triage-apply), broken (NKX2-5's first extract
 #               answer is refused: the script stops there and exits 0 when `ask` exited 1 because
 #               check-batch refused batch 01 on all three attempts, and for no other reason),
+#               nothing (NKX2-5 only: every hit is excluded, so `batch` refuses with exit 2 and the line
+#               'error: NKX2-5: no paper to read'; the script pins both and stops there),
 #               mixed (the one site both genes share: GATA4 runs to the end; NKX2-5's readers get
 #               GATA4's answer, so for NKX2-5 the same expected refusal as broken)
 #
@@ -38,6 +40,7 @@ case "$scenario" in
   hybrid) site_name=shadow; flow=hybrid ;;
   escalation) site_name=escalation; flow=hybrid ;;
   mixed) site_name=mixed; flow=shadow ;;
+  nothing) site_name=nothing; flow=shadow ;;
   *) echo "run-chain.sh: unknown scenario $scenario" >&2; exit 2 ;;
 esac
 site="$here/site/$site_name.$gene.yaml"; [ "$scenario" = mixed ] && site="$here/site/mixed.yaml"
@@ -120,6 +123,19 @@ fi
 # ---- read
 step "texts" chd-curator texts "$gene" --run "$run" --root "$root"
 stop_after texts
+if [ "$scenario" = nothing ]; then
+  # Every hit was excluded: curator refuses to plan a batch (exit 2) and says so on one line of its stdout. The pipeline
+  # recognises exactly that line (modules/local/batch), so the script pins it too.
+  say "batch (nothing to read)"
+  rc=0
+  chd-curator batch "$gene" --run "$run" --mode new --budget-kb "$budget" --root "$root" >"$work/batch.out" 2>&1 || rc=$?   # curator prints `error: ...` on stdout
+  cat "$work/batch.out" >>"$log"
+  [ "$rc" -eq 2 ] || fail "the nothing scenario's batch exited $rc, not 2"
+  grep -qxF "error: $gene: no paper to read" "$work/batch.out" || fail "batch's refusal is not the line 'error: $gene: no paper to read'"
+  git -C "$atlas" status --porcelain --ignored >"$work/atlas-status.after"
+  cmp -s "$work/atlas-status.before" "$work/atlas-status.after" || fail "the atlas's git status changed"
+  say "DONE nothing: batch refused with 'no paper to read' (exit 2)"; exit 0
+fi
 step "batch" chd-curator batch "$gene" --run "$run" --mode new --budget-kb "$budget" --root "$root"
 stop_after batch
 tool batches "$spec" "$gene" "$root/local/literature/runs/$gene/$run/batches.json" \

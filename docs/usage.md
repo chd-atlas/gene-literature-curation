@@ -53,11 +53,11 @@ usage or configuration problem (an unqualified model, a bad argument), and anyth
 
 - **Exit 1** ends that gene only. Its tasks stop, the other genes go on, and the run finishes. The failure is named in the
   log and in `<outdir>/pipeline_info/genes.tsv`.
-- **Exit 2** stops the whole run.
+- **Exit 2** stops the whole run, with one exception: a gene whose triaged hits are all excluded has no paper to read, and curator's `batch` says so with exit 2 and the line `error: <GENE>: no paper to read`. That gene is finished as `nothing to read` (no package; its triage decisions are published under `<outdir>/<GENE>/`) and the run goes on.
 - The codes nf-core retries (out of memory, killed by a signal) are retried once; if the retry fails, the run stops.
 - Any other exit stops the run.
 
-`genes.tsv` lists every gene of the samplesheet as `packaged` or `failed`, with the process that failed, whether it was
+`genes.tsv` lists every gene of the samplesheet as `packaged`, `nothing to read` or `failed`, with the process that failed, whether it was
 `content` (exit 1) or `infrastructure`, and the task's work folder (see [the output](output.md)).
 
 ## Keys

@@ -9,7 +9,7 @@ Initial release of chd-atlas/literature-pipeline, created with the [nf-core](htt
 
 ### `Added`
 
-- The whole pipeline: each gene goes from a PubMed search to a proposal package (triage, reading, judging, assembling, a review page, a report). A gene that fails on content (curator exit 1) is dropped and the run goes on; `pipeline_info/genes.tsv` lists every gene as packaged or failed.
+- The whole pipeline: each gene goes from a PubMed search to a proposal package (triage, reading, judging, assembling, a review page, a report). A gene that fails on content (curator exit 1) is dropped and the run goes on; `pipeline_info/genes.tsv` lists every gene as packaged, nothing to read or failed. A gene whose triage leaves no paper to read finishes as `nothing to read` (its triage decisions are published, no package) instead of stopping the run.
 - `--reviewer`, required: the name the review page shows.
 - `-profile test` runs GATA4 end to end offline on synthetic data.
 

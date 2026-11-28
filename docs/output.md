@@ -46,7 +46,7 @@ ran in that run. With no trace file, or none of the gene's rows in it (a contain
 <summary>Output files</summary>
 
 - `pipeline_info/`
-  - `genes.tsv`: one row per samplesheet gene, with the columns `gene`, `status`, `process`, `kind`, `exit`, `work_dir`. `status` is `packaged` or `failed`. A failed gene has one row per failed process: `kind` is `content` (the process exited 1: the gene's own content, the rest of the run went on) or `infrastructure` (anything else, which stops the run), `exit` the exit status and `work_dir` the task's folder. A gene the run never finished (it stopped first) is `failed` with `-` for the process and `infrastructure`.
+  - `genes.tsv`: one row per samplesheet gene, with the columns `gene`, `status`, `process`, `kind`, `exit`, `work_dir`. `status` is `packaged`, `nothing to read` or `failed`. A gene that is `nothing to read` finished: all of its triaged hits were excluded (or every included paper is already cited), so curator's `batch` has no paper to plan, and the gene has no package; its process is `BATCH`. Its triage decisions are published under `<GENE>/` (`curation/`, `local/` and `nothing-to-read.txt`). A failed gene has one row per failed process: `kind` is `content` (the process exited 1: the gene's own content, the rest of the run went on) or `infrastructure` (anything else, which stops the run), `exit` the exit status and `work_dir` the task's folder. A gene the run never finished (it stopped first) is `failed` with `-` for the process and `infrastructure`.
   - `failed_tasks.tsv`: the failures as they happened (gene, process, exit, kind, work folder), which `genes.tsv` is made from.
 
 </details>

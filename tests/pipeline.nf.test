@@ -135,6 +135,76 @@ nextflow_pipeline {
         }
     }
 
+    // The `nothing` scenario: all five NKX2-5 hits are excluded, so curator's batch refuses with "no paper to read".
+    // That is a result: the gene finishes (its triaged state is published, genes.tsv names the outcome), the run exits 0.
+    test("a gene whose hits are all excluded finishes as 'nothing to read': decisions published, no package, run exit 0") {
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'NKX2-5']*.toString().execute().text)
+        when {
+            def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene\nNKX2-5\n"
+            params {
+                input           = sheet.toString()
+                atlas           = System.getenv('CHD_ATLAS_ROOT')
+                site_config     = "${projectDir}/tests/data/e2e/site/nothing.NKX2-5.yaml"
+                reviewer        = 'Synthetic Test Reviewer'
+                run_id          = 'r1'
+                run_on          = '2026-01-15'
+                batch_budget_kb = 1
+                http_cassette   = "${projectDir}/tests/data/e2e/cassette"
+                outdir          = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.success
+            def rows = new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> def c = l.split('\t', -1); [name: c[3], status: c[4]] }
+            assert rows.every { it.status == 'COMPLETED' }
+            def ran = rows.collect { it.name.replaceAll(/ \(.*/, '').tokenize(':')[-1] }
+            // it was searched, triaged and given to TEXTS and BATCH; nothing after BATCH started
+            ['PREFLIGHT', 'BASE', 'SEARCH', 'TRIAGE_APPLY', 'TEXTS', 'BATCH'].each { p -> assert ran.count(p) == 1, p }
+            ['EXTRACT', 'BLIND_READ', 'MERGE', 'COMPARE', 'JUDGE', 'ASSEMBLE', 'PLACE', 'CHECKS', 'PAGE', 'PACKAGE', 'REPORT'].each { p -> assert !(p in ran), p }
+            // the summary names the outcome, and the failure log is empty
+            assert new File("$outputDir/pipeline_info/genes.tsv").readLines()*.split('\t', -1)*.toList() == [
+                ['gene', 'status', 'process', 'kind', 'exit', 'work_dir'], ['NKX2-5', 'nothing to read', 'BATCH', '-', '-', '-']]
+            assert !new File("$outputDir/pipeline_info/failed_tasks.tsv").exists() || new File("$outputDir/pipeline_info/failed_tasks.tsv").text.trim() == ''
+            // what is published: BASE's file, the triaged state (every hit's decision) and the note; no package
+            def gene = new File("$outputDir/NKX2-5")
+            assert gene.list().sort() == ['base.json', 'curation', 'local', 'nothing-to-read.txt']
+            def literature = new File(gene, 'curation/literature/NKX2-5.yaml').text
+            spec.pmids.each { p -> assert literature.contains("PMID:${p}") }
+            assert new File(gene, 'nothing-to-read.txt').text.contains('no paper to read')
+            assert new File("${metaDir}/nextflow.log").text.contains('no paper to read')
+        }
+    }
+
+    // One site serves both genes (site/nothing.yaml): GATA4 runs the whole chain, NKX2-5 has nothing to read. The second
+    // gene is packaged exactly as in a run of its own, and the summary names both.
+    test("a gene with nothing to read does not stop the other gene, which is packaged") {
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
+        when {
+            def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene\nNKX2-5\nGATA4\n"
+            params {
+                input           = sheet.toString()
+                atlas           = System.getenv('CHD_ATLAS_ROOT')
+                site_config     = "${projectDir}/tests/data/e2e/site/nothing.yaml"
+                reviewer        = 'Synthetic Test Reviewer'
+                run_id          = 'r1'
+                run_on          = '2026-01-15'
+                batch_budget_kb = 1
+                http_cassette   = "${projectDir}/tests/data/e2e/cassette"
+                outdir          = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.success
+            def summary = new File("$outputDir/pipeline_info/genes.tsv").readLines().drop(1).collect { it.split('\t', -1).toList() }
+            assert summary.sort { it[0] } == [['GATA4', 'packaged', '-', '-', '-', '-'], ['NKX2-5', 'nothing to read', 'BATCH', '-', '-', '-']]
+            assert new File("$outputDir/GATA4").list().sort() == ['base.json', 'package.json', 'proposal', 'report.json', 'report.md', 'review.html', 'run', 'texts']
+            assert new File("$outputDir/NKX2-5").list().sort() == ['base.json', 'curation', 'local', 'nothing-to-read.txt']
+            def names = new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> l.split('\t', -1)[3] }
+            assert names.count { it.contains(':EXTRACT (') } == spec.batches.size() && names.count { it.contains(':PACKAGE (') } == 1
+            assert !names.any { it.contains('(NKX2-5') && (it.contains(':EXTRACT') || it.contains(':MERGE') || it.contains(':PACKAGE') || it.contains(':REPORT')) }
+        }
+    }
+
     test("start_at batch takes a state folder (made by the chain up to TEXTS) to a package, with no search and no TEXTS task") {
         def atlas = System.getenv('CHD_ATLAS_ROOT')
         def dir = File.createTempDir()

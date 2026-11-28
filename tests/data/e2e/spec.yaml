@@ -192,6 +192,11 @@ genes:
     # PubMed query the atlas builds for this gene (`chd-atlas literature target`); run-chain.sh checks it.
     query: "(\"NKX2-5\"[tiab] OR \"CSX\"[tiab] OR \"NKX2E\"[tiab]) AND (\"Heart Defects, Congenital\"[mh] OR \"congenital heart\"[tiab] OR \"heart defect\"[tiab] OR \"heart defects\"[tiab] OR \"cardiac defect\"[tiab] OR \"cardiac defects\"[tiab] OR \"heart malformation\"[tiab] OR \"heart malformations\"[tiab] OR \"cardiac malformation\"[tiab] OR \"cardiac malformations\"[tiab] OR \"septal defect\"[tiab] OR \"septal defects\"[tiab] OR \"tetralogy of Fallot\"[tiab] OR \"transposition of the great arteries\"[tiab] OR \"hypoplastic left heart\"[tiab] OR \"heterotaxy\"[tiab] OR \"conotruncal\"[tiab] OR \"outflow tract\"[tiab] OR \"atrioventricular septal defect\"[tiab] OR \"coarctation\"[tiab] OR \"NKX2.5-related congenital, conduction and myopathic heart disease\"[tiab] OR \"atrial septal defect 7\"[tiab] OR \"conotruncal heart malformations\"[tiab] OR \"familial bicuspid aortic valve\"[tiab] OR \"tetralogy of fallot\"[tiab]) NOT preprint[pt] NOT review[pt]"
     expected_batches: {"01": [93000001, 93000002]}
+    # The `nothing` scenario: the two papers the shadow scenario includes are excluded by the screen and the check,
+    # so all five hits are excluded and nothing is left to read. pmid: [reason, why] (the same for both tiers).
+    nothing_triage:
+      93000001: [no_finding_in_gene, "Synthetic: no finding in this gene is reported."]
+      93000002: [not_chd, "Synthetic: no heart defect is reported."]
     papers:
       - pmid: 93000001
         year: 2017

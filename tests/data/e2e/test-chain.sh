@@ -93,6 +93,18 @@ d="$parent/NKX2-5-broken"
 [ ! -e "$d/root/local/literature/runs/NKX2-5/r1/extract/batch-01.findings.yaml" ] \
   || fail "the refused answer left its contract file"
 
+# The nothing variant: all five NKX2-5 hits are excluded; texts reads nothing (exit 0) and batch refuses
+# (run-chain.sh pins exit 2 and the line). No review page, no package.
+run NKX2-5 nothing
+d="$parent/NKX2-5-nothing"
+"$PY" - "$d/answers" <<'P' || fail "nothing decisions"
+import json, sys
+d = json.load(open(sys.argv[1] + "/decisions-1.json"))
+assert sorted(v["decision"] for v in d["decisions"].values()) == ["excluded"] * 5, d
+P
+[ ! -e "$d/package" ] || fail "the nothing run packaged"
+[ ! -e "$d/root/local/literature/runs/NKX2-5/r1/batches.json" ] || fail "the nothing run planned a batch"
+
 # The mixed site: GATA4 runs the whole chain on the site both genes share; NKX2-5's readers are given
 # GATA4's answer and check-batch refuses it (run-chain.sh pins the refusal's text and the summary line).
 run GATA4 mixed

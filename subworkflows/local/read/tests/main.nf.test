@@ -158,7 +158,8 @@ nextflow_workflow {
     }
 
     // A backfill enters at TEXTS (no search, no triage) and BATCH is asked for --mode backfill with the sheet's
-    // fields. This state has no finding to backfill, so curator refuses at the plan (exit 2: usage), which stops the run.
+    // fields. This state has no finding to backfill, so curator refuses at the plan with "no paper to read": the
+    // gene finishes as nothing to read (BATCH exits 0, emits no state), and the task's script shows the flags.
     test("a backfill enters at TEXTS and BATCH is planned as a backfill") {
         def atlas = System.getenv('CHD_ATLAS_ROOT')
         def trace = { -> new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> def c = l.split('\t', -1); [name: c[3], status: c[4], exit: c[5] == '-' ? null : (c[5] as Integer)] } }
@@ -178,12 +179,16 @@ nextflow_workflow {
             }
         }
         then {
-            assert workflow.failed
+            assert workflow.success
             def tasks = trace()
             assert tasks.count { it.name.contains('TEXTS') && it.status == 'COMPLETED' } == 1
             def batch = tasks.find { it.name.contains('BATCH') }
-            assert batch.exit == 2
-            assert workflow.stdout.join('\n').contains("--mode 'backfill' --fields 'screened'")
+            assert batch.exit == 0
+            assert !tasks.any { it.name.contains('EXTRACT') || it.name.contains('MERGE') }
+            def hash = new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> l.split('\t', -1) }.find { it[3].contains('BATCH') }[1]
+            def script = new File("${workDir}/${hash.split('/')[0]}").listFiles().find { it.name.startsWith(hash.split('/')[1]) }.toPath().resolve('.command.sh').toFile().text
+            assert script.contains("--mode 'backfill' --fields 'screened'")
+            assert workflow.out.nothing.size() == 1
         }
     }
 }

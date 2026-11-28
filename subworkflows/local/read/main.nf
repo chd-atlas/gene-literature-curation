@@ -48,6 +48,7 @@ workflow READ {
     COMPARE(MERGE.out.state, atlas)
 
     emit:
+    nothing        = BATCH.out.nothing                  // channel: [ meta, files ] of a gene with no paper to read: it goes no further
     state          = COMPARE.out.state                  // channel: [ meta, state ] after the comparison
     judge_requests = COMPARE.out.judge_requests         // channel: [ meta, requests ], empty when nothing is to be judged
     judge_rows     = COMPARE.out.judge_rows             // channel: [ meta, folder ] holding each of those rows as a file

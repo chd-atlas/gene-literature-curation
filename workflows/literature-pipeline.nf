@@ -34,6 +34,7 @@ workflow LITERATURE_PIPELINE {
     def ch_versions = channel.empty()
     def sheet_done = null       // set once by a subscribe below, read by onComplete
     def packaged_done = null
+    def nothing_done = null     // genes with no paper to read
     // each run records its own failures: the file base.config's error strategy appends to
     file("${outdir}/pipeline_info/failed_tasks.tsv").delete()
 
@@ -112,19 +113,24 @@ workflow LITERATURE_PIPELINE {
     )
 
     //
-    // The run summary: every samplesheet gene is packaged or failed, and a failure names its process and whether it
+    // The run summary: every samplesheet gene is packaged, has nothing to read, or failed, and a failure names its process and whether it
     // was the gene's content (curator exit 1: the gene is dropped, the run goes on) or the infrastructure.
     // base.config's error strategy appends each failure to pipeline_info/failed_tasks.tsv as it happens.
     //
     // packaged: the package is written and its report is too
     def packaged_genes = FINISH.out.report.map { meta, _json, _md -> meta.gene }
     packaged_genes.collect().subscribe { done -> packaged_done = done }
+    READ.out.nothing.map { meta, _files -> meta.gene }.collect().subscribe { done -> nothing_done = done }
     ch_checked.map { meta, _state -> meta.gene }.collect().subscribe { genes -> sheet_done = genes }
     workflow.onComplete {
         def failures = file("${outdir}/pipeline_info/failed_tasks.tsv")
-        def rows = genesSummary(sheet_done ?: [], packaged_done ?: [], failures.exists() ? failures.readLines() : [])
+        def rows = genesSummary(sheet_done ?: [], packaged_done ?: [], failures.exists() ? failures.readLines() : [], nothing_done ?: [])
         file("${outdir}/pipeline_info").mkdirs()
         file("${outdir}/pipeline_info/genes.tsv").text = rows.collect { it.join('\t') }.join('\n') + '\n'
+        def nothing = rows.findAll { it[1] == 'nothing to read' }
+        if (nothing) {
+            log.info "genes with no paper to read (triage decisions published, no package): " + nothing.collect { it[0] }.join(', ') + " -- see ${outdir}/pipeline_info/genes.tsv"
+        }
         def failed = rows.findAll { it[1] == 'failed' }
         if (failed) {
             log.warn "genes not packaged: " + failed.collect { "${it[0]} (${it[2]}, ${it[3]})" }.join(', ') + " -- see ${outdir}/pipeline_info/genes.tsv"
