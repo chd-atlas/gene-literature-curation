@@ -12,10 +12,11 @@ process TRIAGE_APPLY {
     tuple val(meta), path("state_out"), emit: state
 
     script:
+    def sq = { v -> "'" + v.toString().replace("'", "'\\''") + "'" }   // shell-quotes a value that came from the user
     // Exit 1 when a hit is still awaiting the check, or a screen-tier exclusion is in a risky class: that
     // fails this gene on content and stops nowhere else.
     """
-    in-scratch-root --atlas '${atlas}' --gene '${meta.gene}' --state '${state}' \\
+    in-scratch-root --atlas ${sq(atlas)} --gene '${meta.gene}' --state '${state}' \\
         --run '${meta.run_id}' --dest state_out \\
         -- chd-curator triage-apply '${meta.gene}' --decisions '${decisions}' --root root
     """

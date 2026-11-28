@@ -17,20 +17,22 @@ process EXTRACT {
     tuple val(meta), path("*.answers.jsonl"), emit: answers
 
     script:
+    def sq = { v -> "'" + v.toString().replace("'", "'\\''") + "'" }   // shell-quotes a value that came from the user
     def prefix = task.ext.prefix ?: "${meta.gene}.extract"
     // ask writes the batch's contract files under the run directory of a scratch root, never the atlas;
     // export-state then carries out only what the next step may start from, and refuses anything else
     // written under curation/ or local/. The answers file stays in the task directory, outside the root.
     """
-    export PYTHONPATH='${atlas}/src'
-    export CHD_ATLAS_SRC='${atlas}/src'
-    ATLAS_CLI="\${CHD_ATLAS_CLI:-${atlas}/.venv/bin/chd-atlas}"
-    mkdir -p '${answer_cache}'
+    export PYTHONPATH=${sq(atlas + '/src')}
+    export CHD_ATLAS_SRC=${sq(atlas + '/src')}
+    ATLAS_CLI="\${CHD_ATLAS_CLI:-}"
+    [ -n "\$ATLAS_CLI" ] || ATLAS_CLI=${sq(atlas + '/.venv/bin/chd-atlas')}
+    mkdir -p ${sq(answer_cache)}
 
-    chd-curator scratch-root --atlas '${atlas}' --dest root --gene '${meta.gene}' --state '${state}'
+    chd-curator scratch-root --atlas ${sq(atlas)} --dest root --gene '${meta.gene}' --state '${state}'
     chd-curator ask --role extract \\
         --requests '${requests}' --answers '${prefix}.answers.jsonl' \\
-        --site '${site_config}' --root root --cache '${answer_cache}' \\
+        --site ${sq(site_config)} --root root --cache ${sq(answer_cache)} \\
         --atlas-cli "\$ATLAS_CLI" --validate check-batch --run '${meta.run_id}'
     chd-curator export-state --root root --gene '${meta.gene}' --run '${meta.run_id}' --dest state_out
     """

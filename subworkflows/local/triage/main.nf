@@ -1,6 +1,6 @@
 //
 // TRIAGE: from a gene to its hits decided. SEARCH, TRIAGE_REQUESTS, the screen (a route per site), the
-// combine, the check, a follow-up check when the combine still owes one, and APPLY (R-SWB-4).
+// combine, the check, a follow-up check when the combine still owes one, and APPLY.
 //
 include { SEARCH                                                              } from '../../../modules/local/search'
 include { TRIAGE_REQUESTS                                                     } from '../../../modules/local/triage_requests'

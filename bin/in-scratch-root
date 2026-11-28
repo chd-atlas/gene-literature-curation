@@ -9,8 +9,8 @@
 # The scratch root is ./root. Every command after `--` runs in the task directory, in order, and
 # names `root` itself (`--root root`); `::` separates commands. With --run and --dest the state is
 # exported to <dest> after the last command. Without them nothing is exported (a reading step).
-# With --network the NCBI key and the HTTP recording switch are unset (R-SWB-27: the key never
-# reaches a task); --cassette points curator's HTTP replay at a folder, for tests only.
+# With --network the NCBI key and the HTTP recording switch are unset (the NCBI key never
+# reaches a network task); --cassette points curator's HTTP replay at a folder, for tests only.
 # The atlas code runs from <atlas>/src; a CHD_ATLAS_CLI already in the environment is kept.
 # The exit status is the failing command's own: curator's exit 1 is content, exit 2 is usage.
 set -euo pipefail

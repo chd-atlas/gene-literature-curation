@@ -14,8 +14,9 @@ process COMPARE {
     tuple val(meta), path("judge-rows"), emit: judge_rows                 // a folder holding each row as a file of its own; empty when none
 
     script:
+    def sq = { v -> "'" + v.toString().replace("'", "'\\''") + "'" }   // shell-quotes a value that came from the user
     """
-    in-scratch-root --atlas '${atlas}' --gene '${meta.gene}' --state '${state}' \\
+    in-scratch-root --atlas ${sq(atlas)} --gene '${meta.gene}' --state '${state}' \\
         --run '${meta.run_id}' --dest state_out \\
         -- chd-curator compare '${meta.gene}' --run '${meta.run_id}' --root root \\
         :: chd-curator read-requests '${meta.gene}' --run '${meta.run_id}' --role judge --out judge-requests.jsonl --root root

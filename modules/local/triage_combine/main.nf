@@ -13,7 +13,7 @@ process TRIAGE_COMBINE {
     tuple val(meta), path("check-requests.jsonl"), emit: check_requests   // the check's owed requests; empty when none
 
     script:
-    // Shadow is the screen's alone (R-SWB-3) and the combine's: the check decides every hit it answered.
+    // Shadow is the screen's alone and the combine's: the check decides every hit it answered.
     def shadow = meta.shadow in [true, 'true'] ? ' --shadow' : ''
     // one staged file arrives as a Path, which iterates its name parts: make it a list first
     def checked = (checks instanceof List ? checks : [checks]).findAll { it }.collect { " --check '${it}'" }.join('')

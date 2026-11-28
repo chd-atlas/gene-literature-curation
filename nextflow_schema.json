@@ -1,6 +1,6 @@
 {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "$id": "https://raw.githubusercontent.com/chd-atlas/literature-pipeline/master/nextflow_schema.json",
+    "$id": "https://raw.githubusercontent.com/chd-atlas/literature-pipeline/dev/nextflow_schema.json",
     "title": "chd-atlas/literature-pipeline pipeline parameters",
     "description": "Takes a gene from PubMed search to a curation proposal for the CHD atlas",
     "type": "object",
@@ -32,7 +32,7 @@
                 "outdir": {
                     "type": "string",
                     "format": "directory-path",
-                    "description": "The output directory where the results will be saved. You have to use absolute paths to storage on Cloud infrastructure.",
+                    "description": "The output directory where the results will be saved. A local directory only: the failure record is written through java.io.File, so remote storage is not supported.",
                     "fa_icon": "fas fa-folder-open"
                 },
                 "atlas": {
@@ -66,7 +66,7 @@
                     "type": "integer",
                     "minimum": 1,
                     "default": 4,
-                    "description": "How many model tasks may run at once.",
+                    "description": "How many tasks of each model process may run at once (maxForks of each of the five model processes, so up to five times this many model tasks in all).",
                     "fa_icon": "fas fa-tasks"
                 },
                 "run_id": {
@@ -126,7 +126,7 @@
                 "curator_container": {
                     "type": "string",
                     "default": "ghcr.io/chd-atlas/curator@sha256:e0c74bec2c219c08745818843f5bde05b1bcde45bf4edc39306c11436923e80f",
-                    "description": "The curator image every process runs in, pinned by digest.",
+                    "description": "The curator image every process but LLAMA_ASK and CLUSTER_ASK runs in, pinned by digest.",
                     "fa_icon": "fas fa-box",
                     "hidden": true
                 },
@@ -272,6 +272,12 @@
                     "description": "Display version and exit.",
                     "fa_icon": "fas fa-question-circle",
                     "hidden": true
+                },
+                "allow_multi_gene_runs": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Allow a samplesheet of more than one gene: the packages of one run share one base, so after the first is integrated `chd-curator integrate` refuses the others.",
+                    "fa_icon": "fas fa-dna"
                 },
                 "publish_dir_mode": {
                     "type": "string",

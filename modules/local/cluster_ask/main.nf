@@ -20,7 +20,7 @@ process CLUSTER_ASK {
 
     script:
     def prefix = task.ext.prefix ?: "${meta.gene}.triage-screen"
-    // Only the screen is ever shadowed (R-SWB-3): curator exits 2 for --shadow on any other role.
+    // Only the screen is ever shadowed: curator exits 2 for --shadow on any other role.
     def shadow = meta.shadow in [true, 'true'] ? ' --shadow' : ''
     def sq = { v -> "'" + v.toString().replace("'", "'\\''") + "'" }
     // Every site-specific value is a param (nextflow_schema.json); refuse, naming it, before anything reaches ssh.
@@ -77,8 +77,8 @@ process CLUSTER_ASK {
     EXPORT="\$EXPORT,LLAMA_SERVER=\$LLAMA_SERVER"
     [ -n "\$MODULES" ] && EXPORT="\$EXPORT,CLUSTER_MODULES=\$MODULES"
     ANSWERS=${sq(answers)}
-    # A retry or -resume reuses this folder (it is keyed on the task hash): an answers file or sidecar left by an
-    # earlier job must never be fetched as this job's.
+    # The folder is keyed on this task's work-folder hash, which a retry is inferred to change (not measured), so it is
+    # normally new; removing an answers file or sidecar left under the same names guards the case where it is not.
     ssh_ "rm -f -- \$(q "\$FOLDER/\$ANSWERS") \$(q "\$FOLDER/\$ANSWERS.local-usage.json")" || fail "ssh \$HOST: cannot clear earlier answers in \$FOLDER"
     # \$SBATCH_ARGS is word-split on the cluster on purpose; every other value is quoted.
     SUBMIT="sbatch --parsable \$SBATCH_ARGS --output=\$(q "\$FOLDER/job.log") --export=\$(q "\$EXPORT")"

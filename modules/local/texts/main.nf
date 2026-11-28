@@ -13,10 +13,11 @@ process TEXTS {
     tuple val(meta), path("state_out"), emit: state
 
     script:
-    def cassette = params.http_cassette ? "--cassette '${params.http_cassette}'" : ''
+    def sq = { v -> "'" + v.toString().replace("'", "'\\''") + "'" }   // shell-quotes a value that came from the user
+    def cassette = params.http_cassette ? "--cassette ${sq(params.http_cassette)}" : ''
     def from     = state ? "--state '${state}'" : ''
     """
-    in-scratch-root --atlas '${atlas}' --gene '${meta.gene}' ${from} \\
+    in-scratch-root --atlas ${sq(atlas)} --gene '${meta.gene}' ${from} \\
         --run '${meta.run_id}' --dest state_out --network ${cassette} \\
         -- chd-curator texts '${meta.gene}' --run '${meta.run_id}' --root root
     """

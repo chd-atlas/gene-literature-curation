@@ -17,6 +17,7 @@ process BATCH {
     tuple val(meta), path("nothing_to_read/*"), emit: nothing, optional: true
 
     script:
+    def sq = { v -> "'" + v.toString().replace("'", "'\\''") + "'" }   // shell-quotes a value that came from the user
     // The extract and the blind-read rows of a batch are identical, so one file serves both roles.
     def fields = meta.mode == 'backfill' ? " --fields '${meta.fields}'" : ''
     def budget = params.batch_budget_kb ? " --budget-kb ${params.batch_budget_kb as int}" : ''
@@ -25,7 +26,7 @@ process BATCH {
     # batch says so with exit 2 and the line "error: <GENE>: no paper to read" on its stdout. Exactly that refusal
     # finishes the gene here; any other exit 2 still stops the run, and any other status is passed on unchanged.
     rc=0
-    in-scratch-root --atlas '${atlas}' --gene '${meta.gene}' --state '${state}' \\
+    in-scratch-root --atlas ${sq(atlas)} --gene '${meta.gene}' --state '${state}' \\
         --run '${meta.run_id}' --dest state_out \\
         -- chd-curator batch '${meta.gene}' --run '${meta.run_id}' --mode '${meta.mode}'${fields}${budget} --root root \\
         :: chd-curator read-requests '${meta.gene}' --run '${meta.run_id}' --role extract --out requests.jsonl --root root \\

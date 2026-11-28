@@ -2,6 +2,9 @@ process PREFLIGHT {
     label 'process_single'
     // A refusal (exit 2) stops the whole run: nothing else may start on a gene the atlas does not know.
     errorStrategy 'terminate'
+    // A resume asks the atlas (is the gene resolved and published?) and the register (is the screen's model qualified?)
+    // again: both are read by path, so Nextflow cannot see them change, as with BASE.
+    cache false
 
     container "${params.curator_container}"
 
@@ -13,13 +16,16 @@ process PREFLIGHT {
 
     output:
     path 'preflight.json', emit: json
+    path 'curator_version.txt', emit: curator_version   // which chd-curator ran, published beside preflight.json
 
     script:
+    def sq = { v -> "'" + v.toString().replace("'", "'\\''") + "'" }   // shell-quotes a value that came from the user
     def typed = genes.collect { "'${it}'" }.join(' ')
     """
-    export PYTHONPATH='${atlas}/src'
-    export CHD_ATLAS_SRC='${atlas}/src'
-    ATLAS_CLI="\${CHD_ATLAS_CLI:-${atlas}/.venv/bin/chd-atlas}"
+    export PYTHONPATH=${sq(atlas + '/src')}
+    export CHD_ATLAS_SRC=${sq(atlas + '/src')}
+    ATLAS_CLI="\${CHD_ATLAS_CLI:-}"
+    [ -n "\$ATLAS_CLI" ] || ATLAS_CLI=${sq(atlas + '/.venv/bin/chd-atlas')}
 
     # The interpreter of the environment chd-curator lives in, so the site is read by curator's own loader.
     CURATOR="\$(command -v chd-curator)"
@@ -27,11 +33,13 @@ process PREFLIGHT {
     set -- \$SHEBANG
     case "\$1" in */env) PY="\$2" ;; *) PY="\$1" ;; esac
 
+    "\$PY" -c "import importlib.metadata as m; print('chd-curator', m.version('chd-curator'))" > curator_version.txt
+
     : > genes.tsv
     i=0
     for g in ${typed}; do
         i=\$((i + 1))
-        if ! "\$ATLAS_CLI" literature target "\$g" --root '${atlas}' > "target.\$i.json" 2> "target.\$i.err"; then
+        if ! "\$ATLAS_CLI" literature target "\$g" --root ${sq(atlas)} > "target.\$i.json" 2> "target.\$i.err"; then
             echo "gene \$g: \$(cat "target.\$i.json" "target.\$i.err")" >&2
             exit 2
         fi
@@ -46,13 +54,13 @@ process PREFLIGHT {
     SHADOW=false
     if [ '${triage_shadow}' = true ]; then
         SHADOW=true
-        chd-curator check-site --site '${site_config}' --shadow-role triage-screen >&2 || exit 2
-    elif ! chd-curator check-site --site '${site_config}' >&2; then
-        chd-curator check-site --site '${site_config}' --shadow-role triage-screen >&2 || exit 2
+        chd-curator check-site --site ${sq(site_config)} --shadow-role triage-screen >&2 || exit 2
+    elif ! chd-curator check-site --site ${sq(site_config)} >&2; then
+        chd-curator check-site --site ${sq(site_config)} --shadow-role triage-screen >&2 || exit 2
         SHADOW=true
     fi
 
-    "\$PY" - "\$SHADOW" '${site_config}' <<'PYEOF'
+    "\$PY" - "\$SHADOW" ${sq(site_config)} <<'PYEOF'
     import json, sys
     from pathlib import Path
     from chd_curator.site import load_site

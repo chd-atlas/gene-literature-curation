@@ -15,12 +15,13 @@ process LLAMA_ASK {
 
     output:
     tuple val(meta), path("*.answers.jsonl"), emit: answers
-    // {cpus, seconds, job_id}: the only source of the report's local core-hours (R-SWA-48)
+    // {cpus, seconds, job_id}: the only source of the report's local core-hours
     tuple val(meta), path("*.answers.jsonl.local-usage.json"), emit: local_usage
 
     script:
+    def sq = { v -> "'" + v.toString().replace("'", "'\\''") + "'" }   // shell-quotes a value that came from the user
     def prefix = task.ext.prefix ?: "${meta.gene}.triage-screen"
-    // Only the screen is ever shadowed (R-SWB-3): curator exits 2 for --shadow on any other role.
+    // Only the screen is ever shadowed: curator exits 2 for --shadow on any other role.
     def shadow = meta.shadow in [true, 'true'] ? ' --shadow' : ''
     // The module stands in for TRIAGE_SCREEN when a site runs its screen on a local server, so it
     // has the same role, the same --allow-errors (an error row is a hit the combine step sends on)
@@ -30,15 +31,16 @@ process LLAMA_ASK {
     def refusal = params.local_model_file ? '' : 'echo "LLAMA_ASK: params.local_model_file is not set (the GGUF the local server loads)" >&2; exit 2'
     """
     ${refusal}
-    export PYTHONPATH='${atlas}/src'
-    export CHD_ATLAS_SRC='${atlas}/src'
-    ATLAS_CLI="\${CHD_ATLAS_CLI:-${atlas}/.venv/bin/chd-atlas}"
-    mkdir -p '${answer_cache}'
+    export PYTHONPATH=${sq(atlas + '/src')}
+    export CHD_ATLAS_SRC=${sq(atlas + '/src')}
+    ATLAS_CLI="\${CHD_ATLAS_CLI:-}"
+    [ -n "\$ATLAS_CLI" ] || ATLAS_CLI=${sq(atlas + '/.venv/bin/chd-atlas')}
+    mkdir -p ${sq(answer_cache)}
 
     bash "\$(chd-curator job-script serve-and-ask.sh)" \\
-        --site '${site_config}' --role triage-screen --model-file '${model_file}' \\
+        --site ${sq(site_config)} --role triage-screen --model-file ${sq(model_file)} \\
         -- --requests '${requests}' --answers '${prefix}.answers.jsonl' \\
-        --root '${atlas}' --cache '${answer_cache}' \\
+        --root ${sq(atlas)} --cache ${sq(answer_cache)} \\
         --atlas-cli "\$ATLAS_CLI" --allow-errors${shadow}
     """
 }

@@ -14,6 +14,7 @@ process PACKAGE {
     tuple val(meta), path("package/*"), emit: bundle
 
     script:
+    def sq = { v -> "'" + v.toString().replace("'", "'\\''") + "'" }   // shell-quotes a value that came from the user
     // base_json is the text of BASE's base.json, so a resume with an unchanged base finds this task's inputs
     // unchanged (a staged copy would carry the path of BASE's new work folder). roles[i] names answers[i]:
     // the caller sorts both, so the order, and the cache key with it, does not depend on arrival.
@@ -23,7 +24,7 @@ process PACKAGE {
     cat > base.json <<'BASE_JSON_END'
 ${base_json}
 BASE_JSON_END
-    in-scratch-root --atlas '${atlas}' --gene '${meta.gene}' --state '${state}' \\
+    in-scratch-root --atlas ${sq(atlas)} --gene '${meta.gene}' --state '${state}' \\
         -- chd-curator package --root root --gene '${meta.gene}' --run '${meta.run_id}' \\
            --base base.json --out package ${given}
     """

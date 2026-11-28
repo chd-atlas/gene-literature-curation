@@ -9,10 +9,11 @@ nextflow_pipeline {
     tag "pipeline"
     tag "e2e"
 
-    // The atlas is read by value, so Nextflow cannot see it change: BASE never caches, and `meta.base` (the sha256 of
-    // base.json's bytes) rides in every later task's inputs. The atlas here is a COPY (the shared checkout is never edited).
+    // The atlas and the site's register are read by value, so Nextflow cannot see them change: PREFLIGHT and BASE never cache
+    // (a resume asks the atlas and the register again), and `meta.base` (the sha256 of base.json's bytes) rides in every later
+    // task's inputs. The atlas here is a COPY (the shared checkout is never edited).
     // Run 1 is this test's own run; runs 2 and 3 are nested `nextflow run -resume` in its launch folder and work folder.
-    test("resume with the atlas unchanged re-runs only BASE; after an atlas change it re-runs the gene from BASE and the package records the new base") {
+    test("resume with the atlas unchanged re-runs only PREFLIGHT and BASE; after an atlas change it re-runs the gene from BASE and the package records the new base") {
         def dir = File.createTempDir()
         def copy = new File(dir, 'atlas')
         def sh = { List cmd, File cwd = dir -> def p = new ProcessBuilder(cmd*.toString()).directory(cwd).redirectErrorStream(true).start(); def out = p.inputStream.text; p.waitFor(); assert p.exitValue() == 0, out; out }
@@ -60,19 +61,19 @@ nextflow_pipeline {
             def firstNames = workflow.trace.tasks().collect { it.name }
             assert firstNames.size() > 20
 
-            // 1. nothing changed: only BASE (it never caches) runs again
+            // 1. nothing changed: only PREFLIGHT and BASE (neither caches) run again
             def again = resume()
             assert again.size() == firstNames.size()
-            assert again.findAll { it.status != 'CACHED' }.collect { simple(it.name) } == ['BASE (GATA4)']
+            assert again.findAll { it.status != 'CACHED' }.collect { simple(it.name) }.sort() == ['BASE (GATA4)', 'PREFLIGHT']
 
             // 2. one of the gene's three base files changes in the copy
             def edited = new File(copy, 'curation/publications.yaml')
             edited.text = edited.text + '\n# edited between two runs by the resume test\n'
             def changed = resume()
             def rerun = changed.findAll { it.status != 'CACHED' }*.name
-            // every task of the gene ran again, from BASE on; only the start-up check, which does not read the file, was cached
-            assert rerun.collect { simple(it) }.sort() == firstNames.collect { simple(it) }.findAll { !it.startsWith('PREFLIGHT') }.sort()
-            assert changed.findAll { it.status == 'CACHED' }.collect { simple(it.name) } == ['PREFLIGHT']
+            // every task of the run ran again: PREFLIGHT and BASE never cache, and the new base is in every later task's inputs
+            assert rerun.collect { simple(it) }.sort() == firstNames.collect { simple(it) }.sort()
+            assert changed.findAll { it.status == 'CACHED' } == []
             // and the package records the new base: the edited file's digest, the other two unchanged
             def package3 = new groovy.json.JsonSlurper().parseText(new File("$outputDir/GATA4/package.json").text)
             def sha = { File f -> java.security.MessageDigest.getInstance('SHA-256').digest(f.bytes).encodeHex().toString() }

@@ -1,5 +1,6 @@
 //
-// FINISH: a gene's package and its report. PACKAGE needs every answers file of the gene, REPORT the package.
+// FINISH: a gene's package and its report. PACKAGE needs every answers file of the gene, REPORT the package. The answers
+// are grouped across ALL genes before any PACKAGE starts, so no package appears before the run's last model task ends.
 //
 include { PACKAGE } from '../../../modules/local/package'
 include { REPORT  } from '../../../modules/local/report'

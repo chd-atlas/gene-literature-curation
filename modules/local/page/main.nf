@@ -13,9 +13,10 @@ process PAGE {
     tuple val(meta), path("state_out"), emit: state
 
     script:
+    def sq = { v -> "'" + v.toString().replace("'", "'\\''") + "'" }   // shell-quotes a value that came from the user
     """
-    in-scratch-root --atlas '${atlas}' --gene '${meta.gene}' --state '${state}' \\
+    in-scratch-root --atlas ${sq(atlas)} --gene '${meta.gene}' --state '${state}' \\
         --run '${meta.run_id}' --dest state_out \\
-        -- chd-curator review-page '${meta.gene}' --run '${meta.run_id}' --reviewer '${reviewer}' --root root
+        -- chd-curator review-page '${meta.gene}' --run '${meta.run_id}' --reviewer ${sq(reviewer)} --root root
     """
 }
