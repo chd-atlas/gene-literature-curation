@@ -274,7 +274,7 @@ CHD_ATLAS_ROOT=<atlas> nextflow run chd-atlas/literature-pipeline -profile test 
 
 Measured on the workstation, natively, with curator v0.1.1 installed non-editable and a scratch Nextflow home
 (`tests/with-test-home.sh`): the run completed with 27 tasks succeeded in 2 m 3 s (Nextflow's own summary) and wrote the
-files listed in [the output](output.md). The site names no `key_env`, so the run needs no secret. **Without
+files listed in [the output](output.md). The site names no `key_env`, and a run against a Nextflow home that defined no secret at all completed the same way (27 tasks succeeded, exit 0), so the run needs no secret. **Without
 `CHD_ATLAS_ROOT`** the run stops at start, before any process, with `Missing required parameter(s): atlas`.
 
 A site holds the scripted answers of one gene (the `mixed` and `nothing` scenarios have one site for two genes), so the

@@ -144,7 +144,7 @@ The full reference is [docs/usage.md](docs/usage.md); the files a run writes are
 5. **Try it first with `-profile test`.** It runs one gene (GATA4) from search to a package, offline and natively, on
    synthetic data: HTTP is answered from a recorded cassette, and every model role runs on the scripted fake backend of
    `tests/data/e2e/site/shadow.GATA4.yaml`. It needs `chd-curator` on the `PATH` and `CHD_ATLAS_ROOT` naming an atlas
-   checkout at the commit `tests/data/e2e/atlas-commit` pins. The site names no key, so it needs no secret.
+   checkout at the commit `tests/data/e2e/atlas-commit` pins. The site names no key, and a run with no Nextflow secret defined completed normally, so it needs no secret.
 
    ```bash
    CHD_ATLAS_ROOT=<atlas checkout> nextflow run chd-atlas/literature-pipeline -profile test \
