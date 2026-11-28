@@ -26,7 +26,7 @@
                     "mimetype": "text/csv",
                     "pattern": "^\\S+\\.csv$",
                     "description": "Path to the comma-separated samplesheet: one row per gene.",
-                    "help_text": "Columns: gene (required), mode (new|backfill), fields (backfill only), start_at (search|batch), state (start_at batch only).",
+                    "help_text": "Columns: gene (required), mode (new only), start_at (search|batch), state (start_at batch only).",
                     "fa_icon": "fas fa-file-csv"
                 },
                 "outdir": {

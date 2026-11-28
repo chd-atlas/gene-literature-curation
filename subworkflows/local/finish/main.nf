@@ -4,6 +4,29 @@
 include { PACKAGE } from '../../../modules/local/package'
 include { REPORT  } from '../../../modules/local/report'
 
+//
+// What REPORT takes: only a gene PACKAGE produced. A local-usage sidecar belongs to a gene that may never reach
+// PACKAGE (it failed on content later); `join(remainder: true)` emits such a right-hand item as [ gene, null, sidecars ],
+// a tuple with no meta, so those are dropped, never passed on.
+//
+workflow REPORT_INPUTS {
+
+    take:
+    ch_bundle      // channel: [ meta, package folder ]
+    answers        // channel: [ gene, roles, files ]
+    usage          // channel: [ gene, sidecars ]
+
+    main:
+    def ch_rows = ch_bundle.map { meta, bundle_dir -> [ meta.gene, meta, bundle_dir ] }
+        .join(answers)
+        .join(usage, remainder: true)
+        .filter { it[1] != null }
+        .map { _gene, meta, bundle_dir, roles, files, sidecars -> [ meta, bundle_dir, roles, files, sidecars ?: [] ] }
+
+    emit:
+    inputs = ch_rows
+}
+
 workflow FINISH {
 
     take:
@@ -33,10 +56,8 @@ workflow FINISH {
         .map { _gene, meta, state, base, roles, files -> [ meta, state, base, roles, files ] }
     PACKAGE(ch_package, atlas)
 
-    def ch_report = PACKAGE.out.bundle.map { meta, bundle_dir -> [ meta.gene, meta, bundle_dir ] }
-        .join(answers)
-        .join(usage, remainder: true)
-        .map { _gene, meta, bundle_dir, roles, files, sidecars -> [ meta, bundle_dir, roles, files, sidecars ?: [] ] }
+    REPORT_INPUTS(PACKAGE.out.bundle, answers, usage)
+    def ch_report = REPORT_INPUTS.out.inputs
     REPORT(ch_report)
 
     emit:

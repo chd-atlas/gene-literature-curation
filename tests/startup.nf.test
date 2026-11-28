@@ -278,9 +278,11 @@ nextflow_pipeline {
             def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
             def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
             assert new File(System.getenv('NXF_HOME') ?: '/nonexistent', '.test-home').exists()
-            // the run goes on past BASE into the search, which stops on the first request the cassette lacks (the sheet's
-            // gene is not in it): what is pinned is that the start-up checks let the run through
-            assert 'BASE' in ran
+            // not refused: BASE ran, and the run went on to submit SEARCH, which this config sends to slurm. There is no
+            // sbatch here, so the submission itself fails (measured), before curator or any HTTP is reached.
+            assert workflow.failed
+            assert ran == ['BASE', 'PREFLIGHT']
+            assert text.contains('Cannot run program "sbatch"')
             assert !text.contains("maps to claude_code")
         }
     }
@@ -332,9 +334,11 @@ nextflow_pipeline {
             def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
             def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
             assert new File(System.getenv('NXF_HOME') ?: '/nonexistent', '.test-home').exists()
-            // the run goes on past BASE into the search, which stops on the first request the cassette lacks (the sheet's
-            // gene is not in it): what is pinned is that the start-up checks let the run through
-            assert 'BASE' in ran
+            // not refused: BASE ran, and the run went on to submit SEARCH, which this config sends to slurm. There is no
+            // sbatch here, so the submission itself fails (measured), before curator or any HTTP is reached.
+            assert workflow.failed
+            assert ran == ['BASE', 'PREFLIGHT']
+            assert text.contains('Cannot run program "sbatch"')
             assert !text.contains("maps to claude_code")
         }
     }
@@ -385,9 +389,12 @@ nextflow_pipeline {
             def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
             def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
             assert new File(System.getenv('NXF_HOME') ?: '/nonexistent', '.test-home').exists()
-            // the run goes on past BASE into the search, which stops on the first request the cassette lacks (the sheet's
-            // gene is not in it): what is pinned is that the start-up checks let the run through
-            assert 'BASE' in ran
+            // the run goes on past BASE into the search. HTTP is the recorded cassette (tests/nextflow.config), which has no
+            // MMP21: SEARCH exits 1 on the cassette miss (measured: "FileNotFoundError; record it with CHD_CURATOR_HTTP_RECORD",
+            // not a live request), that gene ends, the run does not. So: nothing was refused, and exactly this ran.
+            assert workflow.success
+            assert ran == ['BASE', 'PREFLIGHT', 'SEARCH']
+            assert workflow.trace.failed().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] } == ['SEARCH']
             assert !text.contains("maps to claude_code")
             // the qualified prefix checkSite matches withName selectors against (a constant in the workflow) must be the real one
             assert workflow.trace.tasks().any { it.name.startsWith('CHDATLAS_LITERATURE_PIPELINE:LITERATURE_PIPELINE:BASE (') }
@@ -505,9 +512,12 @@ nextflow_pipeline {
             def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
             def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
             assert new File(System.getenv('NXF_HOME') ?: '/nonexistent', '.test-home').exists()
-            // the run goes on past BASE into the search, which stops on the first request the cassette lacks (the sheet's
-            // gene is not in it): what is pinned is that the start-up checks let the run through
-            assert 'BASE' in ran
+            // the run goes on past BASE into the search. HTTP is the recorded cassette (tests/nextflow.config), which has no
+            // MMP21: SEARCH exits 1 on the cassette miss (measured: "FileNotFoundError; record it with CHD_CURATOR_HTTP_RECORD",
+            // not a live request), that gene ends, the run does not. So: nothing was refused, and exactly this ran.
+            assert workflow.success
+            assert ran == ['BASE', 'PREFLIGHT', 'SEARCH']
+            assert workflow.trace.failed().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] } == ['SEARCH']
             assert !text.contains("not a defined Nextflow secret")
         }
     }
@@ -729,9 +739,11 @@ nextflow_pipeline {
             def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
             def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
             assert new File(System.getenv('NXF_HOME') ?: '/nonexistent', '.test-home').exists()
-            // the run goes on past BASE into the search, which stops on the first request the cassette lacks (the sheet's
-            // gene is not in it): what is pinned is that the start-up checks let the run through
-            assert 'BASE' in ran
+            // not refused: BASE ran, and the run went on to submit SEARCH, which this config sends to slurm. There is no
+            // sbatch here, so the submission itself fails (measured), before curator or any HTTP is reached.
+            assert workflow.failed
+            assert ran == ['BASE', 'PREFLIGHT']
+            assert text.contains('Cannot run program "sbatch"')
             assert !text.contains("maps to claude_code")
         }
     }

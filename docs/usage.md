@@ -21,8 +21,7 @@ NKX2-5
 | Column     | Description                                                                                                                                  |
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | `gene`     | The gene symbol as typed (approved, alias or previous). Required. Two rows that name one gene are refused.                                    |
-| `mode`     | `new` (default) or `backfill`. A backfill starts at the texts of papers already triaged.                                                      |
-| `fields`   | Backfill only: the Finding fields to read, comma-separated.                                                                                   |
+| `mode`     | `new` (the default and the only value). `backfill` is not available: `assemble` needs `--verifier` for a backfill (its blind pass records no `extracted_by`) and the pipeline has no source for that name yet; a row that asks for it is refused at start. `reread` is not available either. |
 | `start_at` | `search` (default) or `batch`. `batch` takes a state folder and starts at the reading batches. `judge` is not available: fix rounds are not part of this pipeline yet. |
 | `state`    | With `start_at: batch`: a folder `chd-curator export-state` wrote, holding the gene's texts and its one run folder.                           |
 
