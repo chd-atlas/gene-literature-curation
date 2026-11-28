@@ -1,0 +1,112 @@
+{
+    "GATA4 on its shadow site is packaged: proposal and package.json pinned, the triage decisions reach the readers": {
+        "content": [
+            {
+                "curation/.id_registry.yaml": "e441b502871d5d31dbbd34a364142b1c",
+                "curation/literature/GATA4.yaml": "406d72d51df74031de2d10e198ad7de4",
+                "curation/publications.yaml": "5b61fea214f0ce02b0aa88e0a5867cfd"
+            },
+            {
+                "atlas_commit": "eb364c94b671ba134b49f2b9de992cf9ab37e570",
+                "base": {
+                    "curation/.id_registry.yaml": "d2d24e96d68ebae0d0966d2481411a6a357d56706d2660b50e4f073da298b0fe",
+                    "curation/literature/GATA4.yaml": null,
+                    "curation/publications.yaml": "0d52ec7e3081a0cc44709a0660bf6e92756fc6ae39454446d0599510f0f90e44"
+                },
+                "format": 1,
+                "models": [
+                    {
+                        "model_key": "fake:fake-reader-b@9e3b9a023d5f",
+                        "role": "blind-read",
+                        "rules_digest": "e922e7de0a9d2cdc135a330d658fd1350371c0d5f65e2c3dfb9bac152e16ac6a",
+                        "verdict": "test-backend"
+                    },
+                    {
+                        "model_key": "fake:fake-reader-a@33693f7c890e",
+                        "role": "extract",
+                        "rules_digest": "e922e7de0a9d2cdc135a330d658fd1350371c0d5f65e2c3dfb9bac152e16ac6a",
+                        "verdict": "test-backend"
+                    },
+                    {
+                        "model_key": "fake:fake-judge@8c77a4e8d266",
+                        "role": "judge",
+                        "rules_digest": "d39507943e32486517d9d0c509c38e8de96bf0183d37c258397b9c524c52bba1",
+                        "verdict": "test-backend"
+                    },
+                    {
+                        "model_key": "fake:fake-check@ed4e9defb37b",
+                        "role": "triage-check",
+                        "rules_digest": "11ba0968dd2f103bd9a2efec397a6da0c92861aa6f9fec232af792dd0b9ec526",
+                        "verdict": "test-backend"
+                    },
+                    {
+                        "model_key": "fake:fake-screen@52f0fe655ed6",
+                        "role": "triage-screen",
+                        "rules_digest": "11ba0968dd2f103bd9a2efec397a6da0c92861aa6f9fec232af792dd0b9ec526",
+                        "verdict": "test-backend"
+                    }
+                ],
+                "review": "review.html",
+                "run_id": "r1",
+                "symbol": "GATA4"
+            }
+        ],
+        "timestamp": "2026-11-28T03:45:49.936482428",
+        "meta": {
+            "nf-test": "0.9.4",
+            "nextflow": "25.10.4"
+        }
+    },
+    "NKX2-5 on its shadow site is packaged: one batch, no judge": {
+        "content": [
+            {
+                "curation/.id_registry.yaml": "58d6ed940725bf307e76ab4e3b82cd50",
+                "curation/literature/NKX2-5.yaml": "4772ef1975de87b1997cf4ca29530945",
+                "curation/publications.yaml": "0f5805c03b240786c77e53f3c0eb4880"
+            },
+            {
+                "atlas_commit": "eb364c94b671ba134b49f2b9de992cf9ab37e570",
+                "base": {
+                    "curation/.id_registry.yaml": "d2d24e96d68ebae0d0966d2481411a6a357d56706d2660b50e4f073da298b0fe",
+                    "curation/literature/NKX2-5.yaml": null,
+                    "curation/publications.yaml": "0d52ec7e3081a0cc44709a0660bf6e92756fc6ae39454446d0599510f0f90e44"
+                },
+                "format": 1,
+                "models": [
+                    {
+                        "model_key": "fake:fake-reader-b@2afbd8fc728c",
+                        "role": "blind-read",
+                        "rules_digest": "e922e7de0a9d2cdc135a330d658fd1350371c0d5f65e2c3dfb9bac152e16ac6a",
+                        "verdict": "test-backend"
+                    },
+                    {
+                        "model_key": "fake:fake-reader-a@921b585523c2",
+                        "role": "extract",
+                        "rules_digest": "e922e7de0a9d2cdc135a330d658fd1350371c0d5f65e2c3dfb9bac152e16ac6a",
+                        "verdict": "test-backend"
+                    },
+                    {
+                        "model_key": "fake:fake-check@dc5b07347824",
+                        "role": "triage-check",
+                        "rules_digest": "11ba0968dd2f103bd9a2efec397a6da0c92861aa6f9fec232af792dd0b9ec526",
+                        "verdict": "test-backend"
+                    },
+                    {
+                        "model_key": "fake:fake-screen@1fda6b8beecc",
+                        "role": "triage-screen",
+                        "rules_digest": "11ba0968dd2f103bd9a2efec397a6da0c92861aa6f9fec232af792dd0b9ec526",
+                        "verdict": "test-backend"
+                    }
+                ],
+                "review": "review.html",
+                "run_id": "r1",
+                "symbol": "NKX2-5"
+            }
+        ],
+        "timestamp": "2026-11-28T03:47:37.806075075",
+        "meta": {
+            "nf-test": "0.9.4",
+            "nextflow": "25.10.4"
+        }
+    }
+}

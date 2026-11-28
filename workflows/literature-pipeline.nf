@@ -6,12 +6,16 @@
 include { softwareVersionsToYAML } from '../subworkflows/nf-core/utils_nfcore_pipeline'
 include { PREFLIGHT              } from '../modules/local/preflight'
 include { BASE                   } from '../modules/local/base'
+include { TRIAGE                 } from '../subworkflows/local/triage'
+include { READ                   } from '../subworkflows/local/read'
+include { JUDGE_PAGE             } from '../subworkflows/local/judge'
+include { FINISH                 } from '../subworkflows/local/finish'
 include { TRIAGE_SCREEN          } from '../modules/local/triage_screen'
 include { TRIAGE_CHECK           } from '../modules/local/triage_check'
 include { EXTRACT                } from '../modules/local/extract'
 include { BLIND_READ             } from '../modules/local/blind_read'
 include { JUDGE                  } from '../modules/local/judge'
-include { checkRows; checkSite; roleProcesses; secretDefined; runId; atlasHead; sha256Hex } from '../subworkflows/local/utils_nfcore_literature-pipeline_pipeline'
+include { checkRows; checkSite; roleProcesses; secretDefined; runId; atlasHead; sha256Hex; genesSummary } from '../subworkflows/local/utils_nfcore_literature-pipeline_pipeline'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -28,6 +32,10 @@ workflow LITERATURE_PIPELINE {
     main:
 
     def ch_versions = channel.empty()
+    def sheet_done = null       // set once by a subscribe below, read by onComplete
+    def packaged_done = null
+    // each run records its own failures: the file base.config's error strategy appends to
+    file("${outdir}/pipeline_info/failed_tasks.tsv").delete()
 
     // The atlas is made absolute once and passed everywhere as a value, never staged.
     def atlas      = file(params.atlas, checkIfExists: true).toAbsolutePath().toString()
@@ -72,8 +80,56 @@ workflow LITERATURE_PIPELINE {
 
     BASE(ch_checked.map { meta, _state -> meta }, atlas, atlas_head ?: '')
 
-    // meta.base is the sha256 of base.json's bytes; later processes take [ meta, state ]
-    def ch_based = BASE.out.base.map { meta, base -> [ meta + [ base: sha256Hex(base) ], base ] }
+    // meta.base is the sha256 of base.json's bytes, and meta is an input of every later task: an atlas that changed
+    // under a gene changes the cache key of every task of that gene, so a resume re-runs it from the first one.
+    // Rows are [ meta, base.json, state ]; BASE does not carry the sheet's state, so it is joined back by gene.
+    def ch_based = BASE.out.base
+        .map { meta, base -> [ meta.gene, meta + [ base: sha256Hex(base) ], base ] }
+        .join(ch_checked.map { meta, state -> [ meta.gene, state ] })
+        .map { _gene, meta, base, state -> [ meta, base, state ] }
+
+    //
+    // The route of each gene: a new search starts at TRIAGE; start_at batch and a backfill start at READ
+    // (a backfill's papers are already triaged, so READ takes it from TEXTS).
+    //
+    def routed = ch_based.map { meta, _base, state -> [ meta, state ] }.branch { meta, _state ->
+        triage: meta.mode == 'new' && meta.start_at == 'search'
+        read: true
+    }
+    def site_config  = file(params.site_config, checkIfExists: true)
+    def answer_cache = file(params.answer_cache ?: "${outdir}/answer-cache").toAbsolutePath().toString()
+
+    TRIAGE(routed.triage.map { meta, state -> [ meta, state ?: [] ] }, atlas, site_config, answer_cache)
+    READ(TRIAGE.out.state.mix(routed.read), atlas, site_config, answer_cache)
+    JUDGE_PAGE(READ.out.state, READ.out.judge_requests, READ.out.judge_rows, atlas, site_config, answer_cache, params.reviewer)
+
+    FINISH(
+        JUDGE_PAGE.out.state,
+        ch_based.map { meta, base, _state -> [ meta, base.text ] },
+        TRIAGE.out.answers.mix(READ.out.answers).mix(JUDGE_PAGE.out.answers),
+        TRIAGE.out.local_usage,
+        atlas
+    )
+
+    //
+    // The run summary: every samplesheet gene is packaged or failed, and a failure names its process and whether it
+    // was the gene's content (curator exit 1: the gene is dropped, the run goes on) or the infrastructure.
+    // base.config's error strategy appends each failure to pipeline_info/failed_tasks.tsv as it happens.
+    //
+    // packaged: the package is written and its report is too
+    def packaged_genes = FINISH.out.report.map { meta, _json, _md -> meta.gene }
+    packaged_genes.collect().subscribe { done -> packaged_done = done }
+    ch_checked.map { meta, _state -> meta.gene }.collect().subscribe { genes -> sheet_done = genes }
+    workflow.onComplete {
+        def failures = file("${outdir}/pipeline_info/failed_tasks.tsv")
+        def rows = genesSummary(sheet_done ?: [], packaged_done ?: [], failures.exists() ? failures.readLines() : [])
+        file("${outdir}/pipeline_info").mkdirs()
+        file("${outdir}/pipeline_info/genes.tsv").text = rows.collect { it.join('\t') }.join('\n') + '\n'
+        def failed = rows.findAll { it[1] == 'failed' }
+        if (failed) {
+            log.warn "genes not packaged: " + failed.collect { "${it[0]} (${it[2]}, ${it[3]})" }.join(', ') + " -- see ${outdir}/pipeline_info/genes.tsv"
+        }
+    }
 
     //
     // Collate and save software versions
@@ -104,7 +160,9 @@ workflow LITERATURE_PIPELINE {
             newLine: true
         )
     emit:
-    based          = ch_based                    // channel: [ meta (with base), base.json ]
+    based          = ch_based.map { meta, base, _state -> [ meta, base ] }   // channel: [ meta (with base), base.json ]
+    packaged       = FINISH.out.bundle          // channel: [ meta, package folder ]
+    reports        = FINISH.out.report           // channel: [ meta, report.json, report.md ]
     versions       = ch_versions                 // channel: [ path(versions.yml) ]
 }
 

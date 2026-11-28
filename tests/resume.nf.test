@@ -1,0 +1,83 @@
+// The pipeline resumed (nested `nextflow run -resume` runs in the launch folder of the test's own run), on the synthetic
+// data of tests/data/e2e, offline. Needs CHD_ATLAS_ROOT, the curator venv's bin on PATH and the scratch Nextflow home of
+// tests/with-test-home.sh, and `nextflow` on the PATH. The error strategy is the production one of conf/base.config.
+
+nextflow_pipeline {
+
+    name "Whole pipeline, resumed"
+    script "../main.nf"
+    tag "pipeline"
+    tag "e2e"
+
+    // The atlas is read by value, so Nextflow cannot see it change: BASE never caches, and `meta.base` (the sha256 of
+    // base.json's bytes) rides in every later task's inputs. The atlas here is a COPY (the shared checkout is never edited).
+    // Run 1 is this test's own run; runs 2 and 3 are nested `nextflow run -resume` in its launch folder and work folder.
+    test("resume with the atlas unchanged re-runs only BASE; after an atlas change it re-runs the gene from BASE and the package records the new base") {
+        def dir = File.createTempDir()
+        def copy = new File(dir, 'atlas')
+        def sh = { List cmd, File cwd = dir -> def p = new ProcessBuilder(cmd*.toString()).directory(cwd).redirectErrorStream(true).start(); def out = p.inputStream.text; p.waitFor(); assert p.exitValue() == 0, out; out }
+        sh(['cp', '-a', System.getenv('CHD_ATLAS_ROOT'), copy.path])
+        // a repository of its own (the copy's .git file points into the shared checkout's git directory, which must stay untouched)
+        new File(copy, '.git').delete()
+        sh(['git', 'init', '-q'], copy)
+        sh(['git', 'add', '-A'], copy)
+        sh(['git', '-c', 'user.name=test', '-c', 'user.email=test@example.invalid', 'commit', '-q', '-m', 'the atlas copy'], copy)
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
+        when {
+            def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene\nGATA4\n"
+            params {
+                input           = sheet.toString()
+                atlas           = copy.path
+                site_config     = "${projectDir}/tests/data/e2e/site/shadow.GATA4.yaml"
+                reviewer        = 'Synthetic Test Reviewer'
+                run_id          = 'r1'
+                run_on          = '2026-01-15'
+                batch_budget_kb = 1
+                http_cassette   = "${projectDir}/tests/data/e2e/cassette"
+                outdir          = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.success
+            def package1 = new groovy.json.JsonSlurper().parseText(new File("$outputDir/GATA4/package.json").text)
+            def simple = { String name -> name.replaceAll(/ \(.*/, '').tokenize(':')[-1] + (name.contains(' (') ? name.substring(name.indexOf(' (')) : '') }   // PROCESS (tag), without the workflow path
+            // the tasks of one run, from the newest trace file of the outdir
+            def lastRun = { ->
+                def trace = new File("$outputDir/pipeline_info").listFiles().findAll { it.name.startsWith('execution_trace_') }.max { it.name }
+                def lines = trace.readLines(); def head = lines[0].split('\t').toList()
+                lines.drop(1).findAll { it.trim() }.collect { l -> def c = l.split('\t', -1); [name: c[head.indexOf('name')], status: c[head.indexOf('status')]] }
+            }
+            def resume = { ->
+                def cmd = ['nextflow', 'run', "${projectDir}/main.nf", '-resume', '-profile', 'test', '-c', "${projectDir}/tests/nextflow.config",
+                           '-params-file', "${metaDir}/params.json", '-work-dir', "${launchDir}/work"]
+                def p = new ProcessBuilder(cmd*.toString()).directory(new File(launchDir.toString())).redirectErrorStream(true).start()
+                def out = p.inputStream.text; p.waitFor()
+                assert p.exitValue() == 0, out
+                lastRun()
+            }
+            // the first run's tasks, as the resumed runs will name them
+            def firstNames = workflow.trace.tasks().collect { it.name }
+            assert firstNames.size() > 20
+
+            // 1. nothing changed: only BASE (it never caches) runs again
+            def again = resume()
+            assert again.size() == firstNames.size()
+            assert again.findAll { it.status != 'CACHED' }.collect { simple(it.name) } == ['BASE (GATA4)']
+
+            // 2. one of the gene's three base files changes in the copy
+            def edited = new File(copy, 'curation/publications.yaml')
+            edited.text = edited.text + '\n# edited between two runs by the resume test\n'
+            def changed = resume()
+            def rerun = changed.findAll { it.status != 'CACHED' }*.name
+            // every task of the gene ran again, from BASE on; only the start-up check, which does not read the file, was cached
+            assert rerun.collect { simple(it) }.sort() == firstNames.collect { simple(it) }.findAll { !it.startsWith('PREFLIGHT') }.sort()
+            assert changed.findAll { it.status == 'CACHED' }.collect { simple(it.name) } == ['PREFLIGHT']
+            // and the package records the new base: the edited file's digest, the other two unchanged
+            def package3 = new groovy.json.JsonSlurper().parseText(new File("$outputDir/GATA4/package.json").text)
+            def sha = { File f -> java.security.MessageDigest.getInstance('SHA-256').digest(f.bytes).encodeHex().toString() }
+            assert package3.base['curation/publications.yaml'] == sha(edited)
+            assert package1.base['curation/publications.yaml'] != package3.base['curation/publications.yaml']
+            assert package3.base.findAll { k, v -> k != 'curation/publications.yaml' } == package1.base.findAll { k, v -> k != 'curation/publications.yaml' }
+        }
+    }
+}

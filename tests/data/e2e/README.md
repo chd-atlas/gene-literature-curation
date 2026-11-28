@@ -20,6 +20,7 @@ data.
 | `test-chain.sh <atlas> [work parent]` | the drift check, then the chain for both genes and the variants, with assertions |
 | `spec_tool.py` | small readers and checks over the spec for the shell scripts |
 | `make-state.sh <atlas> <work> <GENE> <stage> [scenario]` | the pipeline's tests: `run-chain.sh` stopped after a stage (`RUN_CHAIN_STOP_AFTER`: search, decisions, triage, texts, batch, read, merge, compare), then `export-state`; `<work>/state` is what the next step starts from, `<work>/answers/` the requests, answers and decisions |
+| `samplesheet.csv` | the one-gene (GATA4) samplesheet `-profile test` reads (`conf/test.config`) |
 | `spec-json.sh <GENE>` | one JSON line from the spec (run, run date, every PMID, the included ones, the batches, the batches with a judge manifest): the pipeline's tests read their lists from it, never copy them |
 
 Regenerate after any edit of `spec.yaml` or `generate.py`:

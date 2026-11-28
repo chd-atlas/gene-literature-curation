@@ -11,6 +11,7 @@ process COMPARE {
     output:
     tuple val(meta), path("state_out"), emit: state
     tuple val(meta), path("judge-requests.jsonl"), emit: judge_requests   // one row per judge manifest; empty when none
+    tuple val(meta), path("judge-rows"), emit: judge_rows                 // a folder holding each row as a file of its own; empty when none
 
     script:
     """
@@ -18,5 +19,7 @@ process COMPARE {
         --run '${meta.run_id}' --dest state_out \\
         -- chd-curator compare '${meta.gene}' --run '${meta.run_id}' --root root \\
         :: chd-curator read-requests '${meta.gene}' --run '${meta.run_id}' --role judge --out judge-requests.jsonl --root root
+    mkdir judge-rows
+    split -l 1 -a 3 -d --additional-suffix=.jsonl judge-requests.jsonl judge-rows/row-
     """
 }

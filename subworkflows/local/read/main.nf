@@ -43,13 +43,14 @@ workflow READ {
         .combine(counts, by: 0)
         .map { meta, state, n -> [ groupKey(meta.gene, 2 * n + 1), meta, state ] }
         .groupTuple(remainder: false)
-        .map { _key, metas, states -> [ metas[0], states ] }
+        .map { _key, metas, states -> [ metas[0], states.sort { it.toString() } ] }
     MERGE(ch_merge, atlas)
     COMPARE(MERGE.out.state, atlas)
 
     emit:
     state          = COMPARE.out.state                  // channel: [ meta, state ] after the comparison
     judge_requests = COMPARE.out.judge_requests         // channel: [ meta, requests ], empty when nothing is to be judged
+    judge_rows     = COMPARE.out.judge_rows             // channel: [ meta, folder ] holding each of those rows as a file
     answers        = EXTRACT.out.answers.map { meta, f -> [ meta, 'extract', f ] }
         .mix(BLIND_READ.out.answers.map { meta, f -> [ meta, 'blind-read', f ] })               // channel: [ meta, role, answers ]
 }

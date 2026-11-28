@@ -174,7 +174,11 @@ nextflow_pipeline {
         }
     }
 
-    test("a selector the check cannot evaluate is refused for a claude code role") {
+    // Before the whole pipeline was wired, this config reached only the check (checkSite, which refused the run naming the
+    // role). Nextflow now builds EXTRACT when the workflow is defined and rejects a dynamic executor itself, before PREFLIGHT
+    // starts: still refused at start, by Nextflow's own message. checkSite's "cannot be decided" branch is covered by the
+    // executorOf unit test in subworkflows/local/utils_nfcore_literature-pipeline_pipeline/tests.
+    test("a dynamic executor on the model processes is refused at start, before any process runs") {
         config "./data/config/undecidable.config"
         when {
             def site = new File("$outputDir/site.yaml"); site.parentFile.mkdirs()
@@ -222,8 +226,8 @@ nextflow_pipeline {
             def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
             assert new File(System.getenv('NXF_HOME') ?: '/nonexistent', '.test-home').exists()
             assert workflow.failed
-            assert ran == ['PREFLIGHT']
-            assert text.contains("role 'extract' maps to claude_code but the executor of EXTRACT cannot be decided")
+            assert ran == []
+            assert text.contains("Unknown executor name")
         }
     }
 
@@ -274,8 +278,9 @@ nextflow_pipeline {
             def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
             def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
             assert new File(System.getenv('NXF_HOME') ?: '/nonexistent', '.test-home').exists()
-            assert workflow.success
-            assert ran == ['BASE', 'PREFLIGHT']
+            // the run goes on past BASE into the search, which stops on the first request the cassette lacks (the sheet's
+            // gene is not in it): what is pinned is that the start-up checks let the run through
+            assert 'BASE' in ran
             assert !text.contains("maps to claude_code")
         }
     }
@@ -327,8 +332,9 @@ nextflow_pipeline {
             def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
             def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
             assert new File(System.getenv('NXF_HOME') ?: '/nonexistent', '.test-home').exists()
-            assert workflow.success
-            assert ran == ['BASE', 'PREFLIGHT']
+            // the run goes on past BASE into the search, which stops on the first request the cassette lacks (the sheet's
+            // gene is not in it): what is pinned is that the start-up checks let the run through
+            assert 'BASE' in ran
             assert !text.contains("maps to claude_code")
         }
     }
@@ -379,8 +385,9 @@ nextflow_pipeline {
             def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
             def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
             assert new File(System.getenv('NXF_HOME') ?: '/nonexistent', '.test-home').exists()
-            assert workflow.success
-            assert ran == ['BASE', 'PREFLIGHT']
+            // the run goes on past BASE into the search, which stops on the first request the cassette lacks (the sheet's
+            // gene is not in it): what is pinned is that the start-up checks let the run through
+            assert 'BASE' in ran
             assert !text.contains("maps to claude_code")
             // the qualified prefix checkSite matches withName selectors against (a constant in the workflow) must be the real one
             assert workflow.trace.tasks().any { it.name.startsWith('CHDATLAS_LITERATURE_PIPELINE:LITERATURE_PIPELINE:BASE (') }
@@ -498,8 +505,9 @@ nextflow_pipeline {
             def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
             def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
             assert new File(System.getenv('NXF_HOME') ?: '/nonexistent', '.test-home').exists()
-            assert workflow.success
-            assert ran == ['BASE', 'PREFLIGHT']
+            // the run goes on past BASE into the search, which stops on the first request the cassette lacks (the sheet's
+            // gene is not in it): what is pinned is that the start-up checks let the run through
+            assert 'BASE' in ran
             assert !text.contains("not a defined Nextflow secret")
         }
     }
@@ -721,8 +729,9 @@ nextflow_pipeline {
             def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
             def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
             assert new File(System.getenv('NXF_HOME') ?: '/nonexistent', '.test-home').exists()
-            assert workflow.success
-            assert ran == ['BASE', 'PREFLIGHT']
+            // the run goes on past BASE into the search, which stops on the first request the cassette lacks (the sheet's
+            // gene is not in it): what is pinned is that the start-up checks let the run through
+            assert 'BASE' in ran
             assert !text.contains("maps to claude_code")
         }
     }

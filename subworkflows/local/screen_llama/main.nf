@@ -16,5 +16,6 @@ workflow SCREEN_LLAMA {
     TRIAGE_SCREEN(ch_requests, atlas, site_config, answer_cache, params.local_model_file ? file(params.local_model_file) : [])
 
     emit:
-    answers = TRIAGE_SCREEN.out.answers   // channel: [ meta, answers ]
+    answers     = TRIAGE_SCREEN.out.answers       // channel: [ meta, answers ]
+    local_usage = TRIAGE_SCREEN.out.local_usage   // channel: [ meta, sidecar ]: the local core-hours the report reads
 }

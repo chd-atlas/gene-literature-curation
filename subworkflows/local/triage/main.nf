@@ -32,13 +32,16 @@ workflow TRIAGE {
     }
 
     def ch_screen
+    def ch_usage = channel.empty()   // [ meta, sidecar ]: only a local route writes one
     if (params.screen_route == 'llama') {
         SCREEN_LLAMA(requests.pending, atlas, site_config, answer_cache)
         ch_screen = SCREEN_LLAMA.out.answers
+        ch_usage  = SCREEN_LLAMA.out.local_usage
     }
     else if (params.screen_route == 'cluster') {
         SCREEN_CLUSTER(requests.pending, atlas, site_config, answer_cache)
         ch_screen = SCREEN_CLUSTER.out.answers
+        ch_usage  = SCREEN_CLUSTER.out.local_usage
     }
     else {
         SCREEN_ASK(requests.pending, atlas, site_config, answer_cache)
@@ -76,6 +79,7 @@ workflow TRIAGE {
     TRIAGE_APPLY(SEARCH.out.state.join(ch_decisions), atlas)
 
     emit:
+    local_usage = ch_usage                          // channel: [ meta, sidecar ] of a local screen; empty on the ask route
     state     = TRIAGE_APPLY.out.state                  // channel: [ meta, state ] after the decisions are applied
     decisions = ch_decisions                            // channel: [ meta, decisions.json ], the file APPLY read
     answers   = ch_screen.map { meta, f -> [ meta, 'triage-screen', f ] }

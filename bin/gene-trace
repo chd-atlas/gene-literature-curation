@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# One gene's rows of a Nextflow trace file, for `chd-curator report --trace`: the finished (COMPLETED) tasks of the
+# five model processes whose tag is the gene or starts with `<gene>:`, under the trace's own header. curator's report
+# sums a trace without asking whose tasks they are, so the whole trace would give every gene every gene's wall time.
+# Exit 0 with the file written when at least one row matched; exit 3 and no file otherwise (no trace, an empty
+# trace, a trace without the process, tag, status, realtime or cpus column, or no row of this gene).
+#
+#   gene-trace <trace file> <gene> <out>
+set -euo pipefail
+[ "$#" -eq 3 ] || { echo "gene-trace: usage: gene-trace <trace file> <gene> <out>" >&2; exit 2; }
+trace="$1" gene="$2" out="$3"
+[ -n "$trace" ] && [ -s "$trace" ] || exit 3
+awk -F'\t' -v gene="$gene" -v out="$out" '
+  NR == 1 {
+    for (i = 1; i <= NF; i++) col[$i] = i
+    if (!(("process" in col) && ("tag" in col) && ("status" in col) && ("realtime" in col) && ("cpus" in col))) exit 3
+    header = $0; next
+  }
+  {
+    n = split($col["process"], parts, ":"); p = parts[n]
+    t = $col["tag"]
+    if ($col["status"] == "COMPLETED" && (p == "TRIAGE_SCREEN" || p == "TRIAGE_CHECK" || p == "EXTRACT" || p == "BLIND_READ" || p == "JUDGE") \
+        && (t == gene || index(t, gene ":") == 1)) {
+      if (!kept) print header > out
+      print $0 >> out; kept = 1
+    }
+  }
+  END { exit kept ? 0 : 3 }
+' "$trace"

@@ -9,26 +9,6 @@ nextflow_pipeline {
     script "../main.nf"
     tag "pipeline"
 
-    test("a valid one-gene samplesheet runs PREFLIGHT, then BASE") {
-        when {
-            params {
-                input       = "${projectDir}/assets/samplesheet.csv"
-                atlas       = System.getenv('CHD_ATLAS_ROOT')
-                site_config = "${projectDir}/tests/data/site/fake.yaml"
-                outdir = "$outputDir"
-            }
-        }
-        then {
-            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
-            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
-            // stable_path: every file and folder of the outdir, but not the run's reports or versions.yml
-            def stable_path = getAllFilesFromDir("$outputDir", relative: true, includeDir: true, ignore: ['pipeline_info/*.{html,json,txt}', 'pipeline_info/*versions.yml'])
-            assert workflow.success
-            assert ran == ['BASE', 'PREFLIGHT']
-            assert snapshot(ran, stable_path).match()
-        }
-    }
-
     test("unknown gene is rejected before any other process runs") {
         when {
             def sheet = { header, row -> def f = new File("$outputDir/in.csv"); f.parentFile.mkdirs(); f.text = "${header}\n${row}\n"; f.toString() }

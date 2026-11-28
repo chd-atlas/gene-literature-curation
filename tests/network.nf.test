@@ -1,0 +1,33 @@
+// What reaches the network passes `--network` to bin/in-scratch-root, which unsets the NCBI key there (R-SWB-27: no key
+// reaches a task). Every offline test still passes without the flag, because the recorded cassette answers either way, so a
+// module that dropped it would go unnoticed: this reads the modules themselves.
+// (nf-test needs a function to call; sha256Hex is called with one file and its answer is not used.)
+
+nextflow_function {
+
+    name "Network modules"
+    script "../subworkflows/local/utils_nfcore_literature-pipeline_pipeline/main.nf"
+    function "sha256Hex"
+    tag "network"
+
+    test("every module labelled network passes --network to in-scratch-root, and these are the modules that are") {
+        when {
+            function {
+                """
+                input[0] = file('${projectDir}/nextflow.config')
+                """
+            }
+        }
+        then {
+            def modules = new File("${projectDir}/modules/local").listFiles().findAll { new File(it, 'main.nf').isFile() }
+            def labelled = modules.findAll { new File(it, 'main.nf').text =~ /(?m)^\s*label\s+'network'/ }*.name.sort()
+            assert labelled == ['merge', 'place', 'search', 'texts', 'triage_requests']
+            labelled.each { name ->
+                def script = new File("${projectDir}/modules/local/${name}/main.nf").text
+                assert script.contains('in-scratch-root'), name
+                // the flag is an argument of the helper, in the command that calls it
+                assert script =~ /in-scratch-root[^"]*--network/, name
+            }
+        }
+    }
+}

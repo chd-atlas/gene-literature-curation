@@ -14,7 +14,8 @@
                 "input",
                 "outdir",
                 "atlas",
-                "site_config"
+                "site_config",
+                "reviewer"
             ],
             "properties": {
                 "input": {
@@ -48,6 +49,12 @@
                     "exists": true,
                     "description": "The site config YAML that maps each model role to a backend. Keep it outside every repository; it holds no key.",
                     "fa_icon": "fas fa-file-code"
+                },
+                "reviewer": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The name the review page shows as its reviewer. Required, with no default: the page names who reviews it, never a guess.",
+                    "fa_icon": "fas fa-user-check"
                 },
                 "answer_cache": {
                     "type": "string",

@@ -4,51 +4,62 @@
 
 ## Introduction
 
-<!-- TODO nf-core: Add documentation about anything specific to running your pipeline. For general topics, please point to (and add to) the main nf-core website. -->
+The pipeline takes each gene of a samplesheet from a PubMed search to a **proposal package**: the gene's literature file
+as the pipeline would write it, the run's evidence, the texts it read, a review page and a report. It writes nothing to
+the atlas; a curator reviews the page and, on approval, integrates the package with `chd-curator integrate`.
 
 ## Samplesheet input
 
-You will need to create a samplesheet with information about the samples you would like to analyse before running the pipeline. Use this parameter to specify its location. It has to be a comma-separated file with 3 columns, and a header row as shown in the examples below.
-
-```bash
---input '[path to samplesheet file]'
-```
-
-### Multiple runs of the same sample
-
-The `sample` identifiers have to be the same when you have re-sequenced the same sample more than once e.g. to increase sequencing depth. The pipeline will concatenate the raw reads before performing any downstream analysis. Below is an example for the same sample sequenced across 3 lanes:
+One row per gene, comma-separated, with a header row (`assets/schema_input.json` is the definition):
 
 ```csv title="samplesheet.csv"
-sample,fastq_1,fastq_2
-CONTROL_REP1,AEG588A1_S1_L002_R1_001.fastq.gz,AEG588A1_S1_L002_R2_001.fastq.gz
-CONTROL_REP1,AEG588A1_S1_L003_R1_001.fastq.gz,AEG588A1_S1_L003_R2_001.fastq.gz
-CONTROL_REP1,AEG588A1_S1_L004_R1_001.fastq.gz,AEG588A1_S1_L004_R2_001.fastq.gz
+gene
+GATA4
+NKX2-5
 ```
 
-### Full samplesheet
-
-The pipeline will auto-detect whether a sample is single- or paired-end using the information provided in the samplesheet. The samplesheet can have as many columns as you desire, however, there is a strict requirement for the first 3 columns to match those defined in the table below.
-
-A final samplesheet file consisting of both single- and paired-end data may look something like the one below. This is for 6 samples, where `TREATMENT_REP3` has been sequenced twice.
-
-```csv title="samplesheet.csv"
-sample,fastq_1,fastq_2
-CONTROL_REP1,AEG588A1_S1_L002_R1_001.fastq.gz,AEG588A1_S1_L002_R2_001.fastq.gz
-CONTROL_REP2,AEG588A2_S2_L002_R1_001.fastq.gz,AEG588A2_S2_L002_R2_001.fastq.gz
-CONTROL_REP3,AEG588A3_S3_L002_R1_001.fastq.gz,AEG588A3_S3_L002_R2_001.fastq.gz
-TREATMENT_REP1,AEG588A4_S4_L003_R1_001.fastq.gz,
-TREATMENT_REP2,AEG588A5_S5_L003_R1_001.fastq.gz,
-TREATMENT_REP3,AEG588A6_S6_L003_R1_001.fastq.gz,
-TREATMENT_REP3,AEG588A6_S6_L004_R1_001.fastq.gz,
-```
-
-| Column    | Description                                                                                                                                                                            |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sample`  | Custom sample name. This entry will be identical for multiple sequencing libraries/runs from the same sample. Spaces in sample names are automatically converted to underscores (`_`). |
-| `fastq_1` | Full path to FastQ file for Illumina short reads 1. File has to be gzipped and have the extension ".fastq.gz" or ".fq.gz".                                                             |
-| `fastq_2` | Full path to FastQ file for Illumina short reads 2. File has to be gzipped and have the extension ".fastq.gz" or ".fq.gz".                                                             |
+| Column     | Description                                                                                                                                  |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `gene`     | The gene symbol as typed (approved, alias or previous). Required. Two rows that name one gene are refused.                                    |
+| `mode`     | `new` (default) or `backfill`. A backfill starts at the texts of papers already triaged.                                                      |
+| `fields`   | Backfill only: the Finding fields to read, comma-separated.                                                                                   |
+| `start_at` | `search` (default) or `batch`. `batch` takes a state folder and starts at the reading batches. `judge` is not available: fix rounds are not part of this pipeline yet. |
+| `state`    | With `start_at: batch`: a folder `chd-curator export-state` wrote, holding the gene's texts and its one run folder.                           |
 
 An [example samplesheet](../assets/samplesheet.csv) has been provided with the pipeline.
+
+## Parameters a run needs
+
+`--input`, `--outdir`, `--atlas` (an atlas checkout; it is only read), `--site_config` (the site YAML that maps the five model
+roles to backends) and `--reviewer`, the name the review page shows as its reviewer. `--reviewer` has no default: the page names
+who reviews it, never a guess.
+
+## The test profile
+
+`-profile test` runs GATA4 from search to a package with no network and no model: HTTP is answered from the recorded
+cassette in `tests/data/e2e/cassette`, every model role runs on the scripted fake backend of
+`tests/data/e2e/site/shadow.GATA4.yaml`, and the atlas is the checkout named by the environment variable `CHD_ATLAS_ROOT`
+(at the pin `tests/data/e2e/README.md` names). The data is synthetic. `chd-curator` must be on the `PATH` for a native run.
+
+```bash
+CHD_ATLAS_ROOT=<atlas> nextflow run chd-atlas/literature-pipeline -profile test --reviewer <name> --outdir <OUTDIR>
+```
+
+A site holds one gene's scripted answers, so the profile runs one gene; `tests/data/e2e/README.md` lists the other scenarios.
+
+## When a gene fails
+
+A curator command exits 1 when the gene's content is at fault (a refused answer, a missing text, a validator error), 2 for a
+usage or configuration problem (an unqualified model, a bad argument), and anything else is the machine's.
+
+- **Exit 1** ends that gene only. Its tasks stop, the other genes go on, and the run finishes. The failure is named in the
+  log and in `<outdir>/pipeline_info/genes.tsv`.
+- **Exit 2** stops the whole run.
+- The codes nf-core retries (out of memory, killed by a signal) are retried once; if the retry fails, the run stops.
+- Any other exit stops the run.
+
+`genes.tsv` lists every gene of the samplesheet as `packaged` or `failed`, with the process that failed, whether it was
+`content` (exit 1) or `infrastructure`, and the task's work folder (see [the output](output.md)).
 
 ## Keys
 
@@ -146,8 +157,8 @@ They are loaded in sequence, so later profiles can overwrite earlier profiles.
 If `-profile` is not specified, the pipeline will run locally and expect all software to be installed and available on the `PATH`. This is _not_ recommended, since it can lead to different results on different machines dependent on the computer environment.
 
 - `test`
-  - A profile with a complete configuration for automated testing
-  - Includes links to test data so needs no other parameters
+  - GATA4 from search to a package, offline, on the synthetic data in `tests/data/e2e` (see [The test profile](#the-test-profile))
+  - Needs `--reviewer`, `--outdir` and the environment variable `CHD_ATLAS_ROOT`
 - `docker`
   - A generic configuration profile to be used with [Docker](https://docker.com/)
 - `singularity`
@@ -170,6 +181,11 @@ If `-profile` is not specified, the pipeline will run locally and expect all sof
 Specify this when restarting a pipeline. Nextflow will use cached results from any pipeline steps where the inputs are the same, continuing from where it got to previously. For input to be considered the same, not only the names must be identical but the files' contents as well. For more info about this parameter, see [this blog post](https://www.nextflow.io/blog/2019/demystifying-nextflow-resume.html).
 
 You can also supply a run name to resume a specific run: `-resume [run-name]`. Use the `nextflow log` command to show previous run names.
+
+The atlas is read by path, so Nextflow cannot see it change. BASE (which reads the digests of a gene's three mutable files)
+therefore always runs again on a resume, and its digest is part of every later task's inputs: if the atlas changed under a gene,
+every task of that gene runs again, from BASE on, and the new package records the new base; if it did not, nothing but BASE
+runs again.
 
 ### `-c`
 
@@ -239,7 +255,7 @@ in this repository.
    `chd-curator`), and a built `llama-server`. It needs no atlas checkout: what `chd-curator ask` reads under
    `--root` for this role is one file, `curator/curator-rules.md`, which the task copies from `--atlas` into a
    small root it ships with the requests (the answers' `rules_digest` is then the digest of the rules that ran).
-   If the task is cancelled (Ctrl-C, `-resume` after a kill, a Nextflow shutdown) the pipeline asks the cluster to
+   If the task is cancelled (Ctrl-C, a Nextflow shutdown) the pipeline asks the cluster to
    `scancel` the job it submitted; it does the same when `sacct` fails five times in a row or returns no state
    `cluster_max_empty_polls` times in a row. A job killed outright (the Nextflow process or the machine dies without
    running its handlers) is not cancelled: check `squeue` on the cluster. Before it submits, the task removes any
