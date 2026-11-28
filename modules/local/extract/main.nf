@@ -7,7 +7,7 @@ process EXTRACT {
     container "${params.curator_container}"
 
     input:
-    tuple val(meta), val(batch), path(state), path(requests)   // the state the step starts from, and one request row
+    tuple val(meta), val(batch), path(state, stageAs: 'state_in'), path(requests)   // the state the step starts from, and one request row
     val atlas                                                  // the absolute atlas path, never staged
     path site_config
     val answer_cache                                           // the absolute answer cache directory, never staged

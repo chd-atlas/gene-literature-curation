@@ -1,0 +1,20 @@
+//
+// The triage screen as a job on a cluster over ssh (route `cluster`), as TRIAGE_SCREEN. The process has no
+// container and runs under the local executor.
+//
+include { CLUSTER_ASK as TRIAGE_SCREEN } from '../../../modules/local/cluster_ask'
+
+workflow SCREEN_CLUSTER {
+
+    take:
+    ch_requests   // channel: [ meta, requests ]
+    atlas
+    site_config
+    answer_cache
+
+    main:
+    TRIAGE_SCREEN(ch_requests, atlas, site_config, answer_cache)
+
+    emit:
+    answers = TRIAGE_SCREEN.out.answers   // channel: [ meta, answers ]
+}

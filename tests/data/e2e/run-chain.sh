@@ -14,6 +14,10 @@
 #               mixed (the one site both genes share: GATA4 runs to the end; NKX2-5's readers get
 #               GATA4's answer, so for NKX2-5 the same expected refusal as broken)
 #
+# RUN_CHAIN_STOP_AFTER=<stage> (a test tool, used by make-state.sh) ends the run with exit 0 after one stage:
+# search, decisions (every triage-combine round done, nothing applied), triage (after triage-apply), texts,
+# batch, read (both readers answered, nothing merged), merge, compare. The atlas checks at the end are skipped.
+#
 # Needs on PATH: chd-curator (v0.1.1). `CHD_ATLAS_CLI` names the atlas's chd-atlas executable
 # (default <atlas>/.venv/bin/chd-atlas). The atlas code runs from <atlas>/src.
 # Exit: 0 when every step exited as the scenario requires; otherwise the failing step's exit code
@@ -82,6 +86,8 @@ step "search" chd-curator search "$gene" --root "$root" --run-on "$run_on"
 step "triage-requests" chd-curator triage-requests "$gene" --root "$root" --out "$a/triage-requests.jsonl"
 step "ask triage-screen (shadow)" chd-curator ask --role triage-screen --shadow \
   --requests "$a/triage-requests.jsonl" --answers "$a/screen.jsonl" --site "$site" --root "$root"
+stop_after() { [ "${RUN_CHAIN_STOP_AFTER:-}" = "$1" ] && { say "stopped after $1"; exit 0; } || true; }
+stop_after search
 shadow_flag=(); [ "$flow" = shadow ] && shadow_flag=(--shadow)
 checks=(); next="$a/check-requests-1.jsonl"; round=1
 step "triage-combine round 0" chd-curator triage-combine --requests "$a/triage-requests.jsonl" \
@@ -99,7 +105,9 @@ while [ "$(wc -l <"$next")" -gt 0 ]; do
   round=$((round + 1))
 done
 decisions="$a/decisions-$((round - 1)).json"
+stop_after decisions
 step "triage-apply" chd-curator triage-apply "$gene" --decisions "$decisions" --root "$root"
+stop_after triage
 if [ "$scenario" = escalation ]; then
   say "escalation: triage only"
   "$PY" -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["escalated"]==["not_human_genetics"], d["escalated"]' "$decisions" \
@@ -111,7 +119,9 @@ fi
 
 # ---- read
 step "texts" chd-curator texts "$gene" --run "$run" --root "$root"
+stop_after texts
 step "batch" chd-curator batch "$gene" --run "$run" --mode new --budget-kb "$budget" --root "$root"
+stop_after batch
 tool batches "$spec" "$gene" "$root/local/literature/runs/$gene/$run/batches.json" \
   || fail "curator planned other batches than the spec expects"
 for role in extract blind-read; do
@@ -148,8 +158,11 @@ fi
 [ "$rc" -eq 0 ] || { tail -n 15 "$log" >&2; echo "run-chain.sh: step 'ask extract' exited $rc" >&2; exit "$rc"; }
 step "ask blind-read" chd-curator ask --role blind-read --validate check-batch --run "$run" \
   --requests "$a/blind-read-requests.jsonl" --answers "$a/blind-read.jsonl" --site "$site" --root "$root"
+stop_after read
 step "merge" chd-curator merge "$gene" --run "$run" --root "$root"
+stop_after merge
 step "compare" chd-curator compare "$gene" --run "$run" --root "$root"
+stop_after compare
 
 # ---- judge (only for a batch with something to judge)
 judging="$root/local/literature/runs/$gene/$run/judging"

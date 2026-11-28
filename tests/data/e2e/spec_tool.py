@@ -5,6 +5,10 @@
     spec_tool.py query <spec> <GENE>                  the PubMed query the spec holds for the gene
     spec_tool.py batches <spec> <GENE> <batches.json> exit 1 unless curator's batches are the spec's
     spec_tool.py judges <spec> <GENE>                 the batch ids the spec expects a judge manifest for
+    spec_tool.py summary <spec> <GENE>                one JSON object: run, run_on, pmids (every hit), included (the check's
+                                                      included hits), batches (the spec's expected batches) and judges
+                                                      (the batch ids that get a judge manifest); the pipeline's
+                                                      tests read their PMID lists from here
     spec_tool.py package <spec> <GENE> <package.json> <atlas commit> <roles>
                                                       exit 1 unless package.json is the synthetic run's: symbol, run id,
                                                       the atlas commit, the base's three files, and exactly these roles
@@ -40,6 +44,23 @@ def main(argv: list[str]) -> int:
         if got != want:
             print(f"batches differ: curator planned {got}, the spec expects {want}", file=sys.stderr)
             return 1
+        return 0
+    if command == "summary":
+        papers = gene["papers"]
+        judged = sorted(
+            batch
+            for batch, pmids in gene["expected_batches"].items()
+            if any(f["paper"] in pmids for f in gene["findings"] if "judge" in f)
+        )
+        out = {
+            "run": spec["run"],
+            "run_on": spec["run_on"],
+            "pmids": sorted(p["pmid"] for p in papers),
+            "included": sorted(p["pmid"] for p in papers if p["triage"]["check"][0] == "included"),
+            "batches": {k: list(v) for k, v in gene["expected_batches"].items()},
+            "judges": judged,
+        }
+        print(json.dumps(out, sort_keys=True))
         return 0
     if command == "judges":
         names = {f["name"]: f for f in gene["findings"]}

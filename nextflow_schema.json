@@ -77,6 +77,35 @@
                     "default": "auto",
                     "description": "auto: run the triage screen in shadow only when its model is not qualified; true: always shadow.",
                     "fa_icon": "fas fa-clone"
+                },
+                "screen_route": {
+                    "type": "string",
+                    "enum": [
+                        "ask",
+                        "llama",
+                        "cluster"
+                    ],
+                    "default": "ask",
+                    "description": "Where the triage screen runs: ask (the site's own backend), llama (a local server in the pipeline's llama container) or cluster (a job over ssh).",
+                    "fa_icon": "fas fa-route"
+                },
+                "run_on": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "description": "The date the search records, YYYY-MM-DD. Today when unset.",
+                    "fa_icon": "fas fa-calendar"
+                },
+                "http_cassette": {
+                    "type": "string",
+                    "hidden": true,
+                    "description": "Tests only: a folder of recorded HTTP answers that curator replays instead of reaching the network.",
+                    "fa_icon": "fas fa-vial"
+                },
+                "batch_budget_kb": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "The text budget per reading batch, in kilobytes. Curator's own default when unset.",
+                    "fa_icon": "fas fa-layer-group"
                 }
             }
         },
