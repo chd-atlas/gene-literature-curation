@@ -53,6 +53,9 @@ runs:
     - name: Show what is installed
       shell: bash
       run: |
-        chd-curator --version || chd-curator --help | head -n 3
-        git -C atlas rev-parse HEAD
-        "$CHD_ATLAS_CLI" --help | head -n 3
+        # No pipe into head: under pipefail an early close fails the step (curator v0.1.1 has no --version).
+        "$RUNNER_TEMP/curator/bin/python" -c 'import importlib.metadata as m; print("chd-curator", m.version("chd-curator"))'
+        chd-curator --help > /dev/null
+        echo "atlas $(git -C atlas rev-parse HEAD)"
+        "$CHD_ATLAS_CLI" --help > /dev/null
+        echo "chd-curator and chd-atlas both run"
