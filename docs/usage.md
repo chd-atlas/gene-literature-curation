@@ -204,9 +204,11 @@ Both profiles bind the atlas read-only and the answer cache read-write. The pipe
 `podman`, `shifter` and `charliecloud` profiles, and a `wave` profile; none of them has been run with this pipeline.
 Without an engine profile the processes run natively and expect `chd-curator` on the `PATH`.
 
-**State of the images, as measured.** An anonymous token request for the GHCR packages was refused at 2026-11-28T14:25Z, so
-the two packages were still private then, and a container run needs them public (or credentials for them). **No container
-run of this pipeline has been measured.** What the tests measure is a native run: `chd-curator` installed non-editable on
+**State of the images, as measured.** At 2026-11-28T15:16:52Z, with no credentials, an anonymous token was granted for both
+GHCR packages (`curator` and `curator-llama`), and `GET /v2/chd-atlas/<image>/manifests/<tag>` answered HTTP 200 for the
+v0.1.1 tags with a `docker-content-digest` equal to the pins above: the packages are public. **Not measured: a
+`singularity pull`, an `apptainer pull` or a `docker pull`, or any container run of this pipeline**, so the container
+profiles are untested. What the tests measure is a native run: `chd-curator` installed non-editable on
 the `PATH`, as in `.github/actions/native-env`. The images' digests are those of curator v0.1.1; each image is labelled with
 the atlas commit it pins, which the pipeline does not run, because it always runs the atlas it is given from `--atlas`
 (`PYTHONPATH=<atlas>/src`).

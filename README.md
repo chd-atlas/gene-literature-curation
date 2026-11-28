@@ -167,8 +167,9 @@ pipeline.
   loads from [nf-core/configs](https://github.com/nf-core/configs) at run time (`params.custom_config_base`), so the
   executor and queue settings come from there and not from this repository.
 - **Containers.** `-profile singularity` or `-profile apptainer`. Both bind the atlas read-only and the answer cache
-  read-write. The images are pinned by digest and pulled from GHCR. At the last check (2026-11-28) the GHCR packages
-  were still private, and no container run of this pipeline has been measured. See
+  read-write. The images are pinned by digest and pulled from GHCR. The packages are public (measured 2026-11-28T15:16:52Z,
+  with no credentials: an anonymous token was granted and the v0.1.1 manifests answered HTTP 200 at the pinned digests), but
+  no pull and no container run of this pipeline has been measured. See
   [Container profiles](docs/usage.md#container-profiles).
 - **Internet.** The processes labelled `network` (`SEARCH`, `TRIAGE_REQUESTS`, `TEXTS`, `MERGE`, `PLACE`) reach
   PubMed, Europe PMC, OpenAlex and VariantValidator, so the node they run on needs outbound access.
