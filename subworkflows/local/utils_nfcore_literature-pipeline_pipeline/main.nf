@@ -142,9 +142,6 @@ workflow PIPELINE_COMPLETION {
 // with the message hidden in the log.
 //
 def checkRows(rows, preflight, run_id, atlas, allow_multi = false) {
-    if (rows.size() > 1 && !allow_multi) {
-        return [ error: "the samplesheet lists ${rows.size()} genes. The packages of one run share one base, so after the first is integrated `chd-curator integrate` refuses the others: run each gene separately (one gene per samplesheet). To run several genes in one run anyway, set --allow_multi_gene_runs" ]
-    }
     def genes = new groovy.json.JsonSlurper().parseText(preflight.text)
     def seen  = [:]
     def out   = []
@@ -167,6 +164,10 @@ def checkRows(rows, preflight, run_id, atlas, allow_multi = false) {
             }
         }
         out << [ meta + [ gene: approved, shadow: genes.shadow, run_id: run_id, key_env: keyEnv(genes.roles) ], state ]
+    }
+    // after the row checks, so a sheet that names one gene twice is told that, not that it lists two genes
+    if (out.size() > 1 && !allow_multi) {
+        return [ error: "the samplesheet lists ${out.size()} genes. The packages of one run share one base, so after the first is integrated `chd-curator integrate` refuses the others: run each gene separately (one gene per samplesheet). To run several genes in one run anyway, set --allow_multi_gene_runs" ]
     }
     return [ rows: out ]
 }
@@ -237,7 +238,7 @@ def checkStateFolder(n, approved, state, run_id, atlas) {
     }
     if (differing) {
         return "row ${n}, column 'state': ${state} is not at the same base as --atlas ${atlas}: these files differ from the atlas's (or one side lacks them): ${differing.join(', ')}. " +
-            "The state must come from a checkout at the same base as --atlas, or integrate would replace the atlas's newer curation with the state's copies"
+            "The state must come from a checkout at the same base as --atlas, or integrate would replace the atlas's newer curation with the state's copies. A start_at batch works only for a gene the atlas does not hold yet (SEARCH always rewrites the gene's literature file, so a state for any other gene differs from the atlas's): start that gene from search, until curator records a state's base"
     }
     return null
 }

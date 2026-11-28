@@ -216,10 +216,11 @@ nextflow_pipeline {
 
     // What a container may see: the atlas and the answer cache, each at its REAL path (curator's scratch roots link to resolved
     // paths) and the cache folder created on the host before the first task. A nested `nextflow run -profile test,docker` (the
-    // outer run only starts the test: nf-test passes `-profile test` itself, and a second `-profile` is refused) writes the
-    // engine's `run` line, with the profile's runOptions, into the first task's `.command.run` before anything runs; the task
-    // then fails (no Docker here, or no such image), and nothing is measured about a container run. Not measured: that
-    // Singularity, Apptainer or Docker accept these binds.
+    // outer run only starts the test: nf-test passes `-profile test` itself, and a second `-profile` is refused) is given a FAKE
+    // `docker` first on its PATH. The fake records the arguments the engine would have received and exits with the status in
+    // `rc` (1 by default), so the test does not depend on the host's engines: a host with a working Docker and a pullable
+    // image (GitHub's runners) would otherwise run the whole pipeline in containers. Measured: the assertions hold whether the
+    // fake exits 1 or 0. Not measured here: that any real engine accepts these binds.
     test("a container profile binds the atlas and the answer cache at their real paths, and the cache folder exists before the first task") {
         when {
             def sheet = { header, row -> def f = new File("$outputDir/in.csv"); f.parentFile.mkdirs(); f.text = "${header}\n${row}\n"; f.toString() }
@@ -241,19 +242,27 @@ nextflow_pipeline {
             def sheet = new File(inner, 'in.csv'); sheet.text = "gene\nGATA4\n"
             def pf = new File(inner, 'params.json')
             pf.text = groovy.json.JsonOutput.toJson([input: sheet.path, atlas: link.path, site_config: "${projectDir}/tests/data/site/fake.yaml".toString(), outdir: new File(inner, 'out-link').path])
+            def bin = new File(inner, 'fakebin'); bin.mkdirs()
+            def record = new File(inner, 'docker-argv.txt')
+            def fake = new File(bin, 'docker')
+            fake.text = "#!/bin/bash\nprintf '%s\\n' \"\$@\" >> '${record.path}'\nexit \"\${FAKE_DOCKER_RC:-1}\"\n"
+            fake.setExecutable(true)
             def cmd = ['nextflow', 'run', "${projectDir}/main.nf", '-profile', 'test,docker', '-c', "${projectDir}/tests/nextflow.config",
                        '-params-file', pf.path, '-work-dir', new File(inner, 'work').path]
-            def p = new ProcessBuilder(cmd*.toString()).directory(inner).redirectErrorStream(true).start()
+            def pb = new ProcessBuilder(cmd*.toString()).directory(inner).redirectErrorStream(true)
+            pb.environment().put('PATH', bin.path + ':' + System.getenv('PATH'))
+            def p = pb.start()
             def out = p.inputStream.text; p.waitFor()
             def realOut = new File(inner, 'real-out').toPath().toRealPath().toString()
             assert realAtlas != link.path
-            def runs = []
-            new File(inner, 'work').eachFileRecurse(groovy.io.FileType.FILES) { if (it.name == '.command.run') { runs << it } }
-            assert runs.size() == 1, out
-            def line = runs[0].readLines().find { it.contains(' run ') && it.contains('-v ') }
-            assert line.contains(" -v ${realAtlas}:${realAtlas}:ro"), line
-            assert line.contains(" -v ${realOut}/answer-cache:${realOut}/answer-cache"), line
-            assert !line.contains('atlas-link') && !line.contains('out-link')
+            assert record.isFile(), out
+            def argv = record.readLines()
+            def at = argv.indexOf("${realAtlas}:${realAtlas}:ro".toString())
+            assert at > 0 && argv[at - 1] == '-v', argv
+            def cache = argv.indexOf("${realOut}/answer-cache:${realOut}/answer-cache".toString())
+            assert cache > 0 && argv[cache - 1] == '-v', argv
+            // no bind names a link (the task's environment may: CHD_PIPELINE_TRACE is the trace file's path as given)
+            assert !argv.findIndexValues { it == '-v' }.any { argv[it + 1].contains('atlas-link') || argv[it + 1].contains('out-link') }
             assert new File("${realOut}/answer-cache").isDirectory()
         }
     }
@@ -280,6 +289,28 @@ nextflow_pipeline {
             assert text.contains("share one base")
             assert text.contains("run each gene separately")
             assert text.contains("--allow_multi_gene_runs")
+        }
+    }
+
+    // A sheet that names ONE gene twice is a duplicate, not a two-gene run: the row checks run first and say so.
+    test("a samplesheet naming one gene twice is refused as a duplicate, not as a two-gene sheet") {
+        when {
+            def sheet = { header, row -> def f = new File("$outputDir/in.csv"); f.parentFile.mkdirs(); f.text = "${header}\n${row}\n"; f.toString() }
+            def csv = sheet('gene', 'GATA4\nGATA4')
+            params {
+                input       = csv
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = "${projectDir}/tests/data/site/fake.yaml"
+                outdir = "$outputDir"
+            }
+        }
+        then {
+            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert workflow.failed
+            assert ran == ['PREFLIGHT']
+            assert text.contains("row 2, column 'gene': 'GATA4' is GATA4, which row 1 already names")
+            assert !text.contains("the samplesheet lists")
         }
     }
 

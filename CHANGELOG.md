@@ -12,6 +12,7 @@ Initial release of chd-atlas/literature-pipeline, created with the [nf-core](htt
 - The whole pipeline: each gene goes from a PubMed search to a proposal package (triage, reading, judging, assembling, a review page, a report). A gene that fails with exit 1 (curator's content failures, and also network outages) is dropped and the run goes on; exit 2 stops the run; `pipeline_info/genes.tsv` lists every gene as packaged, nothing to read or failed, and its `kind` records that treatment, not the cause. A gene whose triage leaves no paper to read finishes as `nothing to read` (its triage decisions are published, no package) and does not stop the run.
 - The triage screen's three routes (`--screen_route ask|llama|cluster`): the site's own backend, a local server in the llama image, or a Slurm job over ssh.
 - `start_at: batch`, from a `state` folder, which is refused at start unless it holds the run folder `--run_id` names and comes from a checkout at the same base as `--atlas`.
+- One gene per run: a samplesheet of more than one gene is refused at start unless `--allow_multi_gene_runs` is set, because the packages of one run share one base and `chd-curator integrate` refuses all but the first.
 - The triage record of every gene, published under `<outdir>/<GENE>/triage/`, and `pipeline_info/curator_version.txt`.
 - `--reviewer`, required: the name the review page shows.
 - `-profile test` runs GATA4 end to end on synthetic data, with no network request from any task.

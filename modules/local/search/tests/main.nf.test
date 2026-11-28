@@ -42,7 +42,7 @@ nextflow_process {
         }
     }
 
-    // The NCBI key never reaches a task. The helper is run here with a key in its environment,
+    // The NCBI key never reaches a network task. The helper is run here with a key in its environment,
     // beside a run without --network, which proves the check can fail.
     test("--network unsets the NCBI key and the recording switch, and --cassette sets the replay folder") {
         def atlas = System.getenv('CHD_ATLAS_ROOT')

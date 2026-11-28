@@ -50,8 +50,9 @@ ASSEMBLE > PLACE > CHECKS > PAGE > PACKAGE > REPORT
 Every gene runs through this chain on its own, with one exception: PACKAGE waits until every gene of the run has finished
 all its model tasks (its answers are grouped across genes first), so no package appears before the run's last model task
 ends. By that grouping (read from `subworkflows/local/finish/main.nf`, not covered by a test), a run that stops before then
-publishes no package at all, and `-resume` recovers (see [docs/usage.md](docs/usage.md#when-a-gene-does-not-finish)). A gene that fails on its own content is dropped and the run
-goes on with the others.
+publishes no package at all, and `-resume` recovers (see [docs/usage.md](docs/usage.md#when-a-gene-does-not-finish)). A gene whose task exits 1 is dropped and the run goes on with the others; a task that exits 2 stops the run
+(see [docs/usage.md](docs/usage.md#when-a-gene-does-not-finish) for what each status can mean: an outage exits 1, and a
+content refusal in `merge` or `assemble` exits 2).
 
 ## Steps
 
@@ -87,7 +88,7 @@ The check compares exactly three columns, per process: **Process**, **Tier label
 | `BLIND_READ` | Capable model | `tier_capable` | no | a second reader's findings, per batch, blind to the first |
 | `MERGE` | Code + fetch (PubMed) | - | yes | gives the first reader's findings their ids and adds their publications (the second reader's are compared, not merged) |
 | `COMPARE` | Code | - | no | compares the two readings; writes the judge's requests for the findings that differ or that only one reader reported |
-| `JUDGE` | Capable model | `tier_capable` | no | settles the findings that differ |
+| `JUDGE` | Capable model | `tier_capable` | no | settles the findings the readers differ on or that only one of them reported |
 | `ASSEMBLE` | Code | - | no | applies the judges' findings and the notation rules to the gene's literature file |
 | `PLACE` | Code + fetch (VariantValidator) | - | yes | normalises variants, one task at a time |
 | `CHECKS` | Code | - | no | checks the quotes and runs the validators |
@@ -124,8 +125,9 @@ The full reference is [docs/usage.md](docs/usage.md); the files a run writes are
    ```
 
    The optional columns are `mode`, `start_at` and `state`. `mode` takes one value, `new`. `start_at` is `search` (the
-   default) or `batch`; `batch` also needs a `state` folder from a checkout at the same base as `--atlas` and `--run_id`
-   naming that state's run folder (both are checked at start; see [docs/usage.md](docs/usage.md#samplesheet-input)).
+   default) or `batch`; `batch` also needs a `state` folder and `--run_id` naming its run folder, and works only for a gene the atlas
+   does not hold yet (the state is checked against the atlas's base at start; any other gene starts from `search`; see
+   [docs/usage.md](docs/usage.md#samplesheet-input)).
    `mode: backfill` is refused at start because curator's
    `assemble` needs `--verifier` for a backfill and the pipeline has no source for that name; `mode: reread` is
    refused because curator's `batch` cannot plan a reread yet; `start_at: judge` is not available because fix rounds
@@ -148,8 +150,9 @@ The full reference is [docs/usage.md](docs/usage.md); the files a run writes are
    executor was not measured: only the local executor was.
 
 4. **Run the pipeline** against an atlas checkout, which it only reads. This command is for a site whose capable roles
-   hold `pass` entries (none does today, see above), and it was not run: no release exists to give to `-r`, and no
-   container run is measured. Without `-profile`, it is a native run, which is the form that passes start-up today.
+   hold `pass` entries (none does today, see above), and it was not run: no release exists to give to `-r`, and the one
+   container run measured did not complete (see [Container profiles](docs/usage.md#container-profiles)). Without `-profile`, it is
+   a native run, which is the form that passes start-up today.
 
    ```bash
    nextflow run chd-atlas/literature-pipeline -r <release> \
@@ -162,8 +165,8 @@ The full reference is [docs/usage.md](docs/usage.md); the files a run writes are
    ```
 
    `-r <release>` pins the pipeline version (the manifest's `defaultBranch` is `dev`). `--reviewer` has no default: the review page names who reviews it, never a
-   guess. Give parameters on the command line or in a `-params-file`, not in a `-c` config file. A container run has
-   not been measured, and it needs the two images to be pullable; see
+   guess. Give parameters on the command line or in a `-params-file`, not in a `-c` config file. The one container run measured
+   (Docker, in CI) did not complete and container runs are not supported; it needs the two images to be pullable; see
    [Container profiles](docs/usage.md#container-profiles).
 
 5. **Try it first with `-profile test`.** It runs one gene (GATA4) from search to a package, natively, on synthetic data,
@@ -201,7 +204,8 @@ each answer maps to once the capable roles hold `pass` entries, which a model ea
 - **Containers.** `-profile singularity` or `-profile apptainer`. Both bind the atlas read-only and the answer cache
   read-write. The images are pinned by digest and pulled from GHCR. The packages are public (measured 2026-11-28T15:16:52Z,
   with no credentials: an anonymous token was granted and the v0.1.1 manifests answered HTTP 200 at the pinned digests), but
-  no pull and no container run of this pipeline has been measured. See
+  the one container run measured (Docker on GitHub's runner, in an nf-test test with the fake site, at c0f551f) ran PREFLIGHT through
+  the triage combine and then `TRIAGE_APPLY` exited 1, cause not diagnosed: container runs are not supported until it is. See
   [Container profiles](docs/usage.md#container-profiles).
 - **Internet.** The processes labelled `network` (`SEARCH`, `TRIAGE_REQUESTS`, `TEXTS`, `MERGE`, `PLACE`) reach
   PubMed, Europe PMC, OpenAlex, VariantValidator and, for `TEXTS`, the DOI resolver and the publishers' own pages

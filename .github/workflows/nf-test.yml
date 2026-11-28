@@ -1,6 +1,6 @@
 name: Run nf-test
-# Native: no container, no conda, no singularity. The GHCR images are public but no pull and no container run of this
-# pipeline has been measured, so CI installs chd-curator and the atlas the way tests/with-test-home.sh and the tests expect
+# Native: no container, no conda, no singularity. The GHCR images are public, but the one container run measured (Docker, inside a test, at c0f551f) did not complete and container
+# runs are not supported, so CI installs chd-curator and the atlas the way tests/with-test-home.sh and the tests expect
 # (.github/actions/native-env). The template's docker/conda/singularity matrix is replaced by this one.
 # `pull_request`, `release` and the NXF_VER matrix are what `nf-core pipelines lint` (actions_nf_test) requires of this file.
 on:

@@ -77,8 +77,8 @@ A gene that was packaged (GATA4 here) has these files, 69 in all (the 5 of its t
 `package.json` records the atlas the run started from. `chd-curator integrate` refuses a package whose base no longer matches
 the atlas it is given, so a package made from an atlas that has since changed is not integrated by mistake. That holds for a
 run that starts from the atlas (`start_at: search`), and for `start_at: batch` only because the pipeline refuses, at start, a
-state whose `curation/publications.yaml` and `curation/.id_registry.yaml` differ from `--atlas`'s or whose literature file is
-not the atlas's or absent from it (see [samplesheet input](usage.md#samplesheet-input)). When a run is resumed after the atlas
+state whose `curation/publications.yaml` and `curation/.id_registry.yaml` differ from `--atlas`'s, or whose literature file
+the atlas holds in another form (a file the atlas lacks is accepted; see [samplesheet input](usage.md#samplesheet-input)). When a run is resumed after the atlas
 changed, every task of the gene runs again from `BASE`, and `package.json` carries the new base. **This is why a run is limited to one
 gene**: the packages of one run share one base, so after the first is integrated `chd-curator integrate` refuses the others
 (MERGE also numbers every gene's findings from the one counter the run started with, so their ids overlap and the refusal is
@@ -143,7 +143,7 @@ fails, and a stage that scores the screen against a gold needs exactly these fil
 - `decisions.round-0.json`, `-1.json` and `-2.json`: what the combine step decided after the screen alone (round 0), after
   the first check (round 1) and after the follow-up (round 2). Each lists the hits still `awaiting_check` and the
   `decisions` made, with the tier that made each. A round exists only if the one before it owed a check, and **the highest
-  round that exists is the one that was applied**. A shadowed screen decides nothing in round 0.
+  round that exists is the last one the combine ran, which `TRIAGE_APPLY` read if the gene got that far** (a gene that failed at a check or at apply has the record of the rounds it reached). A shadowed screen decides nothing in round 0.
 
 In the GATA4 run all 18 hits have a screen answer, the check answered 9 of them, and rounds 0 and 1 exist.
 
@@ -208,9 +208,9 @@ the run exits 0. See [When a gene does not finish](usage.md#when-a-gene-does-not
     - A `nothing to read` gene finished: all of its triaged hits were excluded (or every included paper is already cited),
       so curator's `batch` has no paper to plan, and the gene has no package. Its process is `BATCH`, and its other
       columns are `-`.
-    - A `failed` gene has one row per failed process: `kind` is `content` (the process exited 1: the gene's own content,
-      the rest of the run went on; every exit 1 is classed this way, whatever caused it) or `infrastructure` (anything
-      else, which stops the run), `exit` the exit status and `work_dir` the task's folder. A gene the run never finished
+    - A `failed` gene has one row per failed process: `kind` records how the task was treated, not what caused it: `content` (the process exited 1: the gene was dropped and the
+      rest of the run went on; a PubMed or gateway outage exits 1 too) or `infrastructure` (anything else, which stops the run;
+      curator's `merge` and `assemble` exit 2 for a content refusal of one gene, which is recorded here), `exit` the exit status and `work_dir` the task's folder. A gene the run never finished
       (it stopped first) is `failed` with `-` for the process and `infrastructure`.
     - The `packaged` and `nothing to read` lists are read when the run reaches its end, so any stop before then (a stop during
       `PACKAGE` or `REPORT`, one gene's exit 2, a Ctrl-C) lists as `failed` a gene whose package was already published; a

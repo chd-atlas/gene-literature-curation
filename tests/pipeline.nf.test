@@ -87,6 +87,42 @@ nextflow_pipeline {
         }
     }
 
+    // The escalation site makes the first check include an audited exclusion, so a follow-up check round runs (tests/data/e2e/README.md);
+    // the cassette has no answer for the changed included set, so the gene stops after triage (TEXTS exits 1: a content failure). The
+    // record is published all the same, and the second round's files must have names of their own: a name shared with round 1
+    // would overwrite the first round's record and pass every other test.
+    test("a follow-up check round publishes its own files beside the first round's") {
+        when {
+            def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene\nGATA4\n"
+            params {
+                input           = sheet.toString()
+                atlas           = System.getenv('CHD_ATLAS_ROOT')
+                site_config     = "${projectDir}/tests/data/e2e/site/escalation.GATA4.yaml"
+                reviewer        = 'Synthetic Test Reviewer'
+                run_id          = 'r1'
+                run_on          = '2026-01-15'
+                batch_budget_kb = 1
+                http_cassette   = "${projectDir}/tests/data/e2e/cassette"
+                outdir          = "$outputDir"
+            }
+        }
+        then {
+            def triage = new File("$outputDir/GATA4/triage")
+            assert triage.list().sort() == ['GATA4.triage-check-1.answers.jsonl', 'GATA4.triage-check-2.answers.jsonl', 'GATA4.triage-screen.answers.jsonl',
+                'decisions.round-0.json', 'decisions.round-1.json', 'decisions.round-2.json', 'triage-requests.jsonl']
+            def rows = { String n -> new File(triage, n).readLines().findAll { it.trim() } }
+            def keys = { String n -> rows(n).collect { new groovy.json.JsonSlurper().parseText(it).key } }
+            def j = { String n -> new groovy.json.JsonSlurper().parseText(new File(triage, n).text) }
+            // the follow-up asks only what round 1 still owed, and the rounds' decisions differ
+            def owed1 = j('decisions.round-1.json').awaiting_check
+            assert owed1.size() > 0
+            assert keys('GATA4.triage-check-2.answers.jsonl').sort() == owed1.sort()
+            assert keys('GATA4.triage-check-1.answers.jsonl') != keys('GATA4.triage-check-2.answers.jsonl')
+            assert new File(triage, 'decisions.round-1.json').text != new File(triage, 'decisions.round-2.json').text
+            assert new File(triage, 'decisions.round-0.json').text != new File(triage, 'decisions.round-1.json').text
+        }
+    }
+
     test("NKX2-5 on its shadow site is packaged: one batch, no judge") {
         def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'NKX2-5']*.toString().execute().text)
         when {
