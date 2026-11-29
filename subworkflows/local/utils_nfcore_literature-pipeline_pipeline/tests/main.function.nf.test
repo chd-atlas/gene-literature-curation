@@ -229,4 +229,166 @@ nextflow_function {
             assert function.result == [ error: "row 2, column 'gene': 'BBB' was not resolved by the atlas" ]
         }
     }
+
+    // Each case builds its folders under a fresh temporary folder.
+    test("checkOutdir: a run that is not a resume is refused, naming the folder, and moves nothing") {
+        function "checkOutdir"
+        when {
+            function {
+                """
+                def out = java.nio.file.Files.createTempDirectory('outdir')
+                java.nio.file.Files.createDirectories(out.resolve('GATA4'))
+                java.nio.file.Files.write(out.resolve('GATA4/package.json'), 'x'.bytes)
+                input[0] = [ 'GATA4', 'NKX2-5' ]
+                input[1] = out.toString()
+                input[2] = false
+                input[3] = '20260101T000000Z'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.error.contains("/GATA4/ holds an earlier run's results")
+            assert !function.result.error.contains('NKX2-5')
+            assert function.result.error.contains('or give another --outdir')
+            assert !function.result.containsKey('moved')
+        }
+    }
+
+    test("checkOutdir: a resume moves the folder to superseded/<start>/<gene>, creating the parents, and deletes nothing") {
+        function "checkOutdir"
+        when {
+            function {
+                """
+                def out = java.nio.file.Files.createTempDirectory('outdir')
+                java.nio.file.Files.createDirectories(out.resolve('GATA4/run'))
+                java.nio.file.Files.write(out.resolve('GATA4/run/a.txt'), 'x'.bytes)
+                input[0] = [ 'GATA4', 'NKX2-5' ]
+                input[1] = out.toString()
+                input[2] = true
+                input[3] = '20260101T000000Z'
+                """
+            }
+        }
+        then {
+            assert function.success
+            def moved = function.result.moved
+            assert moved.size() == 1
+            def root = new File(moved[0][0]).parentFile
+            assert moved[0][0] == new File(root, 'GATA4').toString()
+            assert moved[0][1] == new File(root, 'superseded/20260101T000000Z/GATA4').toString()
+            assert !new File(moved[0][0]).exists()
+            assert new File(moved[0][1], 'run/a.txt').text == 'x'
+        }
+    }
+
+    test("checkOutdir: a resume refuses when the destination exists, naming both paths, and moves nothing") {
+        function "checkOutdir"
+        when {
+            function {
+                """
+                def out = java.nio.file.Files.createTempDirectory('outdir')
+                java.nio.file.Files.createDirectories(out.resolve('GATA4'))
+                java.nio.file.Files.createDirectories(out.resolve('NKX2-5'))
+                java.nio.file.Files.createDirectories(out.resolve('superseded/20260101T000000Z/NKX2-5'))
+                input[0] = [ 'GATA4', 'NKX2-5' ]
+                input[1] = out.toString()
+                input[2] = true
+                input[3] = '20260101T000000Z'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.error.contains('/NKX2-5 to ')
+            assert function.result.error.contains('/superseded/20260101T000000Z/NKX2-5, which already exists')
+            def root = new File(function.result.error.substring(function.result.error.indexOf('move ') + 5, function.result.error.indexOf('/NKX2-5 to ')))
+            assert new File(root, 'GATA4').isDirectory()
+        }
+    }
+
+    test("checkOutdir: no folder for any gene means nothing to refuse or move, on a resume or not") {
+        function "checkOutdir"
+        when {
+            function {
+                """
+                input[0] = [ 'GATA4' ]
+                input[1] = java.nio.file.Files.createTempDirectory('outdir').toString()
+                input[2] = false
+                input[3] = '20260101T000000Z'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == [ moved: [] ]
+        }
+    }
+
+    // `start_at: batch` compares the state's text folders with the atlas's (curator's base digests each of them).
+    // The state and the atlas are built here: the two global files byte-identical, one run folder, the gene's literature file absent.
+    test("checkStateFolder: a text folder the state shares with the atlas must be an identical tree; one the atlas lacks is accepted") {
+        function "checkStateFolder"
+        when {
+            function {
+                """
+                def tmp = java.nio.file.Files.createTempDirectory('state')
+                def put = { String rel, String text -> def f = tmp.resolve(rel); java.nio.file.Files.createDirectories(f.parent); java.nio.file.Files.write(f, text.bytes) }
+                ['atlas', 'state'].each { side ->
+                    put(side + '/curation/publications.yaml', 'p')
+                    put(side + '/curation/.id_registry.yaml', 'r')
+                }
+                java.nio.file.Files.createDirectories(tmp.resolve('state/local/literature/runs/GATA4/r1'))
+                // identical in both
+                put('atlas/local/literature/texts/1/abstract.txt', 'same'); put('state/local/literature/texts/1/abstract.txt', 'same')
+                // one byte changed
+                put('atlas/local/literature/texts/2/abstract.txt', 'old'); put('state/local/literature/texts/2/abstract.txt', 'olx')
+                // one extra file in the state
+                put('atlas/local/literature/texts/3/abstract.txt', 'same'); put('state/local/literature/texts/3/abstract.txt', 'same'); put('state/local/literature/texts/3/extra.txt', 'e')
+                // the atlas lacks it
+                put('state/local/literature/texts/4/abstract.txt', 'new')
+                input[0] = 1
+                input[1] = 'GATA4'
+                input[2] = tmp.resolve('state')
+                input[3] = 'r1'
+                input[4] = tmp.resolve('atlas')
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.contains("local/literature/texts/2 differs from --atlas's")
+            assert function.result.contains("local/literature/texts/3 differs from --atlas's")
+            assert !function.result.contains('local/literature/texts/1')
+            assert !function.result.contains('local/literature/texts/4')
+        }
+    }
+
+    test("checkStateFolder: state text folders that are identical, or absent from the atlas, are accepted") {
+        function "checkStateFolder"
+        when {
+            function {
+                """
+                def tmp = java.nio.file.Files.createTempDirectory('state')
+                def put = { String rel, String text -> def f = tmp.resolve(rel); java.nio.file.Files.createDirectories(f.parent); java.nio.file.Files.write(f, text.bytes) }
+                ['atlas', 'state'].each { side ->
+                    put(side + '/curation/publications.yaml', 'p')
+                    put(side + '/curation/.id_registry.yaml', 'r')
+                }
+                java.nio.file.Files.createDirectories(tmp.resolve('state/local/literature/runs/GATA4/r1'))
+                put('atlas/local/literature/texts/1/abstract.txt', 'same'); put('state/local/literature/texts/1/abstract.txt', 'same')
+                put('state/local/literature/texts/4/abstract.txt', 'new')
+                input[0] = 1
+                input[1] = 'GATA4'
+                input[2] = tmp.resolve('state')
+                input[3] = 'r1'
+                input[4] = tmp.resolve('atlas')
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
 }

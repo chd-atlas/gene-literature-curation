@@ -49,6 +49,14 @@ workflow CHDATLAS_LITERATURE_PIPELINE {
 workflow {
 
     main:
+    // The first thing a run does: delete the two files an earlier run in the same --outdir left in pipeline_info, so
+    // a run that a schema refuses (before any workflow code below runs) does not read as that earlier run's outcome.
+    // The error strategy appends to failed_tasks.tsv as the run goes, and the end of the run writes genes.tsv.
+    if (params.outdir) {
+        file("${params.outdir}/pipeline_info/genes.tsv").delete()
+        file("${params.outdir}/pipeline_info/failed_tasks.tsv").delete()
+    }
+
     //
     // SUBWORKFLOW: Run initialisation tasks
     //

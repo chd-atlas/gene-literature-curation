@@ -82,4 +82,46 @@ nextflow_pipeline {
             assert package3.base.findAll { k, v -> k != 'curation/publications.yaml' } == package1.base.findAll { k, v -> k != 'curation/publications.yaml' }
         }
     }
+
+    // The reviewer's case E1b: run 1 packages NKX2-5, then the same command is resumed with a site that leaves the gene nothing to
+    // read. Before the move, the earlier package (package.json, proposal/, review.html, report.*) stayed in <outdir>/NKX2-5/ beside the
+    // new outcome, and `chd-curator integrate` took it. Now the resume moves the folder to <outdir>/superseded/<start>/NKX2-5/
+    // before BASE, and the cached tasks publish into the emptied place. Run 2 is a nested `nextflow run -resume` in run 1's launch folder.
+    test("a resume that ends the gene as nothing to read moves the earlier package to superseded/, so the gene's folder holds only the new outcome") {
+        when {
+            def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene\nNKX2-5\n"
+            params {
+                input           = sheet.toString()
+                atlas           = System.getenv('CHD_ATLAS_ROOT')
+                site_config     = "${projectDir}/tests/data/e2e/site/shadow.NKX2-5.yaml"
+                reviewer        = 'Synthetic Test Reviewer'
+                run_id          = 'r1'
+                run_on          = '2026-01-15'
+                batch_budget_kb = 1
+                http_cassette   = "${projectDir}/tests/data/e2e/cassette"
+                outdir          = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File("$outputDir/NKX2-5/package.json").exists()
+            def cmd = ['nextflow', 'run', "${projectDir}/main.nf", '-resume', '-profile', 'test', '-c', "${projectDir}/tests/nextflow.config",
+                       '-params-file', "${metaDir}/params.json", '--site_config', "${projectDir}/tests/data/e2e/site/nothing.NKX2-5.yaml",
+                       '-work-dir', "${launchDir}/work"]
+            def p = new ProcessBuilder(cmd*.toString()).directory(new File(launchDir.toString())).redirectErrorStream(true).start()
+            def out = p.inputStream.text; p.waitFor()
+            assert p.exitValue() == 0, out
+            assert out.contains('moved ') && out.contains('superseded')
+            assert new File("$outputDir/pipeline_info/genes.tsv").readLines()*.split('\t', -1)*.toList() == [
+                ['gene', 'status', 'process', 'kind', 'exit', 'work_dir'], ['NKX2-5', 'nothing to read', 'BATCH', '-', '-', '-']]
+            // the gene's folder lists exactly the nothing-to-read outcome's entries: none of the earlier package's
+            def gene = new File("$outputDir/NKX2-5")
+            assert gene.list().sort() == ['base.json', 'curation', 'local', 'nothing-to-read.txt', 'triage']
+            ['package.json', 'proposal', 'review.html', 'report.json', 'report.md'].each { f -> assert !new File(gene, f).exists(), f }
+            // and the earlier package is kept, under the run's start time
+            def moved = new File("$outputDir/superseded").listFiles().toList()
+            assert moved.size() == 1 && moved[0].name ==~ /\d{8}T\d{6}Z/
+            assert new File(moved[0], 'NKX2-5/package.json').exists()
+        }
+    }
 }

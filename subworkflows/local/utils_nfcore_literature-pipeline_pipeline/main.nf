@@ -184,6 +184,52 @@ def checkRows(rows, preflight, run_id, atlas, allow_multi = false) {
 }
 
 //
+// What `--outdir` already holds for each gene of the run (genes: the approved symbols). Every gene's results are
+// published into `<outdir>/<gene>/`, and a folder an earlier run left there would sit beside this run's outcome:
+// a package, `proposal/` and `package.json` of an earlier run next to a gene that now has nothing to read, and
+// `chd-curator integrate` could take the earlier package. A run that is not a `-resume` is refused when any
+// such folder exists. A `-resume` moves it to `<outdir>/superseded/<started>/<gene>/` (cached tasks publish
+// their outputs again into the emptied place) and never deletes it. `started` is the run's start time in UTC,
+// `yyyyMMdd'T'HHmmss'Z'`. Nothing is moved unless every destination is free. Returns [ error: <message> ] or
+// [ moved: [ [ from, to ], ... ] ] (empty when there was nothing to move); the caller throws the message and logs
+// one warning per move (see checkRows for why the caller throws).
+//
+def checkOutdir(genes, outdir, resumed, started) {
+    def root = java.nio.file.Paths.get(outdir.toString())
+    def held = genes.findAll { gene -> java.nio.file.Files.exists(root.resolve(gene.toString())) }
+    if (!held) {
+        return [ moved: [] ]
+    }
+    if (!resumed) {
+        def names = held.collect { gene -> "${root.resolve(gene.toString())}/".toString() }.join(', ')
+        return [ error: "${names} holds an earlier run's results: this run would publish beside them, and `chd-curator integrate` could take the earlier package. Integrate or move ${held.size() > 1 ? 'those folders' : 'that folder'}, or give another --outdir" ]
+    }
+    def plan = held.collect { gene -> [ root.resolve(gene.toString()), root.resolve('superseded').resolve(started.toString()).resolve(gene.toString()) ] }
+    def taken = plan.find { pair -> java.nio.file.Files.exists(pair[1]) }
+    if (taken) {
+        return [ error: "this -resume would move ${taken[0]} to ${taken[1]}, which already exists. Move or integrate one of them" ]
+    }
+    def moved = []
+    def failure = null
+    plan.each { pair ->
+        if (failure) {
+            return
+        }
+        try {
+            java.nio.file.Files.createDirectories(pair[1].getParent())
+            java.nio.file.Files.move(pair[0], pair[1])
+            moved << [ pair[0].toString(), pair[1].toString() ]
+        } catch (Exception e) {
+            failure = "this -resume could not move ${pair[0]} to ${pair[1]} (${e.getClass().getName()}); nothing was deleted. Move that folder yourself, or give another --outdir"
+        }
+    }
+    if (failure) {
+        return [ error: failure ]
+    }
+    return [ moved: moved ]
+}
+
+//
 // The Nextflow secret each model role's process receives, as PREFLIGHT read it from the site with
 // curator's own loader: role -> key name, for the roles whose backend names a key. A claude_code
 // role is given none. The `secret` directives in conf/modules.config read this from `meta` and
@@ -203,7 +249,8 @@ def keyEnv(roles) {
 // in place of the atlas's, and the proposal's recorded base is the atlas's, so a state from an older or
 // newer checkout would pass integrate's base check while replacing the atlas's newer curation (approvals,
 // the registry's counter, other genes' publications). The two global files must be byte-identical to the
-// atlas's, and the gene's literature file must be absent from the atlas or byte-identical to the state's.
+// atlas's, the gene's literature file must be absent from the atlas or byte-identical to the state's, and each
+// text folder the state holds must be absent from the atlas or an identical tree (sameTree).
 //
 def checkStateFolder(n, approved, state, run_id, atlas) {
     def lit   = state.resolve('curation/literature')
@@ -246,11 +293,49 @@ def checkStateFolder(n, approved, state, run_id, atlas) {
     if (inAtlas.isFile() && (!inState.isFile() || sha256Hex(inState) != sha256Hex(inAtlas))) {
         differing << literature
     }
-    if (differing) {
-        return "row ${n}, column 'state': ${state} is not at the same base as --atlas ${atlas}: these files differ from the atlas's (or one side lacks them): ${differing.join(', ')}. " +
-            "The state must come from a checkout at the same base as --atlas, or integrate would replace the atlas's newer curation with the state's copies. A start_at batch works only for a gene the atlas does not hold yet (SEARCH always rewrites the gene's literature file, so a state for any other gene differs from the atlas's): start that gene from search, until curator records a state's base"
+    // curator's base also digests every text folder: a state's folder must be identical to the atlas's folder of the
+    // same name (the same files, byte for byte), or absent from the atlas. Otherwise the package would carry the state's
+    // text under the atlas's recorded digest, and integrate would replace the atlas's newer text with it.
+    def textsRoot = state.resolve('local/literature/texts')
+    def differingTexts = []
+    if (textsRoot.isDirectory()) {
+        textsRoot.listFiles().findAll { x -> x.isDirectory() }.sort { x -> x.name }.each { folder ->
+            def name   = "local/literature/texts/${folder.name}".toString()
+            def theirs = atlas.resolve(name)
+            if (theirs.isDirectory() && !sameTree(folder, theirs)) {
+                differingTexts << name
+            }
+        }
+    }
+    if (differing || differingTexts) {
+        def parts = []
+        if (differing) {
+            parts << "these files differ from the atlas's (or one side lacks them): ${differing.join(', ')}".toString()
+        }
+        differingTexts.each { name -> parts << "${name} differs from --atlas's".toString() }
+        return "row ${n}, column 'state': ${state} is not at the same base as --atlas ${atlas}: ${parts.join('; ')}. " +
+            "The state must come from a checkout at the same base as --atlas, or integrate would replace the atlas's newer curation (or text) with the state's copies. A start_at batch works only for a gene the atlas does not hold yet (SEARCH always rewrites the gene's literature file, so a state for any other gene differs from the atlas's): start that gene from search, until curator records a state's base"
     }
     return null
+}
+
+//
+// Whether two folders are identical trees: the same relative file paths, and every file byte-identical. Symbolic
+// links are followed and mtimes are ignored.
+//
+def sameTree(a, b) {
+    def mine   = treeFiles(a)
+    def theirs = treeFiles(b)
+    return mine.keySet() == theirs.keySet() && mine.every { rel, f -> sha256Hex(f) == sha256Hex(theirs[rel]) }
+}
+
+//
+// The files under a folder, by path relative to it (symbolic links followed).
+//
+def treeFiles(dir) {
+    def found = [:]
+    dir.eachFileRecurse(groovy.io.FileType.FILES) { f -> found[dir.relativize(f).toString()] = f }
+    return found
 }
 
 //

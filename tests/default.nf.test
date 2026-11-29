@@ -397,4 +397,57 @@ nextflow_pipeline {
             assert text.contains("ZIC3")
         }
     }
+
+    // An --outdir an earlier run published into: its gene folder would sit beside this run's outcome, and integrate could
+    // take the earlier package. A run that is not a -resume is refused before BASE, and the folder is not touched.
+    test("a run that is not a resume is refused when --outdir already holds the gene's folder, and the folder stays as it was") {
+        when {
+            def sheet = { header, row -> def f = new File("$outputDir/in.csv"); f.parentFile.mkdirs(); f.text = "${header}\n${row}\n"; f.toString() }
+            def csv = sheet('gene', 'GATA4')
+            new File("$outputDir/GATA4").mkdirs()
+            new File("$outputDir/GATA4/package.json").text = 'an earlier run\'s package\n'
+            params {
+                input       = csv
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = "${projectDir}/tests/data/site/fake.yaml"
+                outdir = "$outputDir"
+            }
+        }
+        then {
+            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert workflow.failed
+            assert ran == ['PREFLIGHT']
+            assert text.contains("${outputDir}/GATA4/ holds an earlier run's results")
+            assert text.contains("`chd-curator integrate` could take the earlier package")
+            assert text.contains("or give another --outdir")
+            assert new File("$outputDir/GATA4/package.json").text == 'an earlier run\'s package\n'
+            assert !new File("$outputDir/superseded").exists()
+        }
+    }
+
+    // A refusal by the schemas comes before any workflow code: the two files an earlier run left in pipeline_info must
+    // already be gone, so a refused run is never read as that earlier run's outcome.
+    test("a run a schema refuses deletes an earlier run's genes.tsv and failed_tasks.tsv") {
+        when {
+            def sheet = { header, row -> def f = new File("$outputDir/in.csv"); f.parentFile.mkdirs(); f.text = "${header}\n${row}\n"; f.toString() }
+            def csv = sheet('gene,mode', 'GATA4,backfill')
+            new File("$outputDir/pipeline_info").mkdirs()
+            new File("$outputDir/pipeline_info/genes.tsv").text = "gene\tstatus\nGATA4\tpackaged\t-\t-\t-\t-\n"
+            new File("$outputDir/pipeline_info/failed_tasks.tsv").text = "GATA4\tTEXTS\t1\tcontent\t/work/x\n"
+            params {
+                input       = csv
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = "${projectDir}/tests/data/site/fake.yaml"
+                outdir = "$outputDir"
+            }
+        }
+        then {
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert workflow.failed
+            assert text.contains("Validation of pipeline parameters failed")
+            assert !new File("$outputDir/pipeline_info/genes.tsv").exists()
+            assert !new File("$outputDir/pipeline_info/failed_tasks.tsv").exists()
+        }
+    }
 }

@@ -15,7 +15,7 @@ include { TRIAGE_CHECK           } from '../modules/local/triage_check'
 include { EXTRACT                } from '../modules/local/extract'
 include { BLIND_READ             } from '../modules/local/blind_read'
 include { JUDGE                  } from '../modules/local/judge'
-include { checkRows; checkSite; roleProcesses; simpleName; secretDefined; runId; atlasHead; sha256Hex; genesSummary; sharedBaseWarning } from '../subworkflows/local/utils_nfcore_literature-pipeline_pipeline'
+include { checkRows; checkSite; roleProcesses; simpleName; secretDefined; runId; atlasHead; sha256Hex; genesSummary; sharedBaseWarning; checkOutdir } from '../subworkflows/local/utils_nfcore_literature-pipeline_pipeline'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -35,8 +35,7 @@ workflow LITERATURE_PIPELINE {
     def sheet_done = null       // set once by a subscribe below, read by onComplete
     def packaged_done = null
     def nothing_done = null     // genes with no paper to read
-    // each run records its own failures: the file base.config's error strategy appends to
-    file("${outdir}/pipeline_info/failed_tasks.tsv").delete()
+    // (an earlier run's genes.tsv and failed_tasks.tsv are deleted in main.nf, before the schemas are checked)
 
     // The atlas is made absolute once, with symbolic links resolved (the path a container binds), and passed
     // everywhere as a value, never staged.
@@ -69,6 +68,8 @@ workflow LITERATURE_PIPELINE {
     }
 
     // The checks that need preflight.json, then one BASE per gene
+    def resumed = workflow.resume
+    def started = workflow.start.withOffsetSameInstant(java.time.ZoneOffset.UTC).format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'"))
     def ch_checked = ch_samplesheet
         .collect(flat: false)
         .map { rows -> [ rows ] }
@@ -83,6 +84,15 @@ workflow LITERATURE_PIPELINE {
             def refusal = checkSite(preflight, modelLabels, nextflow.Global.session.config, 'CHDATLAS_LITERATURE_PIPELINE:LITERATURE_PIPELINE', { name -> secretDefined(name) }, System.getenv('NXF_EXECUTOR'))
             if (refusal) {
                 throw new nextflow.exception.AbortOperationException(refusal)
+            }
+            // last, so a run these checks refuse moves nothing: what --outdir already holds for these genes is
+            // refused, or on a -resume moved aside (never deleted)
+            def held = checkOutdir(checked.rows.collect { row -> row[0].gene }, outdir, resumed, started)
+            if (held.error) {
+                throw new nextflow.exception.AbortOperationException(held.error)
+            }
+            held.moved.each { pair ->
+                log.warn "moved ${pair[0]} (an earlier attempt's results) to ${pair[1]}; this run publishes its own"
             }
             checked.rows
         }
