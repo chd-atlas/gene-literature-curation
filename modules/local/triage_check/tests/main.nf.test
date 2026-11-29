@@ -1,0 +1,73 @@
+// Needs CHD_ATLAS_ROOT (an atlas checkout) and the curator venv's bin on PATH.
+// Every paper, hit and answer here is synthetic (tests/data/synthetic/README.md).
+
+nextflow_process {
+
+    name "Test Process TRIAGE_CHECK"
+    script "../main.nf"
+    process "TRIAGE_CHECK"
+    config "./nextflow.config"
+    tag "modules"
+    tag "modules_local"
+    tag "triage_check"
+
+    // meta.shadow is true here and must not reach ask: curator exits 2 for --shadow on any role
+    // but the screen, so a process that passed it would fail.
+    test("answers every request, an unrecorded hit as an error row, and never asks with --shadow") {
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        when {
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/requests/triage-check.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file('${dir}/site.yaml')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.success
+            def out = process.out.answers[0]
+            assert out[1].endsWith('/TBX5.triage-check.answers.jsonl')
+            def rows = new File(out[1]).readLines().collect { new groovy.json.JsonSlurper().parseText(it) }
+            assert rows*.key == ['PMID:91000002', 'PMID:91000004', 'PMID:91000003']
+            assert rows[0].parsed.decision == 'included'
+            assert rows[1].parsed.decision == 'excluded'
+            assert rows[2].error.contains('no recorded answer')
+            // the validated answers reach the cache the process was given, one entry per answered request: a task that dropped
+            // --cache would leave the cache empty and every test above would still pass
+            def entries = new File("${dir}/cache").exists() ? new File("${dir}/cache").listFiles().collectMany { it.isDirectory() ? it.listFiles().toList() : [it] } : []
+            assert entries.size() > 0 && entries.size() == rows.findAll { it.parsed }.size()
+            assert process.stdout.any { it.contains('answered 2') && it.contains('failed 1 (PMID:91000003)') }
+            assert !process.stdout.any { it.contains('shadow') }
+        }
+    }
+
+    // This pins only that `task.ext.prefix` names the answers file; prefix.config is this test's own. No production config sets
+    // ext.prefix: production keeps the two check rounds apart by `publishDir saveAs` (conf/modules.config), which
+    // tests/pipeline.nf.test pins ("a follow-up check round publishes its own files beside the first round's").
+    test("task.ext.prefix names the answers file") {
+        config "./prefix.config"
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        when {
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: false, run_id: 'r1'], file('${dir}/requests/triage-check.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file('${dir}/site.yaml')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.success
+            assert process.out.answers[0][1].endsWith('/TBX5.triage-check.round2.answers.jsonl')
+        }
+    }
+}

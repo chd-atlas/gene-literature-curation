@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Run curator commands in a scratch root and export the state they leave: the one place the
+# `scratch-root`, command, `export-state` sequence lives, so no module repeats it.
+#
+#   in-scratch-root --atlas <atlas> --gene <gene> [--state <folder>]...
+#                   [--run <run> --dest <state folder>] [--network] [--cassette <folder>]
+#                   -- <command...> [:: <command...>]...
+#
+# The scratch root is ./root. Every command after `--` runs in the task directory, in order, and
+# names `root` itself (`--root root`); `::` separates commands. With --run and --dest the state is
+# exported to <dest> after the last command. Without them nothing is exported (a reading step).
+# With --network the NCBI key and the HTTP recording switch are unset (the NCBI key never
+# reaches a network task); --cassette points curator's HTTP replay at a folder, for tests only.
+# The atlas code runs from <atlas>/src; a CHD_ATLAS_CLI already in the environment is kept.
+# The exit status is the failing command's own (curator's 1 is mostly content and 2 mostly usage; merge, assemble and
+# batch also exit 2 on content).
+set -euo pipefail
+
+atlas="" gene="" run="" dest="" network="" cassette=""
+states=()
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --atlas)    atlas="$2"; shift 2 ;;
+    --gene)     gene="$2"; shift 2 ;;
+    --run)      run="$2"; shift 2 ;;
+    --dest)     dest="$2"; shift 2 ;;
+    --state)    states+=(--state "$2"); shift 2 ;;
+    --network)  network=1; shift ;;
+    --cassette) cassette="$2"; shift 2 ;;
+    --)         shift; break ;;
+    *) echo "in-scratch-root: unknown argument $1" >&2; exit 2 ;;
+  esac
+done
+[ -n "$atlas" ] && [ -n "$gene" ] || { echo "in-scratch-root: --atlas and --gene are required" >&2; exit 2; }
+[ -z "$dest" ] || [ -n "$run" ] || { echo "in-scratch-root: --dest needs --run" >&2; exit 2; }
+[ "$#" -gt 0 ] || { echo "in-scratch-root: no command after --" >&2; exit 2; }
+
+export PYTHONPATH="$atlas/src" CHD_ATLAS_SRC="$atlas/src"
+export CHD_ATLAS_CLI="${CHD_ATLAS_CLI:-$atlas/.venv/bin/chd-atlas}"
+if [ -n "$network" ]; then unset NCBI_API_KEY CHD_CURATOR_HTTP_RECORD; fi
+if [ -n "$cassette" ]; then export CHD_CURATOR_HTTP_CASSETTE="$cassette"; fi
+
+chd-curator scratch-root --atlas "$atlas" --dest root --gene "$gene" "${states[@]}"
+
+cmd=()
+for arg in "$@" "::"; do
+  if [ "$arg" = "::" ]; then
+    [ "${#cmd[@]}" -gt 0 ] || { echo "in-scratch-root: an empty command" >&2; exit 2; }
+    "${cmd[@]}"
+    cmd=()
+  else
+    cmd+=("$arg")
+  fi
+done
+
+if [ -n "$dest" ]; then
+  chd-curator export-state --root root --gene "$gene" --run "$run" --dest "$dest"
+fi

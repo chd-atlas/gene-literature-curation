@@ -1,0 +1,211 @@
+// Needs CHD_ATLAS_ROOT (an atlas checkout at the pin of tests/data/e2e), the curator venv's bin on PATH and the
+// scratch Nextflow home of tests/with-test-home.sh. The sites are the synthetic ones of tests/data/e2e/site (the
+// `fake` backend answers each request by key; nothing is sent anywhere). PMID lists come from the spec at test time.
+// nf-test closures cannot see top-level helpers, so each test carries its own few lines.
+
+nextflow_workflow {
+
+    name "Test Workflow TRIAGE"
+    script "../main.nf"
+    workflow "TRIAGE"
+    config "./nextflow.config"
+    tag "subworkflows"
+    tag "subworkflows_local"
+    tag "triage"
+
+    test("in shadow the check decides every hit: nothing is left pending and every PMID of the scenario is decided") {
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def trace = { -> new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> def c = l.split('\t', -1); [name: c[3], status: c[4], exit: c[5] == '-' ? null : (c[5] as Integer)] } }
+        def dir = File.createTempDir()
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
+        when {
+            workflow {
+                """
+                input[0] = channel.of([[gene: 'GATA4', typed: 'GATA4', mode: 'new', fields: null, start_at: 'search', run_id: '${spec.run}', shadow: true, base: 'b', key_env: [:]], []])
+                input[1] = '${atlas}'
+                input[2] = file('${projectDir}/tests/data/e2e/site/shadow.GATA4.yaml')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert workflow.success
+            def state = workflow.out.state[0][1].toString()
+            def lit = new File(state, 'curation/literature/GATA4.yaml').text
+            def entries = (lit =~ /- pmid: PMID:(\d+)\n\s+search: \d+\n\s+decision: (\w+)/).collect { [it[1] as Long, it[2]] }
+            assert entries*.getAt(0).sort() == spec.pmids
+            assert !entries.any { it[1] == 'pending' }
+            assert entries.findAll { it[1] == 'included' }*.getAt(0).sort() == spec.included
+            // what the combine last read: the check decided every hit it answered
+            def d = new groovy.json.JsonSlurper().parseText(new File(workflow.out.decisions[0][1].toString()).text)
+            assert d.shadow == true && d.awaiting_check == [] && d.decisions.size() == spec.pmids.size()
+            assert d.decisions.values()*.tier.unique() == ['check']
+            // one screen, one check round: shadow owes the check every hit, so no follow-up ran
+            def names = trace()*.name
+            assert names.count { it.contains('TRIAGE_SCREEN') } == 1
+            assert names.count { it.contains('TRIAGE_CHECK') } == 1
+            assert !names.any { it.contains('TRIAGE_COMBINE_FOLLOWED_UP') }
+            assert names.count { it.contains('TRIAGE_APPLY') } == 1
+            // the answers the package will record, each with its role
+            assert workflow.out.answers*.getAt(1).sort() == ['triage-check', 'triage-screen']
+        }
+    }
+
+    test("outside shadow an audit miss escalates its class, a follow-up check round runs, and nothing is left awaiting") {
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def trace = { -> new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> def c = l.split('\t', -1); [name: c[3], status: c[4], exit: c[5] == '-' ? null : (c[5] as Integer)] } }
+        def dir = File.createTempDir()
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
+        when {
+            workflow {
+                """
+                input[0] = channel.of([[gene: 'GATA4', typed: 'GATA4', mode: 'new', fields: null, start_at: 'search', run_id: '${spec.run}', shadow: false, base: 'b', key_env: [:]], []])
+                input[1] = '${atlas}'
+                input[2] = file('${projectDir}/tests/data/e2e/site/escalation.GATA4.yaml')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert workflow.success
+            def d = new groovy.json.JsonSlurper().parseText(new File(workflow.out.decisions[0][1].toString()).text)
+            assert d.shadow == false && d.awaiting_check == [] && d.escalated == ['not_human_genetics']
+            def names = trace()*.name
+            assert names.count { it.contains('TRIAGE_CHECK') } == 2     // the first round and the follow-up
+            assert names.count { it.contains('TRIAGE_COMBINE') } == 3   // none, one check, two checks
+            assert names.count { it.contains('TRIAGE_COMBINE_FOLLOWED_UP') } == 1
+            def lit = new File(workflow.out.state[0][1].toString(), 'curation/literature/GATA4.yaml').text
+            def entries = (lit =~ /- pmid: PMID:(\d+)\n\s+search: \d+\n\s+decision: (\w+)/).collect { [it[1] as Long, it[2]] }
+            assert entries*.getAt(0).sort() == spec.pmids && !entries.any { it[1] == 'pending' }
+            assert workflow.out.answers*.getAt(1).sort() == ['triage-check', 'triage-check', 'triage-screen']
+        }
+    }
+
+    // The follow-up round's requests get no recorded answer here, so the fake backend returns error rows, the
+    // combine still owes them, and triage-apply refuses the file (exit 1): the gene fails on content, at APPLY.
+    test("without the follow-up round's answers the gene fails at APPLY with exit 1") {
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def trace = { -> new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> def c = l.split('\t', -1); [name: c[3], status: c[4], exit: c[5] == '-' ? null : (c[5] as Integer)] } }
+        def dir = File.createTempDir()
+        def work = new File(dir, 'w').path
+        def made = ['bash', "${projectDir}/tests/data/e2e/make-state.sh", atlas, work, 'GATA4', 'decisions', 'escalation']*.toString().execute()
+        made.consumeProcessOutput(); made.waitFor()
+        assert made.exitValue() == 0
+        def followUp = new File(work, 'answers/check-requests-2.jsonl').readLines().collect { new groovy.json.JsonSlurper().parseText(it).key }
+        assert followUp.size() > 0
+        // the site with the check's answers for exactly those keys removed
+        def text = new File("${projectDir}/tests/data/e2e/site/escalation.GATA4.yaml").text
+        def (before, rest) = [text.substring(0, text.indexOf('\n  triage-check:')), text.substring(text.indexOf('\n  triage-check:'))]
+        def cut = rest.indexOf('\n  extract:')
+        def section = rest.substring(0, cut)
+        followUp.each { key ->
+            def stripped = section.replaceAll(/(?m)^        ${java.util.regex.Pattern.quote(key)}:\n        - .*\n/, '')
+            assert stripped != section
+            section = stripped
+        }
+        def site = new File(dir, 'site.yaml'); site.text = before + section + rest.substring(cut)
+        when {
+            workflow {
+                """
+                input[0] = channel.of([[gene: 'GATA4', typed: 'GATA4', mode: 'new', fields: null, start_at: 'search', run_id: 'r1', shadow: false, base: 'b', key_env: [:]], []])
+                input[1] = '${atlas}'
+                input[2] = file('${site}')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert workflow.failed
+            def names = trace()*.name
+            assert names.count { it.contains('TRIAGE_CHECK') } == 2
+            def apply = trace().find { it.name.contains('TRIAGE_APPLY') }
+            assert apply != null && apply.exit == 1 && apply.status == 'FAILED'
+            assert workflow.stdout.join('\n').contains('terminated with an error exit status (1)')
+        }
+    }
+
+    // SEARCH over a state that is already triaged finds no new hit: no request is pending, so neither model
+    // process runs, and the combine's empty decisions file passes through APPLY as a no-op.
+    test("a gene with no pending hit passes through and no model process runs") {
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def trace = { -> new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> def c = l.split('\t', -1); [name: c[3], status: c[4], exit: c[5] == '-' ? null : (c[5] as Integer)] } }
+        def dir = File.createTempDir()
+        def work = new File(dir, 'w').path
+        def made = ['bash', "${projectDir}/tests/data/e2e/make-state.sh", atlas, work, 'GATA4', 'triage', 'shadow']*.toString().execute()
+        made.consumeProcessOutput(); made.waitFor()
+        assert made.exitValue() == 0
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
+        def decided = { String state -> (new File(state, 'curation/literature/GATA4.yaml').text =~ /- pmid: PMID:(\d+)\n\s+search: \d+\n\s+decision: (\w+)/).collect { [it[1] as Long, it[2]] } }
+        when {
+            workflow {
+                """
+                input[0] = channel.of([[gene: 'GATA4', typed: 'GATA4', mode: 'new', fields: null, start_at: 'search', run_id: '${spec.run}', shadow: true, base: 'b', key_env: [:]], file('${work}/state')])
+                input[1] = '${atlas}'
+                input[2] = file('${projectDir}/tests/data/e2e/site/shadow.GATA4.yaml')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert workflow.success
+            def names = trace()*.name
+            assert !names.any { it.contains('TRIAGE_SCREEN') || it.contains('TRIAGE_CHECK') }
+            assert names.count { it.contains('TRIAGE_COMBINE') } == 1 && names.count { it.contains('TRIAGE_APPLY') } == 1
+            def d = new groovy.json.JsonSlurper().parseText(new File(workflow.out.decisions[0][1].toString()).text)
+            assert d.gene == 'GATA4' && d.decisions == [:] && d.awaiting_check == []
+            // every earlier decision stands
+            assert decided(workflow.out.state[0][1].toString()) == decided("${work}/state")
+            assert workflow.out.answers.size() == 0
+        }
+    }
+
+    // The screen's route is a param; each route runs as a process named TRIAGE_SCREEN. A route whose own settings
+    // are missing refuses with exit 2, naming the setting, before any model or ssh step.
+    test("screen_route llama refuses without a model file and cluster refuses without a host, both as TRIAGE_SCREEN") {
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def trace = { -> new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> def c = l.split('\t', -1); [name: c[3], status: c[4], exit: c[5] == '-' ? null : (c[5] as Integer)] } }
+        def dir = File.createTempDir()
+        when {
+            params {
+                screen_route = 'llama'
+            }
+            workflow {
+                """
+                input[0] = channel.of([[gene: 'GATA4', typed: 'GATA4', mode: 'new', fields: null, start_at: 'search', run_id: 'r1', shadow: true, base: 'b', key_env: [:]], []])
+                input[1] = '${atlas}'
+                input[2] = file('${projectDir}/tests/data/e2e/site/shadow.GATA4.yaml')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert workflow.failed
+            assert trace().any { it.name.contains('SCREEN_LLAMA:TRIAGE_SCREEN') && it.exit == 2 }
+            assert workflow.stdout.join('\n').contains('params.local_model_file is not set')
+        }
+    }
+
+    test("screen_route cluster refuses without a host, as TRIAGE_SCREEN") {
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def trace = { -> new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> def c = l.split('\t', -1); [name: c[3], status: c[4], exit: c[5] == '-' ? null : (c[5] as Integer)] } }
+        def dir = File.createTempDir()
+        when {
+            params {
+                screen_route = 'cluster'
+            }
+            workflow {
+                """
+                input[0] = channel.of([[gene: 'GATA4', typed: 'GATA4', mode: 'new', fields: null, start_at: 'search', run_id: 'r1', shadow: true, base: 'b', key_env: [:]], []])
+                input[1] = '${atlas}'
+                input[2] = file('${projectDir}/tests/data/e2e/site/shadow.GATA4.yaml')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert workflow.failed
+            assert trace().any { it.name.contains('SCREEN_CLUSTER:TRIAGE_SCREEN') && it.exit == 2 }
+            assert workflow.stdout.join('\n').contains('params.cluster_host is not set')
+        }
+    }
+}

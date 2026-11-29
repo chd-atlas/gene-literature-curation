@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# A fake `ssh` for the cluster module tests. It logs its argv to $FAKE_CLUSTER/.fake/argv.log and
+# runs the remote command LOCALLY (bash -c), so the "cluster" is a folder on this machine. The
+# host is never contacted. Options (-o X, -x ...) before the host are skipped.
+# Scripted failure: when $FAKE_CLUSTER/.fake/ssh_fail exists and holds a word, a remote command
+# whose first word is that word exits 255 (as ssh does when it cannot connect).
+set -u
+: "${FAKE_CLUSTER:?FAKE_CLUSTER: the folder standing in for the cluster}"
+dir="$FAKE_CLUSTER/.fake"
+mkdir -p "$dir"
+{ printf 'ssh'; printf ' [%s]' "$@"; printf '\n'; } >> "$dir/argv.log"
+while (( $# > 0 )); do
+  case "$1" in
+    -o|-p|-i|-l) shift 2 ;;
+    -*) shift ;;
+    *) break ;;
+  esac
+done
+host="$1"; shift
+echo "host=$host" >> "$dir/hosts.log"
+cmd="$*"
+if [[ -s "$dir/ssh_fail" && "${cmd%% *}" == "$(cat "$dir/ssh_fail")" ]]; then
+  echo "ssh: fake failure for ${cmd%% *}" >&2; exit 255
+fi
+exec bash -c "$cmd"

@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# A fake `rsync`: logs argv, strips a leading `host:` from any argument that has one (the "remote"
+# is a local folder), then runs the real rsync. Scripted behaviour, by files in $FAKE_CLUSTER/.fake:
+#   rsync_fail        every copy TO the cluster exits 23 and copies nothing
+#   rsync_down_fail   every copy FROM the cluster (destination `.`) exits 23 and copies nothing
+#   after-rsync-up    a bash snippet run after a copy to the cluster, with $DEST the remote folder
+set -u
+: "${FAKE_CLUSTER:?FAKE_CLUSTER: the folder standing in for the cluster}"
+dir="$FAKE_CLUSTER/.fake"
+mkdir -p "$dir"
+{ printf 'rsync'; printf ' [%s]' "$@"; printf '\n'; } >> "$dir/argv.log"
+args=()
+up=0
+for a in "$@"; do
+  if [[ "$a" != -* && "$a" =~ ^[A-Za-z][A-Za-z0-9_.-]*:(/.*)$ ]]; then
+    echo "host=${a%%:*}" >> "$dir/hosts.log"; a="${BASH_REMATCH[1]}"
+    up=1; DEST="$a"
+  fi
+  args+=("$a")
+done
+last="${args[${#args[@]}-1]}"
+if [[ "$last" == . ]]; then
+  [[ -e "$dir/rsync_down_fail" ]] && { echo "rsync: fake failure (down)" >&2; exit 23; }
+else
+  [[ -e "$dir/rsync_fail" ]] && { echo "rsync: fake failure (up)" >&2; exit 23; }
+fi
+/usr/bin/rsync "${args[@]}" || exit $?
+if [[ "$last" != . && -f "$dir/after-rsync-up" ]]; then export DEST="$last"; source "$dir/after-rsync-up"; fi
+exit 0

@@ -1,0 +1,7 @@
+{
+  "content_type": "text/xml",
+  "method": "GET",
+  "reason": "OK",
+  "status": 200,
+  "url": "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=pubmed&id=93000001%2C93000002&rettype=abstract&retmode=xml&tool=chd-curator"
+}

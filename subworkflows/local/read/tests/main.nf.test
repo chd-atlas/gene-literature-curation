@@ -1,0 +1,194 @@
+// Needs CHD_ATLAS_ROOT (an atlas checkout at the pin of tests/data/e2e), the curator venv's bin on PATH and the
+// scratch Nextflow home of tests/with-test-home.sh. Each gene's starting state is built at test time by
+// tests/data/e2e/make-state.sh (curator's own commands, offline); the sites are the synthetic ones of
+// tests/data/e2e/site. Batch and judge lists come from the spec (spec-json.sh).
+// nf-test closures cannot see top-level helpers, so each test carries its own few lines.
+
+nextflow_workflow {
+
+    name "Test Workflow READ"
+    script "../main.nf"
+    workflow "READ"
+    config "./nextflow.config"
+    tag "subworkflows"
+    tag "subworkflows_local"
+    tag "read"
+
+    test("GATA4: every batch fans out to an extractor and a blind reader, MERGE runs once, COMPARE writes the judge rows") {
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def trace = { -> new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> def c = l.split('\t', -1); [name: c[3], status: c[4], exit: c[5] == '-' ? null : (c[5] as Integer)] } }
+        def dir = File.createTempDir()
+        def work = new File(dir, 'w').path
+        def made = ['bash', "${projectDir}/tests/data/e2e/make-state.sh", atlas, work, 'GATA4', 'triage']*.toString().execute()
+        made.consumeProcessOutput(); made.waitFor()
+        assert made.exitValue() == 0
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
+        when {
+            workflow {
+                """
+                input[0] = channel.of([[gene: 'GATA4', typed: 'GATA4', mode: 'new', fields: null, start_at: 'search', run_id: '${spec.run}', shadow: true, base: 'b', key_env: [:]], file('${work}/state')])
+                input[1] = '${atlas}'
+                input[2] = file('${projectDir}/tests/data/e2e/site/shadow.GATA4.yaml')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert workflow.success
+            def n = spec.batches.size()
+            assert n == 3
+            def tasks = trace()
+            def count = { String p -> tasks.count { it.name.contains(p) } }
+            assert count('TEXTS') == 1 && count('BATCH') == 1
+            assert count('EXTRACT') == n && count('BLIND_READ') == n
+            assert count('MERGE') == 1 && count('COMPARE') == 1
+            assert tasks.every { it.status == 'COMPLETED' }
+            // the judge rows: one per batch with something to judge
+            def rows = new File(workflow.out.judge_requests[0][1].toString()).readLines().collect { new groovy.json.JsonSlurper().parseText(it).key }
+            assert rows == spec.judges
+            def state = workflow.out.state[0][1].toString()
+            assert new File(state, "local/literature/runs/GATA4/${spec.run}/comparison.json").isFile()
+            assert new File(state, "local/literature/runs/GATA4/${spec.run}/merge.json").isFile()
+            // every answers file, with its role, for the package: n of each reader
+            assert workflow.out.answers*.getAt(1).sort() == ((['extract'] * n) + (['blind-read'] * n)).sort()
+        }
+    }
+
+    test("NKX2-5: one batch, and the readers agree so the judge rows are empty") {
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def trace = { -> new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> def c = l.split('\t', -1); [name: c[3], status: c[4], exit: c[5] == '-' ? null : (c[5] as Integer)] } }
+        def dir = File.createTempDir()
+        def work = new File(dir, 'w').path
+        def made = ['bash', "${projectDir}/tests/data/e2e/make-state.sh", atlas, work, 'NKX2-5', 'triage']*.toString().execute()
+        made.consumeProcessOutput(); made.waitFor()
+        assert made.exitValue() == 0
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'NKX2-5']*.toString().execute().text)
+        when {
+            workflow {
+                """
+                input[0] = channel.of([[gene: 'NKX2-5', typed: 'NKX2-5', mode: 'new', fields: null, start_at: 'search', run_id: '${spec.run}', shadow: true, base: 'b', key_env: [:]], file('${work}/state')])
+                input[1] = '${atlas}'
+                input[2] = file('${projectDir}/tests/data/e2e/site/shadow.NKX2-5.yaml')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert workflow.success
+            assert spec.batches.size() == 1 && spec.judges == []
+            def names = trace()*.name
+            assert names.count { it.contains('EXTRACT') } == 1 && names.count { it.contains('BLIND_READ') } == 1
+            assert names.count { it.contains('MERGE') } == 1 && names.count { it.contains('COMPARE') } == 1
+            assert new File(workflow.out.judge_requests[0][1].toString()).length() == 0
+            assert !new File(workflow.out.state[0][1].toString(), "local/literature/runs/NKX2-5/${spec.run}/judging").exists()
+        }
+    }
+
+    // One site serves both genes (site/mixed.yaml): GATA4's readers get their own answers, NKX2-5's get GATA4's batch 01
+    // answer, which check-batch refuses on all three attempts (exit 1). The extract and the blind read of NKX2-5 fail,
+    // so its group of states is incomplete and MERGE must never run for it, while GATA4 goes on to COMPARE.
+    test("a failed extract never reaches MERGE, and another gene of the same run still reaches COMPARE") {
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def trace = { -> new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> def c = l.split('\t', -1); [name: c[3], status: c[4], exit: c[5] == '-' ? null : (c[5] as Integer)] } }
+        def dir = File.createTempDir()
+        def states = ['GATA4', 'NKX2-5'].collectEntries { gene ->
+            def work = new File(dir, "w-${gene}").path
+            def made = ['bash', "${projectDir}/tests/data/e2e/make-state.sh", atlas, work, gene, 'triage']*.toString().execute()
+            made.consumeProcessOutput(); made.waitFor()
+            assert made.exitValue() == 0
+            [(gene): work]
+        }
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
+        when {
+            workflow {
+                """
+                input[0] = channel.of(
+                    [[gene: 'GATA4', typed: 'GATA4', mode: 'new', fields: null, start_at: 'search', run_id: '${spec.run}', shadow: true, base: 'b', key_env: [:]], file('${states['GATA4']}/state')],
+                    [[gene: 'NKX2-5', typed: 'NKX2-5', mode: 'new', fields: null, start_at: 'search', run_id: '${spec.run}', shadow: true, base: 'b', key_env: [:]], file('${states['NKX2-5']}/state')])
+                input[1] = '${atlas}'
+                input[2] = file('${projectDir}/tests/data/e2e/site/mixed.yaml')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            // the run succeeds: a content failure fails that gene only
+            assert workflow.success
+            def tasks = trace()
+            def of = { String p, String gene -> tasks.findAll { it.name.contains(p) && it.name.contains("(${gene}") } }
+            // NKX2-5: its extract failed on content (exit 1) and nothing downstream of it ran
+            assert of('EXTRACT', 'NKX2-5').size() == 1 && of('EXTRACT', 'NKX2-5')*.exit == [1]
+            assert of('MERGE', 'NKX2-5').isEmpty() && of('COMPARE', 'NKX2-5').isEmpty()
+            // GATA4: the whole chain ran
+            assert of('MERGE', 'GATA4').size() == 1 && of('COMPARE', 'GATA4').size() == 1
+            assert tasks.findAll { it.name.contains('MERGE') }.size() == 1
+            // outputs: GATA4 alone
+            assert workflow.out.state*.getAt(0)*.gene == ['GATA4']
+            assert workflow.out.judge_requests*.getAt(0)*.gene == ['GATA4']
+            def rows = new File(workflow.out.judge_requests[0][1].toString()).readLines().collect { new groovy.json.JsonSlurper().parseText(it).key }
+            assert rows == spec.judges
+        }
+    }
+
+    test("start_at batch enters at BATCH with the sheet's state: no TEXTS task runs") {
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def trace = { -> new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> def c = l.split('\t', -1); [name: c[3], status: c[4], exit: c[5] == '-' ? null : (c[5] as Integer)] } }
+        def dir = File.createTempDir()
+        def work = new File(dir, 'w').path
+        def made = ['bash', "${projectDir}/tests/data/e2e/make-state.sh", atlas, work, 'NKX2-5', 'texts']*.toString().execute()
+        made.consumeProcessOutput(); made.waitFor()
+        assert made.exitValue() == 0
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'NKX2-5']*.toString().execute().text)
+        when {
+            workflow {
+                """
+                input[0] = channel.of([[gene: 'NKX2-5', typed: 'NKX2-5', mode: 'new', fields: null, start_at: 'batch', run_id: '${spec.run}', shadow: true, base: 'b', key_env: [:]], file('${work}/state')])
+                input[1] = '${atlas}'
+                input[2] = file('${projectDir}/tests/data/e2e/site/shadow.NKX2-5.yaml')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert workflow.success
+            def names = trace()*.name
+            assert !names.any { it.contains('TEXTS') }
+            assert names.count { it.contains('BATCH') } == 1 && names.count { it.contains('COMPARE') } == 1
+        }
+    }
+
+    // A backfill enters at TEXTS (no search, no triage) and BATCH is asked for --mode backfill with the sheet's
+    // fields. This state has no finding to backfill, so curator refuses at the plan with "no paper to read": the
+    // gene finishes as nothing to read (BATCH exits 0, emits no state), and the task's script shows the flags.
+    test("a backfill enters at TEXTS and BATCH is planned as a backfill") {
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def trace = { -> new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> def c = l.split('\t', -1); [name: c[3], status: c[4], exit: c[5] == '-' ? null : (c[5] as Integer)] } }
+        def dir = File.createTempDir()
+        def work = new File(dir, 'w').path
+        def made = ['bash', "${projectDir}/tests/data/e2e/make-state.sh", atlas, work, 'NKX2-5', 'triage']*.toString().execute()
+        made.consumeProcessOutput(); made.waitFor()
+        assert made.exitValue() == 0
+        when {
+            workflow {
+                """
+                input[0] = channel.of([[gene: 'NKX2-5', typed: 'NKX2-5', mode: 'backfill', fields: 'screened', start_at: 'search', run_id: 'r1', shadow: true, base: 'b', key_env: [:]], file('${work}/state')])
+                input[1] = '${atlas}'
+                input[2] = file('${projectDir}/tests/data/e2e/site/shadow.NKX2-5.yaml')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert workflow.success
+            def tasks = trace()
+            assert tasks.count { it.name.contains('TEXTS') && it.status == 'COMPLETED' } == 1
+            def batch = tasks.find { it.name.contains('BATCH') }
+            assert batch.exit == 0
+            assert !tasks.any { it.name.contains('EXTRACT') || it.name.contains('MERGE') }
+            def hash = new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> l.split('\t', -1) }.find { it[3].contains('BATCH') }[1]
+            def script = new File("${workDir}/${hash.split('/')[0]}").listFiles().find { it.name.startsWith(hash.split('/')[1]) }.toPath().resolve('.command.sh').toFile().text
+            assert script.contains("--mode 'backfill' --fields 'screened'")
+            assert workflow.out.nothing.size() == 1
+        }
+    }
+}

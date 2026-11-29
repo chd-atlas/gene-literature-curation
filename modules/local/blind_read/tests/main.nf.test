@@ -1,0 +1,60 @@
+// Needs CHD_ATLAS_ROOT (an atlas checkout) and the curator venv's bin on PATH.
+// The state and the answers are built at test time from tests/data/synthetic (synthetic papers, a
+// synthetic TBX5 run r1); the replay backend answers each request by key.
+
+nextflow_process {
+
+    name "Test Process BLIND_READ"
+    script "../main.nf"
+    process "BLIND_READ"
+    config "./nextflow.config"
+    tag "modules"
+    tag "modules_local"
+    tag "blind_read"
+
+    test("a batch's answer becomes the batch's four verify files in the exported state, and the first reading is absent") {
+        def dir = File.createTempDir()
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        // taken before prepare.sh, so a prepare step that wrote into the atlas is caught
+        def before = ['git', '-C', atlas, 'status', '--porcelain', '--ignored'].execute().text
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", atlas, dir.path].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        when {
+            process {
+                """
+                input[0] = [[gene: 'TBX5', run_id: 'r1', shadow: false], '01', file('${dir}/state'), file('${dir}/requests/extract-01.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file('${dir}/site.yaml')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.success
+            def (meta, batch, state) = process.out.state[0]
+            assert meta.gene == 'TBX5' && batch == '01'
+            def files = new File(state.toString()).toPath().with { root ->
+                java.nio.file.Files.walk(root).filter { java.nio.file.Files.isRegularFile(it) }.collect { root.relativize(it).toString() }
+            }.sort()
+            def run = 'local/literature/runs/TBX5/r1'
+            assert files.containsAll(['findings.yaml', 'evidence.yaml', 'papers.json', 'report.md'].collect { "${run}/verify/batch-01.${it}".toString() })
+            // blind: the state this reader started from held no first reading, and the export carries none
+            assert !files.any { it.contains('/extract/') || it.contains('/verify/batch-02') }
+            assert files.findAll { it.startsWith('curation/') } == [
+                'curation/.id_registry.yaml', 'curation/literature/TBX5.yaml', 'curation/publications.yaml',
+            ]
+            def answers = process.out.answers[0]
+            assert answers[1].endsWith('/TBX5.blind-read.answers.jsonl')
+            def rows = new File(answers[1]).readLines().collect { new groovy.json.JsonSlurper().parseText(it) }
+            assert rows.size() == 1 && rows[0].key == '01'
+            assert rows[0].parsed.findings*.id == ['CHDA:LIT:0801001', 'CHDA:LIT:0801002', 'CHDA:LIT:0801003']
+            // the validated answers reach the cache the process was given, one entry per answered request: a task that dropped
+            // --cache would leave the cache empty and every test above would still pass
+            def entries = new File("${dir}/cache").exists() ? new File("${dir}/cache").listFiles().collectMany { it.isDirectory() ? it.listFiles().toList() : [it] } : []
+            assert entries.size() > 0 && entries.size() == rows.findAll { it.parsed }.size()
+            assert !files.any { it.endsWith('.answers.jsonl') }
+            assert ['git', '-C', atlas, 'status', '--porcelain', '--ignored'].execute().text == before
+        }
+    }
+}

@@ -1,0 +1,20 @@
+#!/usr/bin/env python3
+# A stand-in for `chd-curator base` as it runs inside the curator image, which has no git: the
+# digests are made up and atlas_commit is null. Only the `base` command is answered.
+import json
+import sys
+
+if sys.argv[1:2] != ["base"]:
+    sys.exit("stub chd-curator: only `base` is answered")
+json.dump(
+    {
+        "atlas_commit": None,
+        "digests": {
+            "curation/.id_registry.yaml": "0" * 64,
+            "curation/literature/MMP21.yaml": "1" * 64,
+            "curation/publications.yaml": "2" * 64,
+        },
+        "texts_digested": True,
+    },
+    sys.stdout,
+)

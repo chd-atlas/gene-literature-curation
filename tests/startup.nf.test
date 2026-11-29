@@ -1,0 +1,909 @@
+// The start-up checks: a missing or misnamed key, a claude_code role placed where it may not run, an
+// unqualified model. Every test asserts the message AND which processes ran.
+// Needs CHD_ATLAS_ROOT (an atlas checkout), the curator venv's bin on PATH, and a scratch Nextflow home with
+// its own secrets store: run as `tests/with-test-home.sh nf-test test tests/startup.nf.test`. That home defines
+// ANTHROPIC_API_KEY (a dummy, not a key) and leaves LLM_KEY undefined; each test asserts the home carries the wrapper's
+// `.test-home` marker, so a run against any other home fails instead of reading or depending on it.
+// Test sites hold no path and no key (claude_code needs none; CI has no `claude` binary and check-site does not
+// call it). A refused run writes no versions.yml, so nothing here snapshots one.
+// nf-test closures cannot see top-level helpers, so each block carries its own few lines.
+
+nextflow_pipeline {
+
+    name "Start-up checks: keys, Claude Code placement, qualification"
+    script "../main.nf"
+    tag "pipeline"
+    tag "startup"
+
+    test("claude code under slurm is refused at start: a label selector") {
+        config "./data/config/claude_capable_slurm.config"
+        when {
+            def site = new File("$outputDir/site.yaml"); site.parentFile.mkdirs()
+            site.text = """roles:
+  triage-screen:
+    id: triage-screen
+    kind: fake
+    model: fake-screen
+    context_tokens: 8192
+    concurrency: 2
+  triage-check:
+    id: triage-check
+    kind: fake
+    model: fake-check
+    context_tokens: 8192
+    concurrency: 2
+  extract:
+    id: extract
+    kind: claude_code
+    model: claude-sonnet-5-5
+    context_tokens: 200000
+    concurrency: 2
+  blind-read:
+    id: blind-read
+    kind: fake
+    model: fake-reader-b
+    context_tokens: 8192
+    concurrency: 2
+  judge:
+    id: judge
+    kind: fake
+    model: fake-judge
+    context_tokens: 8192
+    concurrency: 1
+"""
+            params {
+                input       = "${projectDir}/assets/samplesheet.csv"
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = site.toString()
+                outdir      = "$outputDir"
+            }
+        }
+        then {
+            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert new File(System.getenv('NXF_HOME') ?: '/nonexistent', '.test-home').exists()
+            assert workflow.failed
+            assert ran == ['PREFLIGHT']
+            assert text.contains("role 'extract' maps to claude_code but its process EXTRACT would run under the slurm executor")
+        }
+    }
+
+    test("claude code under slurm is refused at start: a name selector") {
+        config "./data/config/claude_extract_slurm.config"
+        when {
+            def site = new File("$outputDir/site.yaml"); site.parentFile.mkdirs()
+            site.text = """roles:
+  triage-screen:
+    id: triage-screen
+    kind: fake
+    model: fake-screen
+    context_tokens: 8192
+    concurrency: 2
+  triage-check:
+    id: triage-check
+    kind: fake
+    model: fake-check
+    context_tokens: 8192
+    concurrency: 2
+  extract:
+    id: extract
+    kind: claude_code
+    model: claude-sonnet-5-5
+    context_tokens: 200000
+    concurrency: 2
+  blind-read:
+    id: blind-read
+    kind: fake
+    model: fake-reader-b
+    context_tokens: 8192
+    concurrency: 2
+  judge:
+    id: judge
+    kind: fake
+    model: fake-judge
+    context_tokens: 8192
+    concurrency: 1
+"""
+            params {
+                input       = "${projectDir}/assets/samplesheet.csv"
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = site.toString()
+                outdir      = "$outputDir"
+            }
+        }
+        then {
+            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert new File(System.getenv('NXF_HOME') ?: '/nonexistent', '.test-home').exists()
+            assert workflow.failed
+            assert ran == ['PREFLIGHT']
+            assert text.contains("role 'extract' maps to claude_code but its process EXTRACT would run under the slurm executor")
+        }
+    }
+
+    test("claude code with a container engine enabled is refused at start") {
+        config "./data/config/docker_on.config"
+        when {
+            def site = new File("$outputDir/site.yaml"); site.parentFile.mkdirs()
+            site.text = """roles:
+  triage-screen:
+    id: triage-screen
+    kind: fake
+    model: fake-screen
+    context_tokens: 8192
+    concurrency: 2
+  triage-check:
+    id: triage-check
+    kind: fake
+    model: fake-check
+    context_tokens: 8192
+    concurrency: 2
+  extract:
+    id: extract
+    kind: claude_code
+    model: claude-sonnet-5-5
+    context_tokens: 200000
+    concurrency: 2
+  blind-read:
+    id: blind-read
+    kind: fake
+    model: fake-reader-b
+    context_tokens: 8192
+    concurrency: 2
+  judge:
+    id: judge
+    kind: fake
+    model: fake-judge
+    context_tokens: 8192
+    concurrency: 1
+"""
+            params {
+                input       = "${projectDir}/assets/samplesheet.csv"
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = site.toString()
+                outdir      = "$outputDir"
+            }
+        }
+        then {
+            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert new File(System.getenv('NXF_HOME') ?: '/nonexistent', '.test-home').exists()
+            assert workflow.failed
+            assert ran == ['PREFLIGHT']
+            assert text.contains("role 'extract' maps to claude_code, which must run outside a container, but docker is enabled")
+        }
+    }
+
+    // Before the whole pipeline was wired, this config reached only the check (checkSite, which refused the run naming the
+    // role). Nextflow now builds EXTRACT when the workflow is defined and rejects a dynamic executor itself, before PREFLIGHT
+    // starts: still refused at start, by Nextflow's own message. checkSite's "cannot be decided" branch is covered by the
+    // executorOf unit test in subworkflows/local/utils_nfcore_literature-pipeline_pipeline/tests.
+    test("a dynamic executor on the model processes is refused at start, before any process runs") {
+        config "./data/config/undecidable.config"
+        when {
+            def site = new File("$outputDir/site.yaml"); site.parentFile.mkdirs()
+            site.text = """roles:
+  triage-screen:
+    id: triage-screen
+    kind: fake
+    model: fake-screen
+    context_tokens: 8192
+    concurrency: 2
+  triage-check:
+    id: triage-check
+    kind: fake
+    model: fake-check
+    context_tokens: 8192
+    concurrency: 2
+  extract:
+    id: extract
+    kind: claude_code
+    model: claude-sonnet-5-5
+    context_tokens: 200000
+    concurrency: 2
+  blind-read:
+    id: blind-read
+    kind: fake
+    model: fake-reader-b
+    context_tokens: 8192
+    concurrency: 2
+  judge:
+    id: judge
+    kind: fake
+    model: fake-judge
+    context_tokens: 8192
+    concurrency: 1
+"""
+            params {
+                input       = "${projectDir}/assets/samplesheet.csv"
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = site.toString()
+                outdir      = "$outputDir"
+            }
+        }
+        then {
+            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert new File(System.getenv('NXF_HOME') ?: '/nonexistent', '.test-home').exists()
+            assert workflow.failed
+            assert ran == []
+            assert text.contains("Unknown executor name")
+        }
+    }
+
+    test("a slurm executor on SEARCH alone does not refuse a claude code role") {
+        config "./data/config/search_slurm.config"
+        when {
+            def site = new File("$outputDir/site.yaml"); site.parentFile.mkdirs()
+            site.text = """roles:
+  triage-screen:
+    id: triage-screen
+    kind: fake
+    model: fake-screen
+    context_tokens: 8192
+    concurrency: 2
+  triage-check:
+    id: triage-check
+    kind: fake
+    model: fake-check
+    context_tokens: 8192
+    concurrency: 2
+  extract:
+    id: extract
+    kind: claude_code
+    model: claude-sonnet-5-5
+    context_tokens: 200000
+    concurrency: 2
+  blind-read:
+    id: blind-read
+    kind: fake
+    model: fake-reader-b
+    context_tokens: 8192
+    concurrency: 2
+  judge:
+    id: judge
+    kind: fake
+    model: fake-judge
+    context_tokens: 8192
+    concurrency: 1
+"""
+            params {
+                input       = "${projectDir}/assets/samplesheet.csv"
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = site.toString()
+                outdir      = "$outputDir"
+            }
+        }
+        then {
+            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert new File(System.getenv('NXF_HOME') ?: '/nonexistent', '.test-home').exists()
+            // not refused: BASE ran, and the run went on to submit SEARCH, which this config sends to slurm. There is no
+            // sbatch here, so the submission itself fails (measured), before curator or any HTTP is reached.
+            assert workflow.failed
+            assert ran == ['BASE', 'PREFLIGHT']
+            assert text.contains('Cannot run program "sbatch"')
+            assert !text.contains("maps to claude_code")
+        }
+    }
+
+    test("a label selector back to local overrides a generic slurm executor") {
+        config "./data/config/local_override.config"
+        when {
+            def site = new File("$outputDir/site.yaml"); site.parentFile.mkdirs()
+            site.text = """roles:
+  triage-screen:
+    id: triage-screen
+    kind: fake
+    model: fake-screen
+    context_tokens: 8192
+    concurrency: 2
+  triage-check:
+    id: triage-check
+    kind: fake
+    model: fake-check
+    context_tokens: 8192
+    concurrency: 2
+  extract:
+    id: extract
+    kind: claude_code
+    model: claude-sonnet-5-5
+    context_tokens: 200000
+    concurrency: 2
+  blind-read:
+    id: blind-read
+    kind: fake
+    model: fake-reader-b
+    context_tokens: 8192
+    concurrency: 2
+  judge:
+    id: judge
+    kind: fake
+    model: fake-judge
+    context_tokens: 8192
+    concurrency: 1
+"""
+            params {
+                input       = "${projectDir}/assets/samplesheet.csv"
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = site.toString()
+                outdir      = "$outputDir"
+            }
+        }
+        then {
+            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert new File(System.getenv('NXF_HOME') ?: '/nonexistent', '.test-home').exists()
+            // not refused: BASE ran, and the run went on to submit SEARCH, which this config sends to slurm. There is no
+            // sbatch here, so the submission itself fails (measured), before curator or any HTTP is reached.
+            assert workflow.failed
+            assert ran == ['BASE', 'PREFLIGHT']
+            assert text.contains('Cannot run program "sbatch"')
+            assert !text.contains("maps to claude_code")
+        }
+    }
+
+    test("claude code under the default local executor and no container proceeds") {
+        when {
+            def site = new File("$outputDir/site.yaml"); site.parentFile.mkdirs()
+            site.text = """roles:
+  triage-screen:
+    id: triage-screen
+    kind: fake
+    model: fake-screen
+    context_tokens: 8192
+    concurrency: 2
+  triage-check:
+    id: triage-check
+    kind: fake
+    model: fake-check
+    context_tokens: 8192
+    concurrency: 2
+  extract:
+    id: extract
+    kind: claude_code
+    model: claude-sonnet-5-5
+    context_tokens: 200000
+    concurrency: 2
+  blind-read:
+    id: blind-read
+    kind: fake
+    model: fake-reader-b
+    context_tokens: 8192
+    concurrency: 2
+  judge:
+    id: judge
+    kind: fake
+    model: fake-judge
+    context_tokens: 8192
+    concurrency: 1
+"""
+            params {
+                input       = "${projectDir}/assets/samplesheet.csv"
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = site.toString()
+                outdir      = "$outputDir"
+            }
+        }
+        then {
+            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert new File(System.getenv('NXF_HOME') ?: '/nonexistent', '.test-home').exists()
+            // the run goes on past BASE into the search. HTTP is the recorded cassette (tests/nextflow.config), which has no
+            // MMP21: SEARCH exits 1 on the cassette miss (measured: "FileNotFoundError; record it with CHD_CURATOR_HTTP_RECORD",
+            // not a live request), that gene ends, the run does not. So: nothing was refused, and exactly this ran.
+            assert workflow.success
+            assert ran == ['BASE', 'PREFLIGHT', 'SEARCH']
+            assert workflow.trace.failed().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] } == ['SEARCH']
+            assert !text.contains("maps to claude_code")
+            // the qualified prefix checkSite matches withName selectors against (a constant in the workflow) must be the real one
+            assert workflow.trace.tasks().any { it.name.startsWith('CHDATLAS_LITERATURE_PIPELINE:LITERATURE_PIPELINE:BASE (') }
+        }
+    }
+
+    test("a backend without its secret is refused at start") {
+        when {
+            def site = new File("$outputDir/site.yaml"); site.parentFile.mkdirs()
+            site.text = """roles:
+  triage-screen:
+    id: triage-screen
+    kind: openai_compat
+    model: not-in-the-register
+    key_env: LLM_KEY
+    settings:
+      temperature: 0
+      seed: 0
+      max_tokens: 256
+      base_url: http://127.0.0.1:1
+    context_tokens: 8192
+    concurrency: 2
+  triage-check:
+    id: triage-check
+    kind: fake
+    model: fake-check
+    context_tokens: 8192
+    concurrency: 2
+  extract:
+    id: extract
+    kind: fake
+    model: fake-reader-a
+    context_tokens: 8192
+    concurrency: 2
+  blind-read:
+    id: blind-read
+    kind: fake
+    model: fake-reader-b
+    context_tokens: 8192
+    concurrency: 2
+  judge:
+    id: judge
+    kind: fake
+    model: fake-judge
+    context_tokens: 8192
+    concurrency: 1
+"""
+            params {
+                input       = "${projectDir}/assets/samplesheet.csv"
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = site.toString()
+                outdir      = "$outputDir"
+            }
+        }
+        then {
+            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert new File(System.getenv('NXF_HOME') ?: '/nonexistent', '.test-home').exists()
+            assert workflow.failed
+            assert ran == ['PREFLIGHT']
+            assert text.contains("role 'triage-screen' names key LLM_KEY, which is not a defined Nextflow secret")
+            assert text.contains("nextflow secrets set LLM_KEY")
+        }
+    }
+
+    test("a backend whose secret is defined proceeds") {
+        when {
+            def site = new File("$outputDir/site.yaml"); site.parentFile.mkdirs()
+            site.text = """roles:
+  triage-screen:
+    id: triage-screen
+    kind: openai_compat
+    model: not-in-the-register
+    key_env: ANTHROPIC_API_KEY
+    settings:
+      temperature: 0
+      seed: 0
+      max_tokens: 256
+      base_url: http://127.0.0.1:1
+    context_tokens: 8192
+    concurrency: 2
+  triage-check:
+    id: triage-check
+    kind: fake
+    model: fake-check
+    context_tokens: 8192
+    concurrency: 2
+  extract:
+    id: extract
+    kind: fake
+    model: fake-reader-a
+    context_tokens: 8192
+    concurrency: 2
+  blind-read:
+    id: blind-read
+    kind: fake
+    model: fake-reader-b
+    context_tokens: 8192
+    concurrency: 2
+  judge:
+    id: judge
+    kind: fake
+    model: fake-judge
+    context_tokens: 8192
+    concurrency: 1
+"""
+            params {
+                input       = "${projectDir}/assets/samplesheet.csv"
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = site.toString()
+                outdir      = "$outputDir"
+            }
+        }
+        then {
+            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert new File(System.getenv('NXF_HOME') ?: '/nonexistent', '.test-home').exists()
+            // the run goes on past BASE into the search. HTTP is the recorded cassette (tests/nextflow.config), which has no
+            // MMP21: SEARCH exits 1 on the cassette miss (measured: "FileNotFoundError; record it with CHD_CURATOR_HTTP_RECORD",
+            // not a live request), that gene ends, the run does not. So: nothing was refused, and exactly this ran.
+            assert workflow.success
+            assert ran == ['BASE', 'PREFLIGHT', 'SEARCH']
+            assert workflow.trace.failed().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] } == ['SEARCH']
+            assert !text.contains("not a defined Nextflow secret")
+        }
+    }
+
+    test("a key_env outside the two names is refused at start") {
+        when {
+            def site = new File("$outputDir/site.yaml"); site.parentFile.mkdirs()
+            site.text = """roles:
+  triage-screen:
+    id: triage-screen
+    kind: openai_compat
+    model: not-in-the-register
+    key_env: FOO_KEY
+    settings:
+      temperature: 0
+      seed: 0
+      max_tokens: 256
+      base_url: http://127.0.0.1:1
+    context_tokens: 8192
+    concurrency: 2
+  triage-check:
+    id: triage-check
+    kind: fake
+    model: fake-check
+    context_tokens: 8192
+    concurrency: 2
+  extract:
+    id: extract
+    kind: fake
+    model: fake-reader-a
+    context_tokens: 8192
+    concurrency: 2
+  blind-read:
+    id: blind-read
+    kind: fake
+    model: fake-reader-b
+    context_tokens: 8192
+    concurrency: 2
+  judge:
+    id: judge
+    kind: fake
+    model: fake-judge
+    context_tokens: 8192
+    concurrency: 1
+"""
+            params {
+                input       = "${projectDir}/assets/samplesheet.csv"
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = site.toString()
+                outdir      = "$outputDir"
+            }
+        }
+        then {
+            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert new File(System.getenv('NXF_HOME') ?: '/nonexistent', '.test-home').exists()
+            assert workflow.failed
+            assert ran == ['PREFLIGHT']
+            assert text.contains("role triage-screen: key_env 'FOO_KEY' is not one of ANTHROPIC_API_KEY, LLM_KEY")
+        }
+    }
+
+    test("an unqualified extract model is refused at start") {
+        when {
+            def site = new File("$outputDir/site.yaml"); site.parentFile.mkdirs()
+            site.text = """roles:
+  triage-screen:
+    id: triage-screen
+    kind: fake
+    model: fake-screen
+    context_tokens: 8192
+    concurrency: 2
+  triage-check:
+    id: triage-check
+    kind: fake
+    model: fake-check
+    context_tokens: 8192
+    concurrency: 2
+  extract:
+    id: extract
+    kind: openai_compat
+    model: not-in-the-register
+    key_env: ANTHROPIC_API_KEY
+    settings:
+      temperature: 0
+      seed: 0
+      max_tokens: 256
+      base_url: http://127.0.0.1:1
+    context_tokens: 8192
+    concurrency: 2
+  blind-read:
+    id: blind-read
+    kind: fake
+    model: fake-reader-b
+    context_tokens: 8192
+    concurrency: 2
+  judge:
+    id: judge
+    kind: fake
+    model: fake-judge
+    context_tokens: 8192
+    concurrency: 1
+"""
+            params {
+                input       = "${projectDir}/assets/samplesheet.csv"
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = site.toString()
+                outdir      = "$outputDir"
+            }
+        }
+        then {
+            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert new File(System.getenv('NXF_HOME') ?: '/nonexistent', '.test-home').exists()
+            assert workflow.failed
+            assert ran == ['PREFLIGHT']
+            assert text.contains("error: extract: openai_compat:not-in-the-register@")
+            assert text.contains("is not qualified for this role")
+        }
+    }
+
+    test("a name selector with | hits a model process") {
+        config "./data/config/name_alternatives_slurm.config"
+        when {
+            def site = new File("$outputDir/site.yaml"); site.parentFile.mkdirs()
+            site.text = """roles:
+  triage-screen:
+    id: triage-screen
+    kind: fake
+    model: fake-screen
+    context_tokens: 8192
+    concurrency: 2
+  triage-check:
+    id: triage-check
+    kind: fake
+    model: fake-check
+    context_tokens: 8192
+    concurrency: 2
+  extract:
+    id: extract
+    kind: claude_code
+    model: claude-sonnet-5-5
+    context_tokens: 200000
+    concurrency: 2
+  blind-read:
+    id: blind-read
+    kind: fake
+    model: fake-reader-b
+    context_tokens: 8192
+    concurrency: 2
+  judge:
+    id: judge
+    kind: fake
+    model: fake-judge
+    context_tokens: 8192
+    concurrency: 1
+"""
+            params {
+                input       = "${projectDir}/assets/samplesheet.csv"
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = site.toString()
+                outdir      = "$outputDir"
+            }
+        }
+        then {
+            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert new File(System.getenv('NXF_HOME') ?: '/nonexistent', '.test-home').exists()
+            assert workflow.failed
+            assert ran == ['PREFLIGHT']
+            assert text.contains("process EXTRACT would run under the slurm executor")
+        }
+    }
+
+    test("a name selector on the qualified path READ:EXTRACT hits the process a real run names") {
+        config "./data/config/qualified_extract_slurm.config"
+        when {
+            def site = new File("$outputDir/site.yaml"); site.parentFile.mkdirs()
+            site.text = """roles:
+  triage-screen:
+    id: triage-screen
+    kind: fake
+    model: fake-screen
+    context_tokens: 8192
+    concurrency: 2
+  triage-check:
+    id: triage-check
+    kind: fake
+    model: fake-check
+    context_tokens: 8192
+    concurrency: 2
+  extract:
+    id: extract
+    kind: claude_code
+    model: claude-sonnet-5-5
+    context_tokens: 200000
+    concurrency: 2
+  blind-read:
+    id: blind-read
+    kind: fake
+    model: fake-reader-b
+    context_tokens: 8192
+    concurrency: 2
+  judge:
+    id: judge
+    kind: fake
+    model: fake-judge
+    context_tokens: 8192
+    concurrency: 1
+"""
+            params {
+                input       = "${projectDir}/assets/samplesheet.csv"
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = site.toString()
+                outdir      = "$outputDir"
+            }
+        }
+        then {
+            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert new File(System.getenv('NXF_HOME') ?: '/nonexistent', '.test-home').exists()
+            assert workflow.failed
+            assert ran == ['PREFLIGHT']
+            assert text.contains("role 'extract' maps to claude_code but its process EXTRACT would run under the slurm executor")
+        }
+    }
+
+    test("a default executor of slurm hits a claude code role no selector names") {
+        config "./data/config/default_executor_slurm.config"
+        when {
+            def site = new File("$outputDir/site.yaml"); site.parentFile.mkdirs()
+            site.text = """roles:
+  triage-screen:
+    id: triage-screen
+    kind: fake
+    model: fake-screen
+    context_tokens: 8192
+    concurrency: 2
+  triage-check:
+    id: triage-check
+    kind: fake
+    model: fake-check
+    context_tokens: 8192
+    concurrency: 2
+  extract:
+    id: extract
+    kind: claude_code
+    model: claude-sonnet-5-5
+    context_tokens: 200000
+    concurrency: 2
+  blind-read:
+    id: blind-read
+    kind: fake
+    model: fake-reader-b
+    context_tokens: 8192
+    concurrency: 2
+  judge:
+    id: judge
+    kind: fake
+    model: fake-judge
+    context_tokens: 8192
+    concurrency: 1
+"""
+            params {
+                input       = "${projectDir}/assets/samplesheet.csv"
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = site.toString()
+                outdir      = "$outputDir"
+            }
+        }
+        then {
+            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert new File(System.getenv('NXF_HOME') ?: '/nonexistent', '.test-home').exists()
+            assert workflow.failed
+            assert ran == ['PREFLIGHT']
+            assert text.contains("role 'extract' maps to claude_code but its process EXTRACT would run under the slurm executor")
+        }
+    }
+
+    test("a ! name selector that spares EXTRACT leaves a claude code role local") {
+        config "./data/config/name_negated_spares_extract.config"
+        when {
+            def site = new File("$outputDir/site.yaml"); site.parentFile.mkdirs()
+            site.text = """roles:
+  triage-screen:
+    id: triage-screen
+    kind: fake
+    model: fake-screen
+    context_tokens: 8192
+    concurrency: 2
+  triage-check:
+    id: triage-check
+    kind: fake
+    model: fake-check
+    context_tokens: 8192
+    concurrency: 2
+  extract:
+    id: extract
+    kind: claude_code
+    model: claude-sonnet-5-5
+    context_tokens: 200000
+    concurrency: 2
+  blind-read:
+    id: blind-read
+    kind: fake
+    model: fake-reader-b
+    context_tokens: 8192
+    concurrency: 2
+  judge:
+    id: judge
+    kind: fake
+    model: fake-judge
+    context_tokens: 8192
+    concurrency: 1
+"""
+            params {
+                input       = "${projectDir}/assets/samplesheet.csv"
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = site.toString()
+                outdir      = "$outputDir"
+            }
+        }
+        then {
+            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert new File(System.getenv('NXF_HOME') ?: '/nonexistent', '.test-home').exists()
+            // not refused: BASE ran, and the run went on to submit SEARCH, which this config sends to slurm. There is no
+            // sbatch here, so the submission itself fails (measured), before curator or any HTTP is reached.
+            assert workflow.failed
+            assert ran == ['BASE', 'PREFLIGHT']
+            assert text.contains('Cannot run program "sbatch"')
+            assert !text.contains("maps to claude_code")
+        }
+    }
+
+    test("a ! name selector reaches EXTRACT through its qualified name and refuses a claude code role") {
+        config "./data/config/name_negated_covers_extract.config"
+        when {
+            def site = new File("$outputDir/site.yaml"); site.parentFile.mkdirs()
+            site.text = """roles:
+  triage-screen:
+    id: triage-screen
+    kind: fake
+    model: fake-screen
+    context_tokens: 8192
+    concurrency: 2
+  triage-check:
+    id: triage-check
+    kind: fake
+    model: fake-check
+    context_tokens: 8192
+    concurrency: 2
+  extract:
+    id: extract
+    kind: claude_code
+    model: claude-sonnet-5-5
+    context_tokens: 200000
+    concurrency: 2
+  blind-read:
+    id: blind-read
+    kind: fake
+    model: fake-reader-b
+    context_tokens: 8192
+    concurrency: 2
+  judge:
+    id: judge
+    kind: fake
+    model: fake-judge
+    context_tokens: 8192
+    concurrency: 1
+"""
+            params {
+                input       = "${projectDir}/assets/samplesheet.csv"
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = site.toString()
+                outdir      = "$outputDir"
+            }
+        }
+        then {
+            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert new File(System.getenv('NXF_HOME') ?: '/nonexistent', '.test-home').exists()
+            assert workflow.failed
+            assert ran == ['PREFLIGHT']
+            assert text.contains("process EXTRACT would run under the slurm executor")
+        }
+    }
+}

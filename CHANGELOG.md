@@ -9,7 +9,20 @@ Initial release of chd-atlas/literature-pipeline, created with the [nf-core](htt
 
 ### `Added`
 
+- The whole pipeline: each gene goes from a PubMed search to a proposal package (triage, reading, judging, assembling, a review page, a report). A gene that fails with exit 1 (curator's content failures, and also network outages) is dropped and the run goes on; exit 2 stops the run; `pipeline_info/genes.tsv` lists every gene as packaged, nothing to read or failed (a run deletes an earlier run's `genes.tsv` and `failed_tasks.tsv` when it starts, so a run a schema refuses writes no `genes.tsv`, and one refused by the start-up checks after PREFLIGHT (the rows, the site, `--outdir`) writes the header row alone; a refusal by `BASE` writes a failed row), and its `kind` records that treatment, not the cause. A gene whose triage leaves no paper to read finishes as `nothing to read` (its triage decisions are published, no package) and does not stop the run.
+- The triage screen's three routes (`--screen_route ask|llama|cluster`): the site's own backend, a local server in the llama image, or a Slurm job over ssh.
+- `start_at: batch`, from a `state` folder, which is refused at start unless it holds the run folder `--run_id` names and comes from a checkout at the same base as `--atlas` (the same publications file, id registry and text folders; the gene's literature file is absent from the atlas or the same). It works only for a gene the atlas does not hold yet.
+- One gene per run: a samplesheet of more than one gene is refused at start unless `--allow_multi_gene_runs` is set, because the packages of one run share one base and `chd-curator integrate` refuses all but the first.
+- A run that is not a `-resume` is refused at start when `<outdir>/<GENE>/` already holds an earlier run's results. A `-resume` moves that folder to `<outdir>/superseded/<start>/<GENE>/` before `BASE` and deletes nothing.
+- `--triage_shadow` takes `auto` (the default) or `always`. (`true` was refused on the command line, where Nextflow reads it as a boolean.)
+- The triage record of every gene, published under `<outdir>/<GENE>/triage/`, and `pipeline_info/curator_version.txt`.
+- `--reviewer`, required: the name the review page shows.
+- `-profile test` runs GATA4 end to end on synthetic data, with no network request from any task.
+
 ### `Fixed`
+
+- The pipeline's code and config pass Nextflow's strict syntax (`nextflow lint .`: 0 errors, 0 warnings on 25.10.4 and on 26.10.7), and the config parses on 26.10.7, which it did not before. Behaviour is unchanged: the tests were measured on 25.10.4.
+- A finished model task whose trace row has no `realtime` or `cpus` value (Nextflow wrote `-` in one CI run) no longer stops the run: `bin/gene-trace` exits 4 and REPORT records "wall time not measured" with the reason, instead of curator's report failing with exit 2.
 
 ### `Dependencies`
 

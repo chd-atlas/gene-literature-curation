@@ -1,0 +1,32 @@
+# Test site config: every role on the scripted fake backend. No key, no path.
+roles:
+  triage-screen:
+    id: screen-fake
+    kind: fake
+    model: fake-screen
+    context_tokens: 8192
+    concurrency: 2
+  triage-check:
+    id: check-fake
+    kind: fake
+    model: fake-check
+    context_tokens: 8192
+    concurrency: 2
+  extract:
+    id: reader-a-fake
+    kind: fake
+    model: fake-reader-a
+    context_tokens: 8192
+    concurrency: 2
+  blind-read:
+    id: reader-b-fake
+    kind: fake
+    model: fake-reader-b
+    context_tokens: 8192
+    concurrency: 2
+  judge:
+    id: judge-fake
+    kind: fake
+    model: fake-judge
+    context_tokens: 8192
+    concurrency: 1

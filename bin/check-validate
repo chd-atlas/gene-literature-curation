@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Run `chd-atlas validate` on a root and fail unless every error is one `review-page` accepts: an approval
+# whose finding changed since it was given (LIT015, naming the finding), which the page shows as "approval void".
+# Any other error, or an output that cannot be believed, exits 1 (content); a validate that exits 2 exits 2.
+#
+#   check-validate <root>
+#
+# The atlas executable is CHD_ATLAS_CLI (in-scratch-root sets it).
+set -uo pipefail
+[ "$#" -eq 1 ] || { echo "check-validate: usage: check-validate <root>" >&2; exit 2; }
+out="$("${CHD_ATLAS_CLI:?check-validate: CHD_ATLAS_CLI is not set}" validate --root "$1" 2>&1)"
+rc=$?
+printf '%s\n' "$out"
+case "$rc" in
+  0) exit 0 ;;
+  1) ;;
+  *) exit "$rc" ;;
+esac
+errors="$(printf '%s\n' "$out" | grep '^ERROR \[' || true)"
+[ -n "$errors" ] || { echo "check-validate: validate exited 1 and listed no error" >&2; exit 1; }
+other="$(printf '%s\n' "$errors" | grep -v -E '^ERROR \[LIT015\] .*:finding CHDA:LIT:[0-9]{7}: approved content changed since approval' || true)"
+if [ -n "$other" ]; then
+  echo "check-validate: errors review-page does not accept:" >&2
+  printf '%s\n' "$other" >&2
+  exit 1
+fi
+echo "check-validate: only void approvals (LIT015), which review-page shows as cards"

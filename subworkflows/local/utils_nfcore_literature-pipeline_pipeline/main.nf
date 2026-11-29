@@ -9,7 +9,6 @@
 */
 
 include { UTILS_NFSCHEMA_PLUGIN     } from '../../nf-core/utils_nfschema_plugin'
-include { paramsSummaryMap          } from 'plugin/nf-schema'
 include { samplesheetToList         } from 'plugin/nf-schema'
 include { paramsHelp                } from 'plugin/nf-schema'
 include { completionSummary         } from '../../nf-core/utils_nfcore_pipeline'
@@ -59,7 +58,7 @@ workflow PIPELINE_INITIALISATION {
         before_text = before_text.replaceAll(/\033\[[0-9;]*m/, '')
     }
 
-    command = "nextflow run ${workflow.manifest.name} -profile <docker/singularity/.../institute> --input samplesheet.csv --outdir <OUTDIR>"
+    command = "nextflow run ${workflow.manifest.name} --input samplesheet.csv --atlas <atlas checkout> --site_config <site.yaml> --reviewer '<name>' --outdir <OUTDIR>"
 
     UTILS_NFSCHEMA_PLUGIN (
         workflow,
@@ -85,25 +84,16 @@ workflow PIPELINE_INITIALISATION {
     // Create channel from input file provided through params.input
     //
 
-    channel
+    // One row per gene: [ meta(gene, mode, fields, start_at), state folder or null ].
+    // Every rule the schema can express is refused here, before any process runs.
+    ch_samplesheet = channel
         .fromList(samplesheetToList(input, "${projectDir}/assets/schema_input.json"))
-        .map {
-            meta, fastq_1, fastq_2 ->
-                if (!fastq_2) {
-                    return [ meta.id, meta + [ single_end:true ], [ fastq_1 ] ]
-                } else {
-                    return [ meta.id, meta + [ single_end:false ], [ fastq_1, fastq_2 ] ]
-                }
+        .map { row ->
+            def meta  = row[0]
+            def state = row.size() > 1 && row[1] ? row[1] : null
+            [ [ gene: meta.gene, typed: meta.gene, mode: meta.mode ?: 'new', fields: meta.fields ?: null,
+                start_at: meta.start_at ?: 'search' ], state ]
         }
-        .groupTuple()
-        .map { samplesheet ->
-            validateInputSamplesheet(samplesheet)
-        }
-        .map {
-            meta, fastqs ->
-                return [ meta, fastqs.flatten() ]
-        }
-        .set { ch_samplesheet }
 
     emit:
     samplesheet = ch_samplesheet
@@ -144,16 +134,449 @@ workflow PIPELINE_COMPLETION {
 */
 
 //
-// Validate channels from input samplesheet
+// The checks that need the atlas's own answer about each gene (PREFLIGHT's preflight.json).
+// Takes every samplesheet row in order. Returns [ error: <message> ] for the first refusal,
+// naming the 1-based row and the column, or [ rows: [ [ meta, state ], ... ] ] with `gene` set
+// to the approved symbol and `shadow` and `run_id` added. The caller throws the message: an
+// exception thrown inside an imported function reaches the user as an InvocationTargetException
+// with the message hidden in the log.
 //
-def validateInputSamplesheet(input) {
-    def (metas, fastqs) = input[1..2]
-
-    // Check that multiple runs of the same sample are of the same datatype i.e. single-end / paired-end
-    def endedness_ok = metas.collect{ meta -> meta.single_end }.unique().size == 1
-    if (!endedness_ok) {
-        error("Please check input samplesheet -> Multiple runs of a sample must be of the same datatype i.e. single-end or paired-end: ${metas[0].id}")
+def checkRows(rows, preflight, run_id, atlas, allow_multi = false) {
+    def genes = new groovy.json.JsonSlurper().parseText(preflight.text)
+    def seen  = [:]
+    def out   = []
+    // the first refusal ends the walk: no later row is looked at once one is set
+    def error = null
+    rows.eachWithIndex { row, i ->
+        if (error) {
+            return
+        }
+        def n        = i + 1
+        def meta     = row[0]
+        def state    = row[1]
+        def approved = genes.genes[meta.typed]
+        if (!approved) {
+            error = "row ${n}, column 'gene': '${meta.typed}' was not resolved by the atlas"
+            return
+        }
+        if (seen.containsKey(approved)) {
+            error = "row ${n}, column 'gene': '${meta.typed}' is ${approved}, which row ${seen[approved]} already names"
+            return
+        }
+        seen[approved] = n
+        if (state) {
+            def problem = checkStateFolder(n, approved, file(state), run_id, file(atlas))
+            if (problem) {
+                error = problem
+                return
+            }
+        }
+        out << [ meta + [ gene: approved, shadow: genes.shadow, run_id: run_id, key_env: keyEnv(genes.roles) ], state ]
     }
+    if (error) {
+        return [ error: error ]
+    }
+    // after the row checks, so a sheet that names one gene twice is told that, not that it lists two genes
+    if (out.size() > 1 && !allow_multi) {
+        return [ error: "the samplesheet lists ${out.size()} genes. The packages of one run share one base, so once the first is integrated and has changed the shared files (curation/publications.yaml, curation/.id_registry.yaml) `chd-curator integrate` refuses the others: run each gene separately (one gene per samplesheet). To run several genes in one run anyway, set --allow_multi_gene_runs" ]
+    }
+    return [ rows: out ]
+}
 
-    return [ metas[0], fastqs ]
+//
+// What `--outdir` already holds for each gene of the run (genes: the approved symbols). Every gene's results are
+// published into `<outdir>/<gene>/`, and a folder an earlier run left there would sit beside this run's outcome:
+// a package, `proposal/` and `package.json` of an earlier run next to a gene that now has nothing to read, and
+// `chd-curator integrate` could take the earlier package. A run that is not a `-resume` is refused when any
+// such folder exists. A `-resume` moves it to `<outdir>/superseded/<started>/<gene>/` (cached tasks publish
+// their outputs again into the emptied place) and never deletes it. `started` is the run's start time in UTC,
+// `yyyyMMdd'T'HHmmss'Z'`. Nothing is moved unless every destination is free. Returns [ error: <message> ] or
+// [ moved: [ [ from, to ], ... ] ] (empty when there was nothing to move); the caller throws the message and logs
+// one warning per move (see checkRows for why the caller throws).
+//
+def checkOutdir(genes, outdir, resumed, started) {
+    def root = java.nio.file.Paths.get(outdir.toString())
+    def held = genes.findAll { gene -> java.nio.file.Files.exists(root.resolve(gene.toString())) }
+    if (!held) {
+        return [ moved: [] ]
+    }
+    if (!resumed) {
+        def names = held.collect { gene -> "${root.resolve(gene.toString())}/".toString() }.join(', ')
+        return [ error: "${names} holds an earlier run's results: this run would publish beside them, and `chd-curator integrate` could take the earlier package. Move ${held.size() > 1 ? 'those folders' : 'that folder'} out of --outdir (integrate its package first if you want it), or give a new --outdir; a -resume moves it aside itself" ]
+    }
+    def plan = held.collect { gene -> [ root.resolve(gene.toString()), root.resolve('superseded').resolve(started.toString()).resolve(gene.toString()) ] }
+    def taken = plan.find { pair -> java.nio.file.Files.exists(pair[1]) }
+    if (taken) {
+        return [ error: "this -resume would move ${taken[0]} to ${taken[1]}, which already exists. Move or integrate one of them" ]
+    }
+    def moved = []
+    def failure = null
+    plan.each { pair ->
+        if (failure) {
+            return
+        }
+        try {
+            java.nio.file.Files.createDirectories(pair[1].getParent())
+            java.nio.file.Files.move(pair[0], pair[1])
+            moved << [ pair[0].toString(), pair[1].toString() ]
+        } catch (Exception e) {
+            failure = "this -resume could not move ${pair[0]} to ${pair[1]} (${e.getClass().getName()}); nothing was deleted. Move that folder yourself, or give another --outdir"
+        }
+    }
+    if (failure) {
+        return [ error: failure ]
+    }
+    return [ moved: moved ]
+}
+
+//
+// The Nextflow secret each model role's process receives, as PREFLIGHT read it from the site with
+// curator's own loader: role -> key name, for the roles whose backend names a key. A claude_code
+// role is given none. The `secret` directives in conf/modules.config read this from `meta` and
+// nowhere else, so no second reader of the site file exists.
+//
+def keyEnv(roles) {
+    return roles.findAll { _name, role -> role.key_env && role.kind != 'claude_code' }.collectEntries { name, role -> [ name, role.key_env ] }
+}
+
+//
+// A state folder `chd-curator export-state` wrote (start_at batch) must be for this gene and this run, and
+// must come from the same base as the atlas the run is given. Returns the refusal, or null.
+//
+// The gene: its literature file and its one gene folder under local/literature/runs name the approved
+// symbol. The run: that gene folder holds a folder named run_id (BATCH runs `batch --run <run_id>`).
+// The base: every scratch root takes the state's literature file, publications.yaml and .id_registry.yaml
+// in place of the atlas's, and the proposal's recorded base is the atlas's, so a state from an older or
+// newer checkout would pass integrate's base check while replacing the atlas's newer curation (approvals,
+// the registry's counter, other genes' publications). The two global files must be byte-identical to the
+// atlas's, the gene's literature file must be absent from the atlas or byte-identical to the state's, and each
+// text folder the state holds must be absent from the atlas or an identical tree (sameTree).
+//
+def checkStateFolder(n, approved, state, run_id, atlas) {
+    def lit   = state.resolve('curation/literature')
+    def runs  = state.resolve('local/literature/runs')
+    def named = []
+    if (lit.isDirectory()) {
+        lit.listFiles().each { f ->
+            if (f.name.endsWith('.yaml')) {
+                named << [ f.name - '.yaml', 'literature file' ]
+            }
+        }
+    }
+    if (!runs.isDirectory()) {
+        return "row ${n}, column 'state': ${state} has no local/literature/runs folder (start_at batch needs the run)"
+    }
+    def dirs = runs.listFiles().findAll { x -> x.isDirectory() }
+    if (dirs.size() != 1) {
+        return "row ${n}, column 'state': ${state} must hold exactly one gene folder under local/literature/runs, found ${dirs.size()}"
+    }
+    named << [ dirs[0].name, 'gene folder' ]
+    def wrong = named.find { pair -> pair[0] != approved }
+    if (wrong) {
+        return "row ${n}, column 'state': the ${wrong[1]} in ${state} is for ${wrong[0]}, but gene ${approved} was asked for"
+    }
+    if (!dirs[0].resolve(run_id.toString()).isDirectory()) {
+        def have = dirs[0].listFiles().findAll { x -> x.isDirectory() }*.name.sort()
+        return "row ${n}, column 'state': ${state} holds no run folder '${run_id}' for ${approved} (it holds: ${have ? have.join(', ') : 'none'}); give --run_id the state's run folder"
+    }
+    def differing = []
+    [ 'curation/publications.yaml', 'curation/.id_registry.yaml' ].each { name ->
+        def mine   = state.resolve(name).toFile()
+        def theirs = atlas.resolve(name).toFile()
+        if (mine.isFile() != theirs.isFile() || (mine.isFile() && sha256Hex(mine) != sha256Hex(theirs))) {
+            differing << name
+        }
+    }
+    def literature = "curation/literature/${approved}.yaml".toString()
+    def inAtlas    = atlas.resolve(literature).toFile()
+    def inState    = state.resolve(literature).toFile()
+    if (inAtlas.isFile() && (!inState.isFile() || sha256Hex(inState) != sha256Hex(inAtlas))) {
+        differing << literature
+    }
+    // curator's base also digests every text folder: a state's folder must be identical to the atlas's folder of the
+    // same name (the same files, byte for byte), or absent from the atlas. Otherwise the package would carry the state's
+    // text under the atlas's recorded digest, and integrate would replace the atlas's newer text with it.
+    def textsRoot = state.resolve('local/literature/texts')
+    def differingTexts = []
+    if (textsRoot.isDirectory()) {
+        textsRoot.listFiles().findAll { x -> x.isDirectory() }.sort { x -> x.name }.each { folder ->
+            def name   = "local/literature/texts/${folder.name}".toString()
+            def theirs = atlas.resolve(name)
+            if (theirs.isDirectory() && !sameTree(folder, theirs)) {
+                differingTexts << name
+            }
+        }
+    }
+    if (differing || differingTexts) {
+        def parts = []
+        if (differing) {
+            parts << "these files differ from the atlas's (or one side lacks them): ${differing.join(', ')}".toString()
+        }
+        differingTexts.each { name -> parts << "${name} differs from --atlas's".toString() }
+        return "row ${n}, column 'state': ${state} is not at the same base as --atlas ${atlas}: ${parts.join('; ')}. " +
+            "The state must come from a checkout at the same base as --atlas, or integrate would replace the atlas's newer curation (or text) with the state's copies. A start_at batch works only for a gene the atlas does not hold yet (SEARCH always rewrites the gene's literature file, so a state for any other gene differs from the atlas's): start that gene from search, until curator records a state's base"
+    }
+    return null
+}
+
+//
+// Whether two folders are identical trees: the same relative file paths, and every file byte-identical. Symbolic
+// links are followed and mtimes are ignored.
+//
+def sameTree(a, b) {
+    def mine   = treeFiles(a)
+    def theirs = treeFiles(b)
+    return mine.keySet() == theirs.keySet() && mine.every { rel, f -> sha256Hex(f) == sha256Hex(theirs[rel]) }
+}
+
+//
+// The files under a folder, by path relative to it (symbolic links followed).
+//
+def treeFiles(dir) {
+    def found = [:]
+    dir.eachFileRecurse(groovy.io.FileType.FILES) { f -> found[dir.relativize(f).toString()] = f }
+    return found
+}
+
+//
+// The run id: params.run_id, else nf- plus 12 hex digits of the session id, which -resume keeps.
+//
+def runId(run_id, session_id) {
+    return run_id ?: 'nf-' + session_id.toString().replace('-', '').take(12)
+}
+
+//
+// The atlas HEAD on the launch host, or null with a warning (BASE fills a commit the curator image cannot read).
+//
+def atlasHead(atlas) {
+    try {
+        def proc = [ 'git', '-C', atlas, 'rev-parse', 'HEAD' ].execute()
+        def text = proc.text.trim()
+        if (proc.waitFor() == 0 && text ==~ /[0-9a-f]{40}/) {
+            return text
+        }
+    } catch (Exception _e) {
+        // fall through to the warning
+    }
+    log.warn "could not read the atlas HEAD with git in ${atlas}; base.json will carry a null commit when the curator image has no git"
+    return null
+}
+
+//
+// sha256 (hex) of a file's bytes.
+//
+def sha256Hex(path) {
+    def md = java.security.MessageDigest.getInstance('SHA-256')
+    return md.digest(path.bytes).collect { x -> String.format('%02x', x & 0xff) }.join('')
+}
+
+//
+// The processes each model role runs as, as the path below the workflow's own name: every subworkflow that
+// includes the process, then the process (`READ:EXTRACT` is `<prefix>:READ:EXTRACT`, whose simple name is
+// `EXTRACT`). Nextflow matches a `withName` selector against the simple name and then against this full
+// path, so the check has to try the real one; a role that runs in two places (the check, in two rounds) lists
+// both. curator's `report` matches trace rows on the simple names, so those are fixed too, and
+// tests/pipeline.nf.test compares this map with the names of a real run's trace. The screen is listed for its
+// `ask` route, the one a model role runs through; the llama and cluster routes run a local model.
+//
+def roleProcesses() {
+    return [
+        'triage-screen': [ 'TRIAGE:SCREEN_ASK:TRIAGE_SCREEN' ],
+        'triage-check' : [ 'TRIAGE:CHECK_FIRST:TRIAGE_CHECK', 'TRIAGE:CHECK_FOLLOWUP:TRIAGE_CHECK' ],
+        'extract'      : [ 'READ:EXTRACT' ],
+        'blind-read'   : [ 'READ:BLIND_READ' ],
+        'judge'        : [ 'JUDGE_PAGE:JUDGE' ],
+    ]
+}
+
+//
+// The simple name of a path from roleProcesses(): its last segment.
+//
+def simpleName(path) {
+    return path.toString().tokenize(':')[-1]
+}
+
+//
+// Whether a Nextflow secret of this name is defined. Asks the secrets provider for the entry and
+// keeps only whether it exists: the value is never read into a variable, a log line or a file. A
+// store that cannot be read throws; checkSite reports that as such, never as "not defined".
+//
+def secretDefined(name) {
+    return nextflow.secret.SecretsLoader.instance.load().getSecret(name) != null
+}
+
+//
+// Whether a withLabel / withName selector pattern matches a process, given its labels or its names:
+// a regular expression that must match one whole value, `|` alternatives inside it, and a leading
+// `!` that applies the selector when NO value matches (measured on Nextflow 25.10.4: a process
+// labelled a and b is not selected by `withLabel: '!a'`).
+//
+def selectorMatches(pattern, values) {
+    def negated = pattern.startsWith('!')
+    def regex   = negated ? pattern.substring(1) : pattern
+    def hit     = values.any { x -> x ==~ regex }
+    return negated ? !hit : hit
+}
+
+//
+// The executor one process gets from a session's `process` config scope, or null when it cannot be
+// decided (an executor that is not a plain string, a selector whose regular expression does not
+// compile). `names` is [ simple name, fully qualified name ]. The order, each step measured on
+// Nextflow 25.10.4: the `executor.name` setting, else the NXF_EXECUTOR variable, else local (the
+// `executor` scope's name beats the variable: NXF_EXECUTOR=local with `executor.name = 'slurm'` ran
+// under slurm); then the generic `process.executor`, which beats both (local with
+// `executor.name = 'slurm'` ran locally); then the withLabel selectors; then the withName selectors
+// tried against the SIMPLE name; then the withName selectors tried against the QUALIFIED name, so a
+// qualified match beats a simple one wherever it is declared (a `!X` selector therefore always
+// matches the qualified name of X itself). Within a step a later selector wins.
+//
+def executorOf(names, labels, process_scope, env_executor, executor_scope = null) {
+    def scope = process_scope ?: [:]
+    def exec  = env_executor ?: 'local'
+    if (executor_scope instanceof Map && executor_scope.containsKey('name')) {
+        if (!(executor_scope.name instanceof CharSequence)) {
+            return null
+        }
+        exec = executor_scope.name.toString()
+    }
+    if (scope.containsKey('executor')) {
+        if (!(scope.executor instanceof CharSequence)) {
+            return null
+        }
+        exec = scope.executor.toString()
+    }
+    def steps = [
+        [ 'withLabel', labels.collect { x -> x as String } ],
+        [ 'withName',  [ names[0] as String ] ],
+        [ 'withName',  [ names[1] as String ] ],
+    ]
+    // a selector whose executor is not a plain string ends the walk: nothing after it is looked at
+    def undecided = false
+    try {
+        steps.each { step ->
+            scope.entrySet().each { entry ->
+                if (undecided) {
+                    return
+                }
+                def key = entry.key.toString()
+                if (!key.startsWith(step[0] + ':') || !(entry.value instanceof Map)) {
+                    return
+                }
+                def pattern = key.substring(step[0].size() + 1).trim()
+                if (selectorMatches(pattern, step[1]) && entry.value.containsKey('executor')) {
+                    if (!(entry.value.executor instanceof CharSequence)) {
+                        undecided = true
+                        return
+                    }
+                    exec = entry.value.executor.toString()
+                }
+            }
+        }
+    } catch (java.util.regex.PatternSyntaxException _e) {
+        return null
+    }
+    if (undecided) {
+        return null
+    }
+    return exec
+}
+
+//
+// The start-up checks that need what the site maps to (PREFLIGHT's preflight.json) and the session's
+// configuration: a claude_code role may not run in a container or under a non-local executor, and a
+// key a role names must be a defined Nextflow secret. `labels` maps a process name to its labels,
+// `config` is the session's config, `qualified` the prefix of fully qualified process names, and
+// `defined` answers whether a secret exists. Returns the first refusal, or null.
+//
+def checkSite(preflight, labels, config, qualified, defined, env_executor) {
+    def roles   = new groovy.json.JsonSlurper().parseText(preflight.text).roles
+    def engines = [ 'docker', 'podman', 'singularity', 'apptainer', 'charliecloud', 'shifter', 'sarus' ]
+    def claudeRefusal = roleProcesses().entrySet().findResult { entry ->
+        def role = entry.key
+        if (roles[role]?.kind != 'claude_code') {
+            return null
+        }
+        def on = engines.find { x -> config[x]?.enabled?.toString() == 'true' }
+        if (on) {
+            return "role '${role}' maps to claude_code, which must run outside a container, but ${on} is enabled; a site that uses claude_code runs without a container engine"
+        }
+        return entry.value.findResult { path ->
+            def proc = simpleName(path)
+            def exec = executorOf([ proc, "${qualified}:${path}".toString() ], labels[proc] ?: [], config.process, env_executor, config.executor)
+            if (exec == null) {
+                return "role '${role}' maps to claude_code but the executor of ${proc} cannot be decided from the configuration (a selector this check cannot evaluate); claude_code runs only under the local executor"
+            }
+            if (exec != 'local') {
+                return "role '${role}' maps to claude_code but its process ${proc} would run under the ${exec} executor; claude_code runs only under the local executor"
+            }
+            return null
+        }
+    }
+    if (claudeRefusal) {
+        return claudeRefusal
+    }
+    return roles.entrySet().findResult { entry ->
+        def key = entry.value.key_env
+        // a claude_code role is given no secret, so a key it names is not looked up
+        if (!key || entry.value.kind == 'claude_code') {
+            return null
+        }
+        def found
+        try {
+            found = defined.call(key)
+        } catch (Exception e) {
+            return "role '${entry.key}' names key ${key}, but the Nextflow secrets store could not be read (${e.getClass().getName()})"
+        }
+        if (!found) {
+            return "role '${entry.key}' names key ${key}, which is not a defined Nextflow secret; define it with: nextflow secrets set ${key} <value>"
+        }
+        return null
+    }
+}
+
+//
+// The warning for a run that packaged more than one gene, or null. Every package of a run records the same base
+// for `curation/publications.yaml` and `curation/.id_registry.yaml`, and `chd-curator integrate` refuses a package
+// when any file it was based on (those two, the gene's literature file) changed since the run started; integrating
+// one package may change either of the first two, and integrate refuses a package when either changed (curator's
+// package.py, _integrate, read at 3e9c7b9). MERGE
+// also numbers every gene's findings from the one counter the run started with, so the genes of a run carry
+// overlapping ids: the refusal is what keeps them apart.
+//
+def sharedBaseWarning(packaged) {
+    if (!packaged || packaged.size() < 2) {
+        return null
+    }
+    def genes = packaged.sort(false).join(', ')
+    return "${packaged.size()} genes were packaged (${genes}) against one base. chd-curator integrate refuses a package when publications.yaml, .id_registry.yaml or the gene's literature file changed since its run started. Once integrating the first package has changed publications.yaml or .id_registry.yaml, integrate refuses the others: integrate one, then re-run each remaining gene from the updated atlas"
+}
+
+//
+// The run summary, one header row and then one row per samplesheet gene (per failed process for a gene that failed):
+// gene, status (packaged | nothing to read | failed), process, kind (content | infrastructure), exit status, work folder. `failures` are
+// the lines base.config's error strategy appended while the run went: gene, process, exit, kind, work folder, tab
+// separated. A gene neither packaged nor named there was never finished (the run stopped, or was stopped, first): it
+// is failed with no process and kind infrastructure, never left out or called packaged. A gene in `nothing` (BATCH found
+// no paper to read) is `nothing to read`, process BATCH, with no kind: it was finished, and has no package.
+//
+def genesSummary(genes, packaged, failures, nothing = []) {
+    def logged = failures.findAll { x -> x.trim() }.collect { x -> x.split('\t', -1) as List }
+    def rows   = [ [ 'gene', 'status', 'process', 'kind', 'exit', 'work_dir' ] ]
+    genes.each { gene ->
+        if (gene in packaged) {
+            rows << [ gene, 'packaged', '-', '-', '-', '-' ]
+            return
+        }
+        if (gene in nothing) {
+            rows << [ gene, 'nothing to read', 'BATCH', '-', '-', '-' ]
+            return
+        }
+        def mine = logged.findAll { x -> x[0] == gene }.unique { x -> x[1] }
+        if (mine) {
+            mine.each { f -> rows << [ gene, 'failed', f[1], f[3], f[2], f[4] ] }
+        } else {
+            rows << [ gene, 'failed', '-', 'infrastructure', '-', '-' ]
+        }
+    }
+    return rows
 }

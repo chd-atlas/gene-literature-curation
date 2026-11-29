@@ -20,6 +20,14 @@ lint:
   nextflow_config:
     - manifest.name
     - manifest.homePage
+  # These pipeline tests assert on a package, a summary or the module files, each on its own terms; none snapshots
+  # a versions.yml (the curator's version is recorded by PREFLIGHT in pipeline_info/curator_version.txt and changes with
+  # the pin), and network.nf.test is a function test.
+  nf_test_content:
+    - tests/default.nf.test
+    - tests/network.nf.test
+    - tests/pipeline.nf.test
+    - tests/resume.nf.test
   multiqc_config: false
   files_exist:
     - LICENSE

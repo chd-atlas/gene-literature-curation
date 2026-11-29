@@ -1,0 +1,31 @@
+include { sq } from '../shell_quote'
+
+process COMPARE {
+    tag "${meta.gene}"
+    label 'process_single'
+
+    container "${params.curator_container}"
+
+    input:
+    tuple val(meta), path(state, stageAs: 'state_in')   // the state after MERGE
+    val atlas                      // the absolute atlas path, never staged
+
+    output:
+    tuple val(meta), path("state_out"), emit: state
+    tuple val(meta), path("judge-requests.jsonl"), emit: judge_requests   // one row per judge manifest; empty when none
+    tuple val(meta), path("judge-rows"), emit: judge_rows                 // a folder holding each row as a file of its own; empty when none
+
+    script:
+    """
+    in-scratch-root --atlas ${sq(atlas)} --gene '${meta.gene}' --state '${state}' \\
+        --run '${meta.run_id}' --dest state_out \\
+        -- chd-curator compare '${meta.gene}' --run '${meta.run_id}' --root root \\
+        :: chd-curator read-requests '${meta.gene}' --run '${meta.run_id}' --role judge --out judge-requests.jsonl --root root
+    mkdir judge-rows
+    # split is not run on an empty file: some implementations write one empty output file for empty input, and an empty
+    # row file reaches JUDGE_PAGE's JSON parse as "Text must not be null or empty" for a gene with nothing to judge
+    if [ -s judge-requests.jsonl ]; then
+        split -l 1 -a 3 -d --additional-suffix=.jsonl judge-requests.jsonl judge-rows/row-
+    fi
+    """
+}

@@ -1,0 +1,487 @@
+// The two pure start-up helpers: the executor a process gets from a config scope, and the secret each
+// role's process is given (checkRows' meta.key_env). Needs only the plugins (no atlas, no curator).
+
+nextflow_function {
+
+    name "Start-up helpers"
+    script "../main.nf"
+    tag "subworkflows"
+    tag "subworkflows_local"
+    tag "startup"
+
+    test("executorOf: NXF_EXECUTOR is the default executor") {
+        function "executorOf"
+        when {
+            function {
+                """
+                input[0] = ['EXTRACT']
+                input[1] = ['tier_capable']
+                input[2] = [:]
+                input[3] = 'slurm'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'slurm'
+        }
+    }
+
+    test("executorOf: a generic process.executor beats NXF_EXECUTOR") {
+        function "executorOf"
+        when {
+            function {
+                """
+                input[0] = ['EXTRACT']
+                input[1] = ['tier_capable']
+                input[2] = [executor: 'local']
+                input[3] = 'slurm'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'local'
+        }
+    }
+
+    test("executorOf: a ! label selector is not applied when any label matches the positive part (measured on Nextflow 25.10.4)") {
+        function "executorOf"
+        when {
+            function {
+                """
+                input[0] = ['EXTRACT']
+                input[1] = ['a', 'b']
+                input[2] = ['withLabel:!a': [executor: 'slurm']]
+                input[3] = null
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'local'
+        }
+    }
+
+    test("executorOf: a ! name selector reaches a process through its qualified name, which is tried after the simple one") {
+        function "executorOf"
+        when {
+            function {
+                """
+                input[0] = ['EXTRACT', 'A:B:EXTRACT']
+                input[1] = []
+                input[2] = ['withName:!JUDGE': [executor: 'lsf'], 'withName:BASE|EXTRACT': [executor: 'slurm'], 'withName:!EXTRACT': [executor: 'pbs']]
+                input[3] = null
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'pbs'
+        }
+    }
+
+    test("executorOf: a | name selector, and a qualified match beating a simple one declared later") {
+        function "executorOf"
+        when {
+            function {
+                """
+                input[0] = ['EXTRACT', 'A:B:EXTRACT']
+                input[1] = []
+                input[2] = ['withName:.*:EXTRACT': [executor: 'lsf'], 'withName:BASE|EXTRACT': [executor: 'slurm']]
+                input[3] = null
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'lsf'
+        }
+    }
+
+    test("executorOf: a dynamic executor cannot be decided") {
+        function "executorOf"
+        when {
+            function {
+                """
+                input[0] = ['EXTRACT']
+                input[1] = []
+                input[2] = ['withName:EXTRACT': [executor: { 'slurm' }]]
+                input[3] = null
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+
+    test("executorOf: the executor scope's name beats NXF_EXECUTOR (measured on Nextflow 25.10.4)") {
+        function "executorOf"
+        when {
+            function {
+                """
+                input[0] = ['EXTRACT']
+                input[1] = ['tier_capable']
+                input[2] = [:]
+                input[3] = 'local'
+                input[4] = [name: 'slurm']
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'slurm'
+        }
+    }
+
+    test("executorOf: a generic process.executor beats the executor scope's name (measured on Nextflow 25.10.4)") {
+        function "executorOf"
+        when {
+            function {
+                """
+                input[0] = ['EXTRACT']
+                input[1] = ['tier_capable']
+                input[2] = [executor: 'local']
+                input[3] = null
+                input[4] = [name: 'slurm']
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'local'
+        }
+    }
+
+    // The call site (the workflow's onComplete) is not reached by a test that packages two genes: no fixture site answers two genes'
+    // readers (the fake backend answers by batch id, which both genes share), so only the message is pinned here.
+    test("sharedBaseWarning: two packaged genes are named, one or none give no warning") {
+        function "sharedBaseWarning"
+        when {
+            function {
+                """
+                input[0] = ['NKX2-5', 'GATA4']
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.startsWith('2 genes were packaged (GATA4, NKX2-5) against one base.')
+            assert function.result.contains('integrate refuses a package when publications.yaml, .id_registry.yaml or the gene\'s literature file changed')
+            assert function.result.endsWith('re-run each remaining gene from the updated atlas')
+        }
+    }
+
+    test("sharedBaseWarning: a single packaged gene gives none") {
+        function "sharedBaseWarning"
+        when {
+            function {
+                """
+                input[0] = ['GATA4']
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+
+    test("keyEnv: the keys of roles whose backend names one, and none for a claude_code role") {
+        function "keyEnv"
+        when {
+            function {
+                """
+                input[0] = [
+                    'triage-screen': [kind: 'openai_compat', key_env: 'LLM_KEY'],
+                    'extract'      : [kind: 'claude_code',   key_env: 'ANTHROPIC_API_KEY'],
+                    'judge'        : [kind: 'fake',          key_env: null],
+                    'blind-read'   : [kind: 'anthropic',     key_env: 'ANTHROPIC_API_KEY'],
+                ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == ['triage-screen': 'LLM_KEY', 'blind-read': 'ANTHROPIC_API_KEY']
+        }
+    }
+
+    // The first refusal ends the walk: with row 1 resolved and rows 2 and 3 both unresolved, the message is row 2's,
+    // and no row of the sheet is returned beside it.
+    test("checkRows: the first refusal is the one reported, and no rows come back with it") {
+        function "checkRows"
+        when {
+            function {
+                """
+                input[0] = [ [ [ typed: 'AAA' ], null ], [ [ typed: 'BBB' ], null ], [ [ typed: 'CCC' ], null ] ]
+                input[1] = [ text: '{"genes": {"AAA": "AAA"}, "shadow": false, "roles": {}}' ]
+                input[2] = 'r1'
+                input[3] = '/not/used'
+                input[4] = true
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == [ error: "row 2, column 'gene': 'BBB' was not resolved by the atlas" ]
+        }
+    }
+
+    // checkRows hands the preflight's shadow flag to every row's meta: TRIAGE reads meta.shadow to decide who decides a hit.
+    test("checkRows: shadow true is carried from the preflight into the row's meta") {
+        function "checkRows"
+        when {
+            function {
+                """
+                input[0] = [ [ [ typed: 'AAA' ], null ] ]
+                input[1] = [ text: '{"genes": {"AAA": "AAA"}, "shadow": true, "roles": {}}' ]
+                input[2] = 'r1'
+                input[3] = '/not/used'
+                input[4] = false
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.rows[0][0].shadow == true
+        }
+    }
+
+    test("checkRows: shadow false is carried into the row's meta as false") {
+        function "checkRows"
+        when {
+            function {
+                """
+                input[0] = [ [ [ typed: 'AAA' ], null ] ]
+                input[1] = [ text: '{"genes": {"AAA": "AAA"}, "shadow": false, "roles": {}}' ]
+                input[2] = 'r1'
+                input[3] = '/not/used'
+                input[4] = false
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.rows[0][0].shadow == false
+        }
+    }
+
+    // The only record of a gene that disappears without a failure line (a join dropping it, another gene's exit 2, a Ctrl-C).
+    test("genesSummary: a gene neither packaged, nor nothing to read, nor in the failure log is failed, never left out") {
+        function "genesSummary"
+        when {
+            function {
+                """
+                input[0] = [ 'AAA', 'BBB', 'CCC', 'DDD' ]
+                input[1] = [ 'AAA' ]
+                input[2] = [ 'BBB\tTEXTS\t1\tcontent\t/w/x' ]
+                input[3] = [ 'CCC' ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == [
+                [ 'gene', 'status', 'process', 'kind', 'exit', 'work_dir' ],
+                [ 'AAA', 'packaged', '-', '-', '-', '-' ],
+                [ 'BBB', 'failed', 'TEXTS', 'content', '1', '/w/x' ],
+                [ 'CCC', 'nothing to read', 'BATCH', '-', '-', '-' ],
+                [ 'DDD', 'failed', '-', 'infrastructure', '-', '-' ],
+            ]
+        }
+    }
+
+    // Each case builds its folders under a fresh temporary folder.
+    test("checkOutdir: a run that is not a resume is refused, naming the folder, and moves nothing") {
+        function "checkOutdir"
+        when {
+            function {
+                """
+                def out = java.nio.file.Files.createTempDirectory('outdir')
+                java.nio.file.Files.createDirectories(out.resolve('GATA4'))
+                java.nio.file.Files.write(out.resolve('GATA4/package.json'), 'x'.bytes)
+                input[0] = [ 'GATA4', 'NKX2-5' ]
+                input[1] = out.toString()
+                input[2] = false
+                input[3] = '20260101T000000Z'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.error.contains("/GATA4/ holds an earlier run's results")
+            assert !function.result.error.contains('NKX2-5')
+            assert function.result.error.contains('or give a new --outdir')
+            assert !function.result.containsKey('moved')
+        }
+    }
+
+    test("checkOutdir: a resume moves the folder to superseded/<start>/<gene>, creating the parents, and deletes nothing") {
+        function "checkOutdir"
+        when {
+            function {
+                """
+                def out = java.nio.file.Files.createTempDirectory('outdir')
+                java.nio.file.Files.createDirectories(out.resolve('GATA4/run'))
+                java.nio.file.Files.write(out.resolve('GATA4/run/a.txt'), 'x'.bytes)
+                input[0] = [ 'GATA4', 'NKX2-5' ]
+                input[1] = out.toString()
+                input[2] = true
+                input[3] = '20260101T000000Z'
+                """
+            }
+        }
+        then {
+            assert function.success
+            def moved = function.result.moved
+            assert moved.size() == 1
+            def root = new File(moved[0][0]).parentFile
+            assert moved[0][0] == new File(root, 'GATA4').toString()
+            assert moved[0][1] == new File(root, 'superseded/20260101T000000Z/GATA4').toString()
+            assert !new File(moved[0][0]).exists()
+            assert new File(moved[0][1], 'run/a.txt').text == 'x'
+        }
+    }
+
+    test("checkOutdir: a resume refuses when the destination exists, naming both paths, and moves nothing") {
+        function "checkOutdir"
+        when {
+            function {
+                """
+                def out = java.nio.file.Files.createTempDirectory('outdir')
+                java.nio.file.Files.createDirectories(out.resolve('GATA4'))
+                java.nio.file.Files.createDirectories(out.resolve('NKX2-5'))
+                java.nio.file.Files.createDirectories(out.resolve('superseded/20260101T000000Z/NKX2-5'))
+                input[0] = [ 'GATA4', 'NKX2-5' ]
+                input[1] = out.toString()
+                input[2] = true
+                input[3] = '20260101T000000Z'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.error.contains('/NKX2-5 to ')
+            assert function.result.error.contains('/superseded/20260101T000000Z/NKX2-5, which already exists')
+            def root = new File(function.result.error.substring(function.result.error.indexOf('move ') + 5, function.result.error.indexOf('/NKX2-5 to ')))
+            assert new File(root, 'GATA4').isDirectory()
+        }
+    }
+
+    test("checkOutdir: no folder for any gene means nothing to refuse or move, on a resume or not") {
+        function "checkOutdir"
+        when {
+            function {
+                """
+                input[0] = [ 'GATA4' ]
+                input[1] = java.nio.file.Files.createTempDirectory('outdir').toString()
+                input[2] = false
+                input[3] = '20260101T000000Z'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == [ moved: [] ]
+        }
+    }
+
+    // `start_at: batch` compares the state's text folders with the atlas's (curator's base digests each of them).
+    // The state and the atlas are built here: the two global files byte-identical, one run folder, the gene's literature file absent.
+    test("checkStateFolder: a text folder the state shares with the atlas must be an identical tree; one the atlas lacks is accepted") {
+        function "checkStateFolder"
+        when {
+            function {
+                """
+                def tmp = java.nio.file.Files.createTempDirectory('state')
+                def put = { String rel, String text -> def f = tmp.resolve(rel); java.nio.file.Files.createDirectories(f.parent); java.nio.file.Files.write(f, text.bytes) }
+                ['atlas', 'state'].each { side ->
+                    put(side + '/curation/publications.yaml', 'p')
+                    put(side + '/curation/.id_registry.yaml', 'r')
+                }
+                java.nio.file.Files.createDirectories(tmp.resolve('state/local/literature/runs/GATA4/r1'))
+                // identical in both
+                put('atlas/local/literature/texts/1/abstract.txt', 'same'); put('state/local/literature/texts/1/abstract.txt', 'same')
+                // one byte changed
+                put('atlas/local/literature/texts/2/abstract.txt', 'old'); put('state/local/literature/texts/2/abstract.txt', 'olx')
+                // one extra file in the state
+                put('atlas/local/literature/texts/3/abstract.txt', 'same'); put('state/local/literature/texts/3/abstract.txt', 'same'); put('state/local/literature/texts/3/extra.txt', 'e')
+                // the atlas lacks it
+                put('state/local/literature/texts/4/abstract.txt', 'new')
+                input[0] = 1
+                input[1] = 'GATA4'
+                input[2] = tmp.resolve('state')
+                input[3] = 'r1'
+                input[4] = tmp.resolve('atlas')
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.contains("local/literature/texts/2 differs from --atlas's")
+            assert function.result.contains("local/literature/texts/3 differs from --atlas's")
+            assert !function.result.contains('local/literature/texts/1')
+            assert !function.result.contains('local/literature/texts/4')
+        }
+    }
+
+    test("checkStateFolder: state text folders that are identical, or absent from the atlas, are accepted") {
+        function "checkStateFolder"
+        when {
+            function {
+                """
+                def tmp = java.nio.file.Files.createTempDirectory('state')
+                def put = { String rel, String text -> def f = tmp.resolve(rel); java.nio.file.Files.createDirectories(f.parent); java.nio.file.Files.write(f, text.bytes) }
+                ['atlas', 'state'].each { side ->
+                    put(side + '/curation/publications.yaml', 'p')
+                    put(side + '/curation/.id_registry.yaml', 'r')
+                }
+                java.nio.file.Files.createDirectories(tmp.resolve('state/local/literature/runs/GATA4/r1'))
+                put('atlas/local/literature/texts/1/abstract.txt', 'same'); put('state/local/literature/texts/1/abstract.txt', 'same')
+                put('state/local/literature/texts/4/abstract.txt', 'new')
+                input[0] = 1
+                input[1] = 'GATA4'
+                input[2] = tmp.resolve('state')
+                input[3] = 'r1'
+                input[4] = tmp.resolve('atlas')
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+
+    // The other direction of the path-set comparison: the atlas's folder holds a file the state's lacks (the state would roll back the atlas's text).
+    test("checkStateFolder: a state text folder that lacks a file the atlas's same-named folder holds is refused and named") {
+        function "checkStateFolder"
+        when {
+            function {
+                """
+                def tmp = java.nio.file.Files.createTempDirectory('state')
+                def put = { String rel, String text -> def f = tmp.resolve(rel); java.nio.file.Files.createDirectories(f.parent); java.nio.file.Files.write(f, text.bytes) }
+                ['atlas', 'state'].each { side ->
+                    put(side + '/curation/publications.yaml', 'p')
+                    put(side + '/curation/.id_registry.yaml', 'r')
+                }
+                java.nio.file.Files.createDirectories(tmp.resolve('state/local/literature/runs/GATA4/r1'))
+                put('atlas/local/literature/texts/5/abstract.txt', 'same'); put('state/local/literature/texts/5/abstract.txt', 'same')
+                put('atlas/local/literature/texts/5/fulltext.txt', 'only the atlas has this')
+                input[0] = 1
+                input[1] = 'GATA4'
+                input[2] = tmp.resolve('state')
+                input[3] = 'r1'
+                input[4] = tmp.resolve('atlas')
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.contains("local/literature/texts/5 differs from --atlas's")
+        }
+    }
+}

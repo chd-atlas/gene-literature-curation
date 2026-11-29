@@ -1,0 +1,35 @@
+// REPORT_INPUTS decides which genes reach REPORT: only those PACKAGE produced. A local-usage sidecar can exist for a gene
+// that failed on content before PACKAGE; the join that attaches sidecars must not turn that into a REPORT input.
+// Synthetic channels only: no model, no curator, nothing runs but the channel operators.
+
+nextflow_workflow {
+
+    name "Test Workflow REPORT_INPUTS"
+    script "../main.nf"
+    workflow "REPORT_INPUTS"
+    tag "subworkflows"
+    tag "subworkflows_local"
+    tag "finish"
+
+    test("a gene with a local-usage sidecar that never reached PACKAGE is not a REPORT input; the packaged ones keep theirs") {
+        when {
+            workflow {
+                """
+                def m = { String g -> [gene: g, run_id: 'r1'] }
+                // A is packaged with a sidecar, B is packaged without one, C failed before PACKAGE but its screen left a sidecar
+                input[0] = channel.of([m('A'), file('${projectDir}/nextflow.config')], [m('B'), file('${projectDir}/nextflow.config')])
+                input[1] = channel.of(['A', ['extract'], [file('${projectDir}/main.nf')]], ['B', ['extract'], [file('${projectDir}/main.nf')]], ['C', ['extract'], [file('${projectDir}/main.nf')]])
+                input[2] = channel.of(['A', [file('${projectDir}/LICENSE')]], ['C', [file('${projectDir}/LICENSE')]])
+                """
+            }
+        }
+        then {
+            assert workflow.success
+            def rows = workflow.out.inputs
+            assert rows.every { it[0] != null }
+            assert rows*.getAt(0)*.gene.sort() == ['A', 'B']
+            assert rows.find { it[0].gene == 'A' }[4].size() == 1
+            assert rows.find { it[0].gene == 'B' }[4] == []
+        }
+    }
+}

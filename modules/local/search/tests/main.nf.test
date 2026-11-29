@@ -1,0 +1,80 @@
+// Needs CHD_ATLAS_ROOT (an atlas checkout at the pin of tests/data/e2e), the curator venv's bin on PATH, and
+// the data of tests/data/e2e (synthetic: README.md there). The HTTP cassette answers PubMed; nothing is sent.
+// The PMID list is read from the spec at test time (tests/data/e2e/spec-json.sh).
+
+nextflow_process {
+
+    name "Test Process SEARCH"
+    script "../main.nf"
+    process "SEARCH"
+    config "./nextflow.config"
+    tag "modules"
+    tag "modules_local"
+    tag "search"
+
+    test("the recorded search writes one pending triage entry per hit into the exported state, and the atlas is untouched") {
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def before = ['git', '-C', atlas, 'status', '--porcelain', '--ignored'].execute().text
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4'].execute().text)
+        when {
+            process {
+                """
+                input[0] = [[gene: 'GATA4', run_id: '${spec.run}'], []]
+                input[1] = '${atlas}'
+                """
+            }
+        }
+        then {
+            assert process.success
+            def (meta, state) = process.out.state[0]
+            assert meta.gene == 'GATA4'
+            def lit = new File(state.toString(), 'curation/literature/GATA4.yaml').text
+            def entries = (lit =~ /- pmid: PMID:(\d+)\n\s+search: \d+\n\s+decision: (\w+)/).collect { [it[1] as Long, it[2]] }
+            assert entries*.getAt(0).sort() == spec.pmids
+            assert entries*.getAt(1).unique() == ['pending']
+            assert lit.contains("run_on: ${spec.run_on}")
+            // no run folder yet: SEARCH exports only the three mutable files
+            def files = new File(state.toString()).toPath().with { root ->
+                java.nio.file.Files.walk(root).filter { java.nio.file.Files.isRegularFile(it) }.collect { root.relativize(it).toString() }
+            }.sort()
+            assert files == ['curation/.id_registry.yaml', 'curation/literature/GATA4.yaml', 'curation/publications.yaml']
+            assert ['git', '-C', atlas, 'status', '--porcelain', '--ignored'].execute().text == before
+        }
+    }
+
+    // The NCBI key never reaches a network task. The helper is run here with a key in its environment,
+    // beside a run without --network, which proves the check can fail.
+    test("--network unsets the NCBI key and the recording switch, and --cassette sets the replay folder") {
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def run = { List extra ->
+            def dir = File.createTempDir()
+            def pb = new ProcessBuilder((['bash', "${projectDir}/bin/in-scratch-root", '--atlas', atlas, '--gene', 'GATA4'] + extra + ['--', 'env'])*.toString())
+            pb.directory(dir)
+            pb.environment().put('NCBI_API_KEY', 'not-a-key')
+            pb.environment().put('CHD_CURATOR_HTTP_RECORD', 'somewhere')
+            pb.environment().remove('CHD_CURATOR_HTTP_CASSETTE')
+            def p = pb.start()
+            def out = p.inputStream.text
+            p.waitFor()
+            assert p.exitValue() == 0
+            return out.readLines()
+        }
+        when {
+            process {
+                """
+                input[0] = [[gene: 'GATA4', run_id: 'r1'], []]
+                input[1] = '${atlas}'
+                """
+            }
+        }
+        then {
+            assert process.success
+            def open = run([])
+            assert open.contains('NCBI_API_KEY=not-a-key') && open.contains('CHD_CURATOR_HTTP_RECORD=somewhere')
+            def closed = run(['--network', '--cassette', '/somewhere/cassette'])
+            assert !closed.any { it.startsWith('NCBI_API_KEY=') || it.startsWith('CHD_CURATOR_HTTP_RECORD=') }
+            assert closed.contains('CHD_CURATOR_HTTP_CASSETTE=/somewhere/cassette')
+            assert closed.contains("PYTHONPATH=${atlas}/src".toString())
+        }
+    }
+}

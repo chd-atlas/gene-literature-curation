@@ -1,0 +1,7 @@
+{
+  "content_type": "application/json",
+  "method": "GET",
+  "reason": "OK",
+  "status": 200,
+  "url": "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=pubmed&id=92000001%2C92000002%2C92000003%2C92000004%2C92000005%2C92000006%2C92000007%2C92000008%2C92000009%2C92000010%2C92000011%2C92000012%2C92000013%2C92000014%2C92000015%2C92000016%2C92000017%2C92000018&retmode=json&tool=chd-curator"
+}
