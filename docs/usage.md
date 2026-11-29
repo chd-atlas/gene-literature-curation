@@ -423,11 +423,12 @@ The pipeline treats a task by its exit status, and `kind` in the summary records
     row; measured), the gene fails later, at `TRIAGE_APPLY` (exit 1, `content`, "N hit(s) still await the check"), and
     `genes.tsv` names `TRIAGE_APPLY`, not the role that failed. A check outage alone is expected to end the same way (not
     measured separately).
-  - A screen-only outage on the local route does not fail the gene: in shadow the check answers every hit, and out of shadow a
+  - A screen-only outage on the `ask` route does not fail the gene: in shadow the check answers every hit, and out of shadow a
     screen error row goes to the check (read from curator's combine, not measured here).
-  - On the cluster route a screen failure is a failed task, because `CLUSTER_ASK` exits 75 (measured by its module test).
-    `LLAMA_ASK` exits 75 when its server dies or is not healthy in time (measured by its module test); its other failures
-    keep their codes (2 for a bad argument).
+  - On the `llama` route (`LLAMA_ASK`) a server that dies or is not healthy in time is a failed task, because `LLAMA_ASK`
+    exits 75 when `serve-and-ask.sh` exits 1 (its module test measures a server that exits before it is healthy), where the `ask` route would have written error
+    rows; its other failures keep their codes (2 for a bad argument). What follows for the gene is the next bullet's.
+  - On the `cluster` route a screen failure is a failed task, because `CLUSTER_ASK` exits 75 (measured by its module test).
   - **A shadowed screen that fails keeps its gene.** In shadow the check decides every hit, so when the screen task fails
     with exit 1 or 75 the gene goes on with no screen answers and the check decides every hit; out of shadow the gene is
     dropped. `genes.tsv` lists the gene as `packaged` with one row naming the process (`TRIAGE_SCREEN`), its `kind`, `exit`
@@ -480,7 +481,7 @@ says which gene.
 
 Each gene's results are published into `<outdir>/<GENE>/`. A run that is **not** a `-resume` is refused at start, before
 `BASE`, when that folder already exists: the run would publish beside an earlier run's results, and `chd-curator integrate`
-could take the earlier package. Move the folder out of `--outdir` (integrate its package first if you want it: integrating copies it and removes nothing), or give a new `--outdir`; a `-resume` moves it aside itself. A `-resume` moves the folder to
+could take the earlier package. Move the folder out of `--outdir` (integrate its package first if you want it: integrating copies it and removes nothing), or give a new `--outdir`. A `-resume` moves the folder itself, to
 `<outdir>/superseded/<start>/<GENE>/` before `BASE` (`<start>` is the run's start time in UTC, `yyyyMMdd'T'HHmmss'Z'`), logs
 one warning per moved folder, and never deletes; cached tasks then publish their outputs again into the emptied place. If the
 destination exists or the move fails, the run is refused at start, naming both paths. Without the move, a resume that ends a

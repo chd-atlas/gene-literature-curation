@@ -83,7 +83,7 @@ the atlas it is given, so a package made from an atlas that has since changed is
 run that starts from the atlas (`start_at: search`), and for `start_at: batch` only because the pipeline refuses, at start, a
 state whose `curation/publications.yaml` and `curation/.id_registry.yaml` differ from `--atlas`'s, or whose literature file
 the atlas holds in another form, or any of whose text folders (under `local/literature/texts/`) is not an identical tree to the
-atlas's folder of the same name (a file or folder the atlas lacks is accepted; see [samplesheet input](usage.md#samplesheet-input)). When a run is resumed after the atlas
+atlas's folder of the same name (a whole text folder, or the gene's literature file, that the atlas lacks is accepted; a text folder both hold must match file for file, so an extra file inside it is refused; see [samplesheet input](usage.md#samplesheet-input)). When a run is resumed after the atlas
 changed, every task of the gene runs again from `BASE`, and `package.json` carries the new base. **This is why a run is limited to one
 gene**: the packages of one run share one base, so once the first is integrated and has changed the shared files (`curation/publications.yaml`, `curation/.id_registry.yaml`)
 `chd-curator integrate` refuses the others

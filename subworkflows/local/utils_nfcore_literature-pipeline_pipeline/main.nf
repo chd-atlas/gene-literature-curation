@@ -246,7 +246,7 @@ def checkOutdir(genes, outdir, resumed, started) {
     def plan = held.collect { gene -> [ root.resolve(gene.toString()), root.resolve('superseded').resolve(started.toString()).resolve(gene.toString()) ] }
     def taken = plan.find { pair -> java.nio.file.Files.exists(pair[1]) }
     if (taken) {
-        return [ error: "this -resume would move ${taken[0]} to ${taken[1]}, which already exists. Move or integrate one of them" ]
+        return [ error: "this -resume would move ${taken[0]} to ${taken[1]}, which already exists. Move one of them" ]
     }
     def moved = []
     def failure = null
