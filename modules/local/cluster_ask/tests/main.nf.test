@@ -231,6 +231,8 @@ nextflow_process {
          msgs: ['job 7001 ended in state PREEMPTED'], has: ['scancel [7001]']],
         [name: 'a job not finished after params.cluster_max_hours is cancelled', files: ['states': 'PENDING\n'], exit: 75, maxHours: 0.001,
          msgs: ['not finished after params.cluster_max_hours'], has: ['scancel [7001]']],
+        [name: 'a job that ends FAILED with exit code 1:0 (only a 2 is a refusal)', files: ['states': 'FAILED\n', 'exitcode': '1:0\n'], exit: 75,
+         msgs: ['job 7001 ended in state FAILED (folder testcluster:'], has: ['scancel [7001]', 'sacct [-j] [7001] [-n] [-X] [-P] [-o] [ExitCode]']],
         [name: 'a stale job.log from an earlier try is removed before the submit (the clearing rm names it)', files: ['sbatch_exit': '3'], exit: 75,
          msgs: ['sbatch on testcluster failed'], rmNames: 'job.log'],
         [name: 'a failed rsync to the cluster', files: ['rsync_fail': ''], exit: 75, msgs: ['rsync to testcluster:'], lacks: ['sbatch', 'scancel']],
@@ -361,6 +363,47 @@ nextflow_process {
             assert !alive()
             assert new File(dir, 'cluster/.fake/paused').text == 'sleep gone\n'
             assert new File(dir, 'cluster/.fake/argv.log').readLines().contains('scancel [7001]')
+        }
+    }
+
+    // The task's own checks do not read the site's server_args (curator's one-role site copies the role as it is), so a site
+    // without `--load-mode none` is refused inside the job, by the real serve-and-ask.sh, with exit 2: the job ends FAILED with
+    // sacct's ExitCode 2:0 (the fake reports the job script's status), and the task must stop the run as its own refusals do.
+    test("a job that exits 2 (its site refused inside the job) stops the run with exit 2") {
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        new File(dir, 'model.gguf').text = ''
+        def site = new File("${projectDir}/tests/data/site/llama.yaml").text
+        assert site.contains('"--load-mode none --reasoning off --jinja"')
+        new File(dir, 'refused.yaml').text = site.replace('"--load-mode none --reasoning off --jinja"', '"--reasoning off --jinja"')
+        when {
+            params {
+                cluster_host         = 'testcluster'
+                cluster_dir          = "${dir}/cluster"
+                cluster_sbatch_args  = '--partition=p1 --cpus-per-task=2'
+                cluster_curator      = ['bash', '-c', 'command -v chd-curator'].execute().text.trim()
+                cluster_llama_server = "${projectDir}/tests/data/fakes/llama-server"
+                cluster_model_file   = "${dir}/model.gguf"
+                cluster_poll_seconds = 0.1
+            }
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/requests/triage-screen.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file('${dir}/refused.yaml')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.failed
+            assert process.errorReport.contains('Command exit status:\n  2')
+            assert process.errorReport.contains('job 7001 ended in state FAILED with exit code 2:0: the job refused its configuration')
+            assert process.errorReport.contains("serve-and-ask.sh: settings.server_args must contain '--load-mode none'")
+            def log = new File(dir, 'cluster/.fake/argv.log').readLines()
+            assert log.contains('sacct [-j] [7001] [-n] [-X] [-P] [-o] [ExitCode]') && log.contains('scancel [7001]')
         }
     }
 

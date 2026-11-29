@@ -11,12 +11,18 @@
 # (The KILL states take the outermost ancestor whose command line names the file: a shell that runs the test with that
 # name on its own command line is taken for it and is TERMed.)
 # A file `sacct_fail` makes every call exit 1.
+# `-o ExitCode` prints the job's exit code as sacct does, <exit>:<signal>, and consumes no state: the content of the file
+# `exitcode` when it exists, else the job's script's exit status, then :0.
 set -u
 : "${FAKE_CLUSTER:?FAKE_CLUSTER: the folder standing in for the cluster}"
 dir="$FAKE_CLUSTER/.fake"; mkdir -p "$dir"
 { printf 'sacct'; printf ' [%s]' "$@"; printf '\n'; } >> "$dir/argv.log"
 [[ -e "$dir/sacct_fail" ]] && { echo "sacct: fake failure" >&2; exit 1; }
-id=""; while (( $# > 0 )); do [[ "$1" == -j ]] && id="$2"; shift; done
+id=""; fields=""; while (( $# > 0 )); do [[ "$1" == -j ]] && id="$2"; [[ "$1" == -o ]] && fields="$2"; shift; done
+if [[ "$fields" == ExitCode ]]; then
+  if [[ -e "$dir/exitcode" ]]; then cat "$dir/exitcode"; else echo "$(cat "$dir/rc.$id" 2>/dev/null || echo 0):0"; fi
+  exit 0
+fi
 if [[ -s "$dir/states" ]]; then
   state="$(head -n 1 "$dir/states")"
   if [[ $(wc -l < "$dir/states") -gt 1 ]]; then sed -i 1d "$dir/states"; fi

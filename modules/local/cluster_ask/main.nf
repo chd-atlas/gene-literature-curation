@@ -65,7 +65,8 @@ process CLUSTER_ASK {
     DQ='"'
     DOL='\$'
     q() { printf '%q' "\$1"; }
-    # 75: the cluster, ssh or the job failed, which says nothing about the gene (the configuration refusals pass 2)
+    # 75: the cluster, ssh or the job failed, which says nothing about the gene (the configuration refusals pass 2: the
+    # task's own, and a job's own refusal, after the poll)
     fail() { echo "CLUSTER_ASK: \$1" >&2; exit "\${2:-75}"; }
     ssh_() { ssh -o BatchMode=yes "\$HOST" "\$@"; }
 
@@ -152,6 +153,16 @@ process CLUSTER_ASK {
         # a state the poll does not wait on (PREEMPTED, SUSPENDED by an admin, ...) may still be a live job
         cancel
         [ -f job.log ] && { echo "--- last lines of job.log ---" >&2; tail -n 20 job.log >&2; }
+        # The job's own scripts (cluster-ask.sbatch, serve-and-ask.sh, chd-curator ask) exit 2 for an argument or a
+        # configuration they refuse (serve-and-ask.sh refusing the site's server_args, say), which sacct reports as the
+        # job's ExitCode 2:<signal>. That stops the run, as the task's own refusals do; every other end of the job is 75.
+        if [ "\$STATE" = FAILED ]; then
+            CODE="\$(ssh_ "sacct -j \$JOB -n -X -P -o ExitCode" | head -n 1)" || CODE=""
+            CODE="\${CODE%% *}"
+            case "\$CODE" in
+                2:*) fail "job \$JOB ended in state FAILED with exit code \$CODE: the job refused its configuration (see the last lines of job.log), so the run stops (folder \$HOST:\$FOLDER)" 2 ;;
+            esac
+        fi
         fail "job \$JOB ended in state \$STATE (folder \$HOST:\$FOLDER); answers fetched: \$(printf '%s ' *.answers.jsonl)"
     fi
     [ -s "\$ANSWERS" ] || fail "job \$JOB COMPLETED but \$ANSWERS did not come back from \$HOST:\$FOLDER"

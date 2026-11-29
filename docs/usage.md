@@ -300,8 +300,8 @@ in this repository.
 3. **A Slurm job over ssh (`CLUSTER_ASK`).** The task, which runs under the `cluster_ssh` label and is meant for the
    local executor, copies the requests to the cluster with `rsync`, submits `cluster-ask.sbatch` with
    `ssh <host> sbatch`, polls `sacct`, and copies the answers back. A job that ends in any state but `COMPLETED`
-   is cancelled and fails the task with the job id and the state (exit 75), and the answers that came back stay in the
-   task folder.
+   is cancelled and fails the task with the job id and the state (exit 75, or exit 2 when the job refused its own
+   configuration: see below), and the answers that came back stay in the task folder.
    It needs these params, and refuses to start (exit 2, naming the missing one) without any of the required ones, which are
    all but `cluster_modules`, `cluster_poll_seconds`, `cluster_max_empty_polls` and `cluster_max_hours`. It also refuses a
    `cluster_max_hours` or `cluster_max_empty_polls` that is not a positive number (exit 2, naming it), and refuses a comma in any value except
@@ -341,9 +341,16 @@ in this repository.
    `modules/local/cluster_ask/tests/main.nf.test`, which runs the task against fakes of ssh, rsync, sbatch and sacct:
 
    - A cluster failure exits 75. The task's `fail` exits 75 for an ssh, rsync, sbatch or `sacct` failure, for a job that
-     ends in any state but `COMPLETED` (`TIMEOUT`, `OUT_OF_MEMORY`, `NODE_FAIL`, `CANCELLED`, `PREEMPTED`, ...), and for an
-     answers file that is missing or short; 75 is the pipeline's infrastructure status (see [When a gene does not
-     finish](#when-a-gene-does-not-finish)), not exit 1's `content`. A configuration refusal exits 2 and stops the run.
+     ends in any state but `COMPLETED` (`TIMEOUT`, `OUT_OF_MEMORY`, `NODE_FAIL`, `CANCELLED`, `PREEMPTED`, ...) other than
+     the refusal below, and for an answers file that is missing or short; 75 is the pipeline's infrastructure status (see
+     [When a gene does not finish](#when-a-gene-does-not-finish)), not exit 1's `content`.
+   - A configuration refusal exits 2 and stops the run. The task's own refusals (a param, the rules file, `chd-curator` on
+     `PATH`, the one-role site) come before anything reaches ssh. A refusal inside the job does too: the job's scripts
+     (`cluster-ask.sbatch`, `serve-and-ask.sh`, `chd-curator ask`) exit 2 for an argument or a configuration they refuse,
+     and a job that ends `FAILED` with sacct's `ExitCode` (`<exit>:<signal>`) `2:<signal>` makes the task exit 2, naming
+     that exit code. Measured with the fakes: a site whose `server_args` lack `--load-mode none`, which the task's own
+     checks do not read, is refused by `serve-and-ask.sh` inside the job, and the task exits 2. A job that ends `FAILED`
+     with any other exit code exits 75.
    - The task's own time limit is `cluster_max_hours` plus one hour, set by the module (it drops the `process_single`
      label, whose 4 h `time` would outrank it, and runs on the local executor whatever the site's default is). The task
      itself gives up on the job after `cluster_max_hours`, cancels it and exits 75, so a job that is merely slow
