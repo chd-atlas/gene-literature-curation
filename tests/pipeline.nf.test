@@ -192,8 +192,8 @@ nextflow_pipeline {
             def rows = trace.drop(1).collect { l -> def c = l.split('\t', -1); [name: c[head.indexOf('name')], status: c[head.indexOf('status')], exit: c[head.indexOf('exit')], hash: c[head.indexOf('hash')]] }
             assert rows.findAll { it.name.contains(':RUN_STATUS (') }.collect { [it.name.replaceAll(/.*:/, ''), it.status, it.exit] } == [['RUN_STATUS (1 of 2 gene(s) failed)', 'FAILED', '1']]
             assert !new File("$outputDir/pipeline_info/failed_tasks.tsv").text.contains('RUN_STATUS')
-            // every file PACKAGE and REPORT wrote for GATA4 is published with the same bytes: what was still being published
-            // when RUN_STATUS failed completed
+            // every file PACKAGE and REPORT wrote for GATA4 is published with the same bytes (this cannot tell `finish` from
+            // an abort: the final code review measured this test's 63 files published in full under the abort too)
             def taskDir = { String name ->
                 def parts = rows.find { it.name.endsWith(":${name}") }.hash.tokenize('/')
                 new File("${launchDir}/work/${parts[0]}").listFiles().find { it.name.startsWith(parts[1]) }

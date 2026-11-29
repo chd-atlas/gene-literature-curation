@@ -360,7 +360,7 @@ in this repository.
      the refusal below, and for an answers file that is missing or short; 75 is the pipeline's infrastructure status (see
      [When a gene does not finish](#when-a-gene-does-not-finish)), not exit 1's `content`.
    - A configuration refusal exits 2 and stops the run. The task's own refusals (a param, the rules file, `chd-curator` on
-     `PATH`, the one-role site) come before anything reaches ssh. A refusal inside the job does too: the job's scripts
+     `PATH`, the one-role site) come before anything reaches ssh. A refusal inside the job exits 2 too: the job's scripts
      (`cluster-ask.sbatch`, `serve-and-ask.sh`, `chd-curator ask`) exit 2 for an argument or a configuration they refuse,
      and a job that ends `FAILED` with sacct's `ExitCode` (`<exit>:<signal>`) `2:<signal>` makes the task exit 2, naming
      that exit code. Measured with the fakes: a site whose `server_args` lack `--load-mode none`, which the task's own
@@ -499,7 +499,8 @@ later by the start-up checks after `PREFLIGHT` (the samplesheet rows, the site, 
 alone (measured on 25.10.4; no test covers the header row); a refusal by `BASE` writes a failed row instead. Any run refused
 after that deletion, the `--outdir` refusal included, has therefore already deleted the earlier run's two files: that is the
 cost of deleting them first. A run refused because a path, or its launch folder, lies inside `--atlas` is refused before
-the deletion and keeps them (tests cover both). `--help` deletes nothing.
+the deletion and keeps them (tests plant both files for an `--outdir` inside the atlas, and `genes.tsv` alone for a
+launch folder inside it). `--help` deletes nothing.
 The stop cases above are not covered by a test.
 
 ### Exit status
