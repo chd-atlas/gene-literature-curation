@@ -158,7 +158,7 @@ nextflow_pipeline {
     // One site serves both genes (site/mixed.yaml): GATA4's readers get their own answers, NKX2-5's get GATA4's batch 01
     // answer, which check-batch refuses on all three attempts (exit 1). Under the production strategy (conf/base.config:
     // exit 1 ends that gene, not the run) GATA4 is packaged and the summary names NKX2-5, its process and `content`.
-    test("one gene failing on content leaves the other packaged and names it in the summary") {
+    test("one gene failing on content leaves the other packaged, names it in the summary, and fails the run's exit status") {
         def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
         when {
             def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene\nGATA4\nNKX2-5\n"
@@ -178,14 +178,22 @@ nextflow_pipeline {
         then {
             // the log names the failed genes (nf-test does not hand a pipeline's log lines to stdout: read the log file)
             def text = new File("${metaDir}/nextflow.log").text
-            assert workflow.success
+            // the run exits non-zero, and its error names the failed gene and the summary
+            assert workflow.failed && workflow.exitStatus != 0
+            // (Nextflow prints a refusal's message to stdout; the gene's two failed processes are listed in the order they failed)
+            def said = workflow.stdout.join('\n')
+            assert said.contains('1 of 2 gene(s) not packaged: NKX2-5 (') && said.contains('NKX2-5 (EXTRACT, content)')
+            assert said.contains("see ${outputDir}/pipeline_info/genes.tsv")
             def summary = new File("$outputDir/pipeline_info/genes.tsv").readLines().drop(1).collect { it.split('\t', -1).toList() }
             assert summary.findAll { it[0] == 'GATA4' } == [['GATA4', 'packaged', '-', '-', '-', '-']]
             def failed = summary.findAll { it[0] == 'NKX2-5' }
             assert failed.size() >= 1 && failed.every { it[1] == 'failed' && it[3] == 'content' && it[4] == '1' }
             assert 'EXTRACT' in failed*.getAt(2)
             // GATA4's package is there; NKX2-5 has none
+            // and its published files are the same as in a run that exits 0 (the check must not cut publishing short)
+            assert new File("$outputDir/GATA4").list().sort() == ['base.json', 'package.json', 'proposal', 'report.json', 'report.md', 'review.html', 'run', 'texts', 'triage']
             assert new File("$outputDir/GATA4/package.json").isFile() && new File("$outputDir/GATA4/proposal").isDirectory()
+            assert new File("$outputDir/GATA4/report.md").isFile() && new File("$outputDir/GATA4/review.html").isFile()
             assert !new File("$outputDir/NKX2-5/package.json").exists()
             // the failed gene's triage was published when it finished, whatever came after
             assert new File("$outputDir/NKX2-5/triage/triage-requests.jsonl").isFile() && new File("$outputDir/NKX2-5/triage/NKX2-5.triage-screen.answers.jsonl").isFile()

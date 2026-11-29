@@ -140,6 +140,23 @@ workflow LITERATURE_PIPELINE {
     packaged_genes.collect().subscribe { done -> packaged_done = done }
     READ.out.nothing.map { meta, _files -> meta.gene }.collect().subscribe { done -> nothing_done = done }
     ch_checked.map { meta, _state -> meta.gene }.collect().subscribe { genes -> sheet_done = genes }
+    //
+    // The exit status: a run in which a samplesheet gene ends `failed` exits non-zero (1), naming each one. This runs once every
+    // gene's path has ended (the three channels above are complete), so every file a packaged gene publishes is already written.
+    // The throw sets the status; onComplete still writes genes.tsv. Not reached by a run that stopped on its own error (exit 2, a
+    // failed retry): that run's error is the one reported. `ch_checked` is never empty, so the mix always emits.
+    ch_checked.map { meta, _state -> [ 'sheet', meta.gene ] }
+        .mix(packaged_genes.map { gene -> [ 'done', gene ] }, READ.out.nothing.map { meta, _files -> [ 'done', meta.gene ] })
+        .collect(flat: false)
+        .subscribe { tagged ->
+            def sheet = tagged.findAll { x -> x[0] == 'sheet' }.collect { x -> x[1] }
+            def done = tagged.findAll { x -> x[0] == 'done' }.collect { x -> x[1] }
+            def failures = file("${outdir}/pipeline_info/failed_tasks.tsv")
+            def failed = genesSummary(sheet, done, failures.exists() ? failures.readLines() : []).findAll { x -> x[1] == 'failed' }
+            if (failed) {
+                throw new nextflow.exception.AbortOperationException("${failed.collect { x -> x[0] }.unique().size()} of ${sheet.size()} gene(s) not packaged: " + failed.collect { x -> "${x[0]} (${x[2]}, ${x[3]})" }.join(', ') + " -- see ${outdir}/pipeline_info/genes.tsv")
+            }
+        }
     workflow.onComplete {
         def failures = file("${outdir}/pipeline_info/failed_tasks.tsv")
         def rows = genesSummary(sheet_done ?: [], packaged_done ?: [], failures.exists() ? failures.readLines() : [], nothing_done ?: [])

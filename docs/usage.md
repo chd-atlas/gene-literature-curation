@@ -466,6 +466,16 @@ alone (measured on 25.10.4; no test covers the header row); a refusal by `BASE` 
 `--help` deletes nothing.
 The stop cases above are not covered by a test.
 
+### Exit status
+
+The run exits 0 when every samplesheet gene is `packaged` or `nothing to read` (a `packaged` gene with a recorded screen
+failure counts as packaged). It exits non-zero when any gene ends `failed`, with `<n> of <m> gene(s) not packaged: <GENE>
+(<PROCESS>, <kind>), ... -- see <outdir>/pipeline_info/genes.tsv` as its error: one item per failed row of `genes.tsv`,
+so a gene that failed in two processes is listed twice. The check runs once every gene's path has ended, so the genes that
+did finish are published in full, and `genes.tsv` is written whichever way the run exits. A run that already stopped on its own error (exit 2, a
+failed retry) reports that error (the check waits on channels that do not complete in such a run; not measured by a test). So a multi-gene run in which one gene fails reads as failed to automation: `genes.tsv`
+says which gene.
+
 ### What `--outdir` already holds
 
 Each gene's results are published into `<outdir>/<GENE>/`. A run that is **not** a `-resume` is refused at start, before

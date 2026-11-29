@@ -202,7 +202,7 @@ NKX2-5/triage/triage-requests.jsonl
 ```
 
 `pipeline_info/genes.tsv` lists the gene as `nothing to read`, process `BATCH`; the log says so at the end of the run, and
-the run exits 0. See [When a gene does not finish](usage.md#when-a-gene-does-not-finish).
+the run exits 0. See [When a gene does not finish](usage.md#when-a-gene-does-not-finish). A run in which a gene `failed` exits non-zero instead: see [Exit status](usage.md#exit-status).
 
 ### Run summary
 
