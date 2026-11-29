@@ -53,6 +53,34 @@ nextflow_pipeline {
         }
     }
 
+    // Nextflow writes its log (.nextflow.log) and its folder (.nextflow/) into the folder a run is launched from, so a launch
+    // folder inside the atlas is refused too, named before the paths beneath it (the default -work-dir is one). This test's
+    // own run is a help request; the run under test is nested, launched from a folder inside a bare atlas, with --outdir and
+    // -work-dir outside it, and an earlier run's genes.tsv planted in that --outdir.
+    test("a run launched from a folder inside --atlas is refused at start, naming the launch folder") {
+        when {
+            params {
+                help   = true
+                outdir = "$outputDir/help-out"
+            }
+        }
+        then {
+            assert workflow.success
+            def bare = new File("$outputDir/bare-atlas"); def launch = new File(bare, 'notes'); launch.mkdirs()
+            def planted = new File("$outputDir/out/pipeline_info"); planted.mkdirs()
+            new File(planted, 'genes.tsv').text = 'planted genes\n'
+            def cmd = ['nextflow', 'run', "${projectDir}/main.nf", '-profile', 'test', '-c', "${projectDir}/tests/nextflow.config",
+                       '--atlas', bare.path, '--outdir', "$outputDir/out", '-work-dir', "$outputDir/work"]
+            def p = new ProcessBuilder(cmd*.toString()).directory(launch).redirectErrorStream(true).start()
+            def out = p.inputStream.text; p.waitFor()
+            assert p.exitValue() != 0, out
+            assert out.contains("the launch folder ${launch.path} is inside --atlas ") && out.contains('the pipeline never writes the atlas. Launch the run from a folder outside it'), out
+            // the pipeline deleted nothing in --outdir, and the launch folder holds only what Nextflow wrote there itself
+            assert new File(planted, 'genes.tsv').text == 'planted genes\n'
+            assert launch.list().sort() == ['.nextflow', '.nextflow.log']
+        }
+    }
+
     // A help request runs no pipeline, so it must leave an earlier run's summary files alone: main.nf skips the deletion of
     // pipeline_info/genes.tsv and failed_tasks.tsv for --help. Seen to fail with that skip removed from the deletion block.
     test("a help request deletes no summary file") {

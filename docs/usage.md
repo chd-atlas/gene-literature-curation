@@ -208,7 +208,14 @@ executor, outside containers, so a site that uses it runs without a container en
 ## Parameters a run needs
 
 `--input`, `--outdir`, `--atlas`, `--site_config` and `--reviewer` are required. `--atlas` is an atlas checkout; it is
-only read, made absolute once at launch, and bound read-only into containers. The pipeline never writes it: a run whose `--outdir`, `--answer_cache` (when given) or `-work-dir` lies inside it, a symbolic link into it included, is refused first thing, before the pipeline writes or deletes anything (the earlier run's `genes.tsv` and `failed_tasks.tsv` in `--outdir` stay as they were, and the answer cache is not created). Nextflow itself has already written there by then, and the pipeline cannot prevent that: for such an `--outdir` its execution report, timeline and DAG files (`<outdir>/pipeline_info/execution_report_*.html`, `execution_timeline_*.html`, `pipeline_dag_*.html`), and for such a `-work-dir` an empty `work` folder (measured on 25.10.4). Remove them yourself. The atlas's CLI is
+only read, made absolute once at launch, and bound read-only into containers. The pipeline never writes it: a run whose
+`--outdir`, `--answer_cache` (when given) or `-work-dir` lies inside it, or that is launched from a folder inside it, a
+symbolic link into it included, is refused first thing, before the pipeline writes or deletes anything (the earlier run's
+`genes.tsv` and `failed_tasks.tsv` in `--outdir` stay as they were, and the answer cache is not created).
+Nextflow itself has already written there by then, and the pipeline cannot prevent that: for such an `--outdir` its execution report, timeline and DAG files (`<outdir>/pipeline_info/execution_report_*.html`, `execution_timeline_*.html`, `pipeline_dag_*.html`), and for such a `-work-dir` an empty `work` folder (measured on 25.10.4). Remove them yourself.
+Nextflow itself also writes `.nextflow.log` and `.nextflow/` (its history and task cache) into the launch folder, so
+launch from a folder outside the atlas: a run launched from inside it is refused by the pipeline's first check, and still
+leaves those two there (measured on 25.10.4: `.nextflow/` held `cache`, `history` and `plr`). The atlas's CLI is
 `<atlas>/.venv/bin/chd-atlas` unless the environment variable `CHD_ATLAS_CLI` names another, and the atlas's Python code
 runs from `<atlas>/src`. `--reviewer` has no default: the page names who reviews it, never a guess. Give parameters on the
 command line or in a `-params-file`, never in a `-c` config file.

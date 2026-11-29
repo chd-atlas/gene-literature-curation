@@ -394,6 +394,27 @@ nextflow_function {
         }
     }
 
+    // main.nf names the launch folder first: Nextflow keeps its log, history and task cache there, and the default
+    // -work-dir is beneath it. Its remedy is to launch elsewhere, not to "give" it.
+    test("outsideAtlas: a launch folder inside it is refused, named before an --outdir inside it, with the remedy to launch elsewhere") {
+        function "outsideAtlas"
+        when {
+            function {
+                """
+                def tmp = java.nio.file.Files.createTempDirectory('inside')
+                def atlas = java.nio.file.Files.createDirectories(tmp.resolve('atlas'))
+                def launch = java.nio.file.Files.createDirectories(atlas.resolve('notes'))
+                input[0] = atlas.toString()
+                input[1] = [ 'the launch folder': launch.toString(), '--outdir': atlas.resolve('out').toString() ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.toString().with { m -> m.startsWith('the launch folder ') && m.contains('/atlas/notes is inside --atlas ') && m.endsWith(': the pipeline never writes the atlas. Launch the run from a folder outside it') }
+        }
+    }
+
     test("outsideAtlas: a sibling sharing the atlas's string prefix and a path elsewhere are not inside") {
         function "outsideAtlas"
         when {
@@ -445,7 +466,7 @@ nextflow_function {
         }
         then {
             assert function.success
-            assert function.result == null
+            assert function.result == 'this -resume finds no pipeline_info/curator_version.txt in its --outdir, so it cannot check which curator its cached tasks came from. Resume with the --outdir of the run it resumes, or start a new run without -resume'
         }
     }
 
@@ -462,7 +483,7 @@ nextflow_function {
         }
         then {
             assert function.success
-            assert function.result == 'this -resume finds no pipeline_info/curator_version.txt in its --outdir, so it cannot check which curator its cached tasks came from. Resume with the --outdir of the run it resumes, or start a new run without -resume'
+            assert function.result == null
         }
     }
 

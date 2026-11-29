@@ -184,16 +184,21 @@ def checkRows(rows, preflight, run_id, atlas, allow_multi = false) {
 }
 
 //
-// The pipeline never writes the atlas, so no place it writes may lie inside it: `named` maps each argument
-// (`--outdir`, `--answer_cache`, `-work-dir`; only the ones given) to its path. Returns null, or the message for the
-// first one inside `atlas`. A path is compared as an absolute, normalised path whose longest existing ancestor has its
-// symbolic links resolved (a folder not yet created, beneath a link into the atlas, is inside it), by
-// `Path.startsWith`, never by string prefix (`<atlas>-out` is not inside `<atlas>`).
+// The pipeline never writes the atlas, so no place a run writes may lie inside it: `named` maps each argument
+// (`--outdir`, `--answer_cache`, `-work-dir`; only the ones given), and `the launch folder` (where Nextflow keeps its log,
+// history and task cache), to its path. Returns null, or the message for the first one inside `atlas`: give an argument
+// outside it, or launch from a folder outside it. A path is compared as an absolute, normalised path whose longest
+// existing ancestor has its symbolic links resolved (a folder not yet created, beneath a link into the atlas, is inside
+// it), by `Path.startsWith`, never by string prefix (`<atlas>-out` is not inside `<atlas>`).
 //
 def outsideAtlas(atlas, named) {
     def root = resolvedPath(atlas)
     def inside = named.find { _name, path -> resolvedPath(path).startsWith(root) }
-    return inside ? "${inside.key} ${inside.value} is inside --atlas ${atlas}: the pipeline never writes the atlas. Give a ${inside.key} outside it".toString() : null
+    if (!inside) {
+        return null
+    }
+    def remedy = inside.key.startsWith('-') ? "Give a ${inside.key} outside it" : 'Launch the run from a folder outside it'
+    return "${inside.key} ${inside.value} is inside --atlas ${atlas}: the pipeline never writes the atlas. ${remedy}".toString()
 }
 
 def resolvedPath(path) {
