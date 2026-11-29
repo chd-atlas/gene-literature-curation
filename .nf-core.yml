@@ -21,8 +21,8 @@ lint:
     - manifest.name
     - manifest.homePage
   # These pipeline tests assert on a package, a summary or the module files, each on its own terms; none snapshots
-  # a versions.yml (the curator's version is recorded by PREFLIGHT in pipeline_info/curator_version.txt and changes with
-  # the pin), and network.nf.test is a function test.
+  # a versions.yml (the curator's version, which changes with the pin, is written by the workflow into
+  # pipeline_info/curator_version.txt once the start-up checks pass), and network.nf.test is a function test.
   nf_test_content:
     - tests/default.nf.test
     - tests/network.nf.test

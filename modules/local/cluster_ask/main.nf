@@ -7,8 +7,9 @@ process CLUSTER_ASK {
 
     // No `process_single` label: conf/base.config gives that label's `time` (4 h), which would outrank a directive
     // here and kill a task that is still waiting for its job. The task's own limit is the longest it waits for the
-    // job (params.cluster_max_hours) plus an hour, so Nextflow never stops it before the script abandons the job; and
-    // it runs on the local executor whatever a site's generic `process.executor` is, because it only talks to the cluster.
+    // job (params.cluster_max_hours) plus an hour, so Nextflow does not stop it before the script abandons the job, unless
+    // a `process.resourceLimits` time caps that limit lower (conf/test.config caps it at 1 h); and it runs on the local
+    // executor whatever a site's generic `process.executor` is, because it only talks to the cluster.
     executor 'local'
     cpus 1
     memory 1.GB
@@ -87,7 +88,8 @@ process CLUSTER_ASK {
     "\$PY" -m chd_curator.jobs site "\$SITE" triage-screen http://127.0.0.1/v1 cluster-site.yaml || fail "cannot write the one-role site from \$SITE" 2
 
     # A job id exists only after the submit; until then there is nothing to cancel. The traps are installed first, so a TERM
-    # or INT at any point after this one is served. A TERM or INT also ends the poll's sleep (below), not only the next sacct.
+    # or INT from here to the end of the poll is served (they are removed after the poll, below). A TERM or INT also ends
+    # the poll's sleep (below), not only the next sacct.
     JOB=""
     SLEEPER=""
     cancel() {
@@ -150,7 +152,7 @@ process CLUSTER_ASK {
 
     rsync -a "\$HOST:\$FOLDER/\$ANSWERS" "\$HOST:\$FOLDER/\$ANSWERS.local-usage.json" "\$HOST:\$FOLDER/job.log" . || true
     if [ "\$STATE" != COMPLETED ]; then
-        # a state the poll does not wait on (PREEMPTED, SUSPENDED by an admin, ...) may still be a live job
+        # a state the poll does not wait on (PREEMPTED, say) may still be a live job
         cancel
         [ -f job.log ] && { echo "--- last lines of job.log ---" >&2; tail -n 20 job.log >&2; }
         # The job's own scripts (cluster-ask.sbatch, serve-and-ask.sh, chd-curator ask) exit 2 for an argument or a

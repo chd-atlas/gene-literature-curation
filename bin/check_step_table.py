@@ -6,8 +6,8 @@ named `Process`, `Tier`, `Tier label` and `network` are compared, per process, w
 `modules/local/*/main.nf` declares:
 
   * the process name (a module with no row, and a row with no module, are each a difference);
-  * the tier label: every `label` of the process except `process_single` (the resource label every
-    process carries) and `network`; `-` in the table means none, several are written side by side;
+  * the tier label: every `label` of the process except `process_single` (the resource label most
+    processes carry) and `network`; `-` in the table means none, several are written side by side;
   * `network`: `yes` in the table when the process carries the `network` label, `no` otherwise;
   * the class of the `Tier` cell, derived from the labels: `tier_capable` gives `Capable model`;
     `tier_local`, `local_model_big` and `cluster_ssh` give `Local model`; the `network` label with

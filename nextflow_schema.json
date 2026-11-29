@@ -119,7 +119,7 @@
                 "curator_container": {
                     "type": "string",
                     "default": "ghcr.io/chd-atlas/curator@sha256:e0c74bec2c219c08745818843f5bde05b1bcde45bf4edc39306c11436923e80f",
-                    "description": "The curator image every process but LLAMA_ASK and CLUSTER_ASK runs in, pinned by digest.",
+                    "description": "The curator image every process but LLAMA_ASK, CLUSTER_ASK and RUN_STATUS runs in, pinned by digest.",
                     "fa_icon": "fas fa-box",
                     "hidden": true
                 },

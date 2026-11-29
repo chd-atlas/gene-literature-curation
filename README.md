@@ -43,16 +43,18 @@ ASSEMBLE > PLACE > CHECKS > PAGE > PACKAGE > REPORT
                                       +---------+--> <outdir>/<GENE>/  proposal/ run/ texts/ review.html
                                                      package.json report.json report.md, with the triage record
                                                      and base.json that the earlier steps publish there
-PREFLIGHT and the end of the run write <outdir>/pipeline_info/ (genes.tsv, preflight.json,
-curator_version.txt) beside Nextflow's reports.
+PREFLIGHT, the start-up checks and the end of the run write <outdir>/pipeline_info/ (preflight.json;
+curator_version.txt once the checks pass; genes.tsv) beside Nextflow's reports.
 ```
 
 Every gene runs through this chain on its own, with one exception: PACKAGE waits until every gene of the run has finished
 all its model tasks (its answers are grouped across genes first), so no package appears before the run's last model task
 ends. By that grouping (read from `subworkflows/local/finish/main.nf`, not covered by a test), a run that stops before then
-publishes no package at all, and `-resume` recovers (see [docs/usage.md](docs/usage.md#when-a-gene-does-not-finish)). A gene whose task exits 1 is dropped and the run goes on with the others; a task that exits 2 stops the run
-(see [docs/usage.md](docs/usage.md#when-a-gene-does-not-finish) for what each status can mean: an outage exits 1, and a
-content refusal in `merge` or `assemble` exits 2).
+publishes no package at all, and `-resume` recovers (see [docs/usage.md](docs/usage.md#when-a-gene-does-not-finish)). A gene whose task exits 1 or 75 is dropped and the run goes on with the
+others, and a run in which a gene failed then exits 1 (its last task, `RUN_STATUS`, fails it); a task that exits 2 stops
+the run (see [docs/usage.md](docs/usage.md#when-a-gene-does-not-finish) for what each status can mean: a curator-side
+outage exits 1; a cluster or ssh failure, or a local server that does not become healthy, 75; and a content refusal in
+`merge` or `assemble` 2).
 
 ## Steps
 
@@ -64,7 +66,7 @@ Every process below is a module under `modules/local/`. The table is checked aga
   are `Local model`; the `network` label with no tier label is a cell that starts with `Code + fetch` (the
   parenthesis naming the services is prose and is not compared); no tier label and no network is `Code`.
 - **Tier label** is every Nextflow `label` the process declares except `process_single` (the resource label all of
-  them carry) and `network`; `-` means none.
+  them carry but `CLUSTER_ASK` and `RUN_STATUS`, which set their own) and `network`; `-` means none.
 - **network** is `yes` when the process carries the `network` label, which marks the processes that fetch from an
   outside service (PubMed, Europe PMC, OpenAlex, VariantValidator, publishers' pages). The model processes also reach
   their backend, and `CLUSTER_ASK` reaches the cluster over ssh; neither carries the label.
