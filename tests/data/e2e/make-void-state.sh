@@ -11,7 +11,7 @@ atlas="$1"; work="$2"; gene="$3"; extra="${4:-}"
 here="$(cd "$(dirname "$0")" && pwd)"
 "$here/run-chain.sh" "$atlas" "$work" "$gene" >"$work.log" 2>&1 \
   || { tail -n 20 "$work.log" >&2; echo "make-void-state.sh: run-chain.sh failed" >&2; exit 1; }
-export PYTHONPATH="$atlas/src" NO_COLOR=1
+export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$atlas/src" NO_COLOR=1
 cli="${CHD_ATLAS_CLI:-$atlas/.venv/bin/chd-atlas}"
 root="$work/root"; file="$root/curation/literature/$gene.yaml"
 finding=CHDA:LIT:0000117

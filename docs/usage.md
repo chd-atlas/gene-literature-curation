@@ -427,7 +427,7 @@ The pipeline treats a task by its exit status, and `kind` in the summary records
     screen error row goes to the check (read from curator's combine, not measured here).
   - On the `llama` route (`LLAMA_ASK`) a server that dies or is not healthy in time is a failed task, because `LLAMA_ASK`
     exits 75 when `serve-and-ask.sh` exits 1 (its module test measures a server that exits before it is healthy), where the `ask` route would have written error
-    rows; its other failures keep their codes (2 for a bad argument). What follows for the gene is the next bullet's.
+    rows; its other failures keep their codes (2 for a bad argument). What follows for the gene is the shadow bullet's, below.
   - On the `cluster` route a screen failure is a failed task, because `CLUSTER_ASK` exits 75 (measured by its module test).
   - **A shadowed screen that fails keeps its gene.** In shadow the check decides every hit, so when the screen task fails
     with exit 1 or 75 the gene goes on with no screen answers and the check decides every hit; out of shadow the gene is
