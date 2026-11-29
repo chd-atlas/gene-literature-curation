@@ -413,7 +413,9 @@ nextflow_pipeline {
             // the run goes on past BASE into the search. HTTP is the recorded cassette (tests/nextflow.config), which has no
             // MMP21: SEARCH exits 1 on the cassette miss (measured: "FileNotFoundError; record it with CHD_CURATOR_HTTP_RECORD",
             // not a live request), that gene ends, the run does not. So: nothing was refused, and exactly this ran.
-            assert workflow.success
+            // the run fails, and only for this reason: the gene's search finds no recorded answer (above), and a failed gene fails the run
+            assert workflow.failed
+            assert text.contains("1 of 1 gene(s) not packaged: MMP21 (SEARCH, content) -- see ${outputDir}/pipeline_info/genes.tsv")
             assert ran == ['BASE', 'PREFLIGHT', 'SEARCH']
             assert workflow.trace.failed().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] } == ['SEARCH']
             assert !text.contains("maps to claude_code")
@@ -536,7 +538,9 @@ nextflow_pipeline {
             // the run goes on past BASE into the search. HTTP is the recorded cassette (tests/nextflow.config), which has no
             // MMP21: SEARCH exits 1 on the cassette miss (measured: "FileNotFoundError; record it with CHD_CURATOR_HTTP_RECORD",
             // not a live request), that gene ends, the run does not. So: nothing was refused, and exactly this ran.
-            assert workflow.success
+            // the run fails, and only for this reason: the gene's search finds no recorded answer (above), and a failed gene fails the run
+            assert workflow.failed
+            assert text.contains("1 of 1 gene(s) not packaged: MMP21 (SEARCH, content) -- see ${outputDir}/pipeline_info/genes.tsv")
             assert ran == ['BASE', 'PREFLIGHT', 'SEARCH']
             assert workflow.trace.failed().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] } == ['SEARCH']
             assert !text.contains("not a defined Nextflow secret")
