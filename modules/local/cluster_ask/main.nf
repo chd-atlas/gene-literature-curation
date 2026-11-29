@@ -90,7 +90,8 @@ process CLUSTER_ASK {
     JOB=""
     SLEEPER=""
     cancel() {
-        [ -n "\$SLEEPER" ] && kill "\$SLEEPER" 2> /dev/null
+        # the sleep may be gone already (Nextflow's kill TERMs it too), and under set -e a failing kill would end the trap here
+        [ -n "\$SLEEPER" ] && { kill "\$SLEEPER" 2> /dev/null || true; }
         [ -n "\$JOB" ] || return 0
         ssh_ "scancel \$JOB" > /dev/null 2>&1 || true
         echo "CLUSTER_ASK: asked \$HOST to cancel job \$JOB" >&2

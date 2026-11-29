@@ -6,6 +6,10 @@
 #   KILLTASK   print RUNNING, and send TERM to the task's .command.sh (a cancelled Nextflow task)
 #   KILLTASK_LATER   print RUNNING, and send that TERM about a second later, without waiting for it (so it
 #              lands while the task sleeps between polls)
+#   KILLTREE_LATER   print RUNNING, and about a second later send TERM to the task's launcher (the outermost
+#              .command.run), as Nextflow's own kill does: its handler TERMs the script, then the script's children
+# (The KILL states take the outermost ancestor whose command line names the file: a shell that runs the test with that
+# name on its own command line is taken for it and is TERMed.)
 # A file `sacct_fail` makes every call exit 1.
 set -u
 : "${FAKE_CLUSTER:?FAKE_CLUSTER: the folder standing in for the cluster}"
@@ -21,12 +25,14 @@ else
 fi
 case "$state" in
   EMPTY) ;;
-  KILLTASK|KILLTASK_LATER)
+  KILLTASK|KILLTASK_LATER|KILLTREE_LATER)
     echo RUNNING
-    # the task's bash is the OUTERMOST ancestor running .command.sh (its subshells share the command line)
+    # the task's bash is the OUTERMOST ancestor running .command.sh (its subshells share the command line); the
+    # launcher Nextflow kills is the outermost one running .command.run
+    file='\.command\.sh'; [[ "$state" == KILLTREE_LATER ]] && file='\.command\.run'
     pid=$PPID; target=""
     while [[ "$pid" -gt 1 ]]; do
-      if tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q '\.command\.sh'; then target="$pid"; fi
+      if tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q "$file"; then target="$pid"; fi
       pid="$(ps -o ppid= -p "$pid" | tr -d ' ')"
     done
     if [[ -n "$target" ]]; then

@@ -318,6 +318,52 @@ nextflow_process {
         }
     }
 
+    // Nextflow kills a task by sending TERM to its launcher (.command.run), whose handler TERMs the script and then the
+    // script's children, the poll's sleep among them. When that sleep has exited and been reaped before the trap's own kill
+    // of it, the kill fails, and under `set -e` a failing kill ended the trap before its scancel. cancel-pause.config makes
+    // that order certain (the trap pauses before its first command) and records that the sleep was gone. The launcher
+    // exits, and the task ends for Nextflow, while the script is still in its trap, so the test waits for the script to
+    // exit. The trap's lines to stderr are not asserted: the launcher's tee processes are TERMed too.
+    test("a TERM from Nextflow's kill, which also ends the poll's sleep, still cancels the job") {
+        config "./cancel-pause.config"
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        new File(dir, 'model.gguf').text = ''
+        def fake = new File(dir, 'cluster/.fake'); fake.mkdirs()
+        new File(fake, 'states').text = 'KILLTREE_LATER\nRUNNING\n'
+        when {
+            params {
+                cluster_host         = 'testcluster'
+                cluster_dir          = "${dir}/cluster"
+                cluster_sbatch_args  = '--partition=p1 --cpus-per-task=2'
+                cluster_curator      = ['bash', '-c', 'command -v chd-curator'].execute().text.trim()
+                cluster_llama_server = "${projectDir}/tests/data/fakes/llama-server"
+                cluster_model_file   = "${dir}/model.gguf"
+                cluster_poll_seconds = 30
+            }
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/requests/triage-screen.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file("${projectDir}/tests/data/site/llama.yaml")
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.failed
+            // wait, at most 30 s, until the task's script has exited (pgrep -f: a process whose command line names it)
+            def script = (process.errorReport =~ /Work dir:\n\s+(\S+)/)[0][1] + '/.command.sh'
+            def alive = { -> def p = ['pgrep', '-f', script].execute(); p.waitFor(); p.exitValue() == 0 }
+            for (int i = 0; i < 300 && alive(); i++) { sleep(100) }
+            assert !alive()
+            assert new File(dir, 'cluster/.fake/paused').text == 'sleep gone\n'
+            assert new File(dir, 'cluster/.fake/argv.log').readLines().contains('scancel [7001]')
+        }
+    }
+
     ['0', '-1', 'x'].each { bad ->
         ['cluster_max_hours', 'cluster_max_empty_polls'].each { param ->
             test("params.${param} = ${bad} is refused with exit 2, naming it, before anything reaches ssh") {

@@ -327,9 +327,11 @@ in this repository.
    small root it ships with the requests (the answers' `rules_digest` is then the digest of the rules that ran).
    If the task is cancelled (Ctrl-C, a Nextflow shutdown) the pipeline asks the cluster to
    `scancel` the job it submitted (the poll's `sleep` runs in the background, so the cancel is served at once: measured with a
-   30 s poll, a TERM about a second into the sleep ended the task in under 10 s); it does the same when the job has not
-   finished `cluster_max_hours` after the submit, when it ends in a state the poll does not wait on (`PREEMPTED`, say), and when `sacct` fails five times in a row or returns no state
-   `cluster_max_empty_polls` times in a row. A job killed outright (the Nextflow process or the machine dies without
+   30 s poll, a TERM about a second into the sleep ended the task in under 10 s). Nextflow's own kill sends TERM to the task's
+   launcher, which TERMs the script and then the poll's `sleep`; the cancel is sent also when that `sleep` has already exited
+   by the time the script's handler runs (the module test makes that order certain). The task cancels the job too when it has
+   not finished `cluster_max_hours` after the submit, when it ends in a state the poll does not wait on (`PREEMPTED`, say), and
+   when `sacct` fails five times in a row or returns no state `cluster_max_empty_polls` times in a row. A job killed outright (the Nextflow process or the machine dies without
    running its handlers) is not cancelled: check `squeue` on the cluster. Before it submits, the task removes any
    answers file, sidecar and `job.log` left in its remote folder by an earlier try, and after the fetch it fails (exit 75) unless the
    answers file has one row per request.
