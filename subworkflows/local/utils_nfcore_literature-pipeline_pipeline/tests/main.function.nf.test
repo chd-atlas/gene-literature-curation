@@ -230,6 +230,70 @@ nextflow_function {
         }
     }
 
+    // checkRows hands the preflight's shadow flag to every row's meta: TRIAGE reads meta.shadow to decide who decides a hit.
+    test("checkRows: shadow true is carried from the preflight into the row's meta") {
+        function "checkRows"
+        when {
+            function {
+                """
+                input[0] = [ [ [ typed: 'AAA' ], null ] ]
+                input[1] = [ text: '{"genes": {"AAA": "AAA"}, "shadow": true, "roles": {}}' ]
+                input[2] = 'r1'
+                input[3] = '/not/used'
+                input[4] = false
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.rows[0][0].shadow == true
+        }
+    }
+
+    test("checkRows: shadow false is carried into the row's meta as false") {
+        function "checkRows"
+        when {
+            function {
+                """
+                input[0] = [ [ [ typed: 'AAA' ], null ] ]
+                input[1] = [ text: '{"genes": {"AAA": "AAA"}, "shadow": false, "roles": {}}' ]
+                input[2] = 'r1'
+                input[3] = '/not/used'
+                input[4] = false
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.rows[0][0].shadow == false
+        }
+    }
+
+    // The only record of a gene that disappears without a failure line (a join dropping it, another gene's exit 2, a Ctrl-C).
+    test("genesSummary: a gene neither packaged, nor nothing to read, nor in the failure log is failed, never left out") {
+        function "genesSummary"
+        when {
+            function {
+                """
+                input[0] = [ 'AAA', 'BBB', 'CCC', 'DDD' ]
+                input[1] = [ 'AAA' ]
+                input[2] = [ 'BBB\tTEXTS\t1\tcontent\t/w/x' ]
+                input[3] = [ 'CCC' ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == [
+                [ 'gene', 'status', 'process', 'kind', 'exit', 'work_dir' ],
+                [ 'AAA', 'packaged', '-', '-', '-', '-' ],
+                [ 'BBB', 'failed', 'TEXTS', 'content', '1', '/w/x' ],
+                [ 'CCC', 'nothing to read', 'BATCH', '-', '-', '-' ],
+                [ 'DDD', 'failed', '-', 'infrastructure', '-', '-' ],
+            ]
+        }
+    }
+
     // Each case builds its folders under a fresh temporary folder.
     test("checkOutdir: a run that is not a resume is refused, naming the folder, and moves nothing") {
         function "checkOutdir"
