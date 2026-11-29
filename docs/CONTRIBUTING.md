@@ -33,18 +33,19 @@ If you are not used to this workflow with Git, see the [GitHub documentation](ht
 
 ### Testing
 
-Once you have made your changes, run the pipeline with nf-test to test them locally.
-For additional information, use the `--verbose` flag to view the Nextflow console log output.
+Once you have made your changes, run the tests natively, one shard at a time, with `chd-curator` on the `PATH`:
 
 ```bash
-nf-test test --tag test --profile +docker --verbose
+CHD_ATLAS_ROOT=<atlas checkout> tests/ci-shard.sh <shard>
 ```
+
+`tests/ci-shard.sh --list` names the shards. Docker is not supported, and no test carries a `test` tag.
 
 If you have added new functionality, ensure you update the test assertions in the `.nf.test` files in the `tests/` directory.
 Update the snapshots with the following command:
 
 ```bash
-nf-test test --tag test --profile +docker --verbose --update-snapshots
+CHD_ATLAS_ROOT=<atlas checkout> tests/with-test-home.sh nf-test test <test file> --update-snapshots
 ```
 
 When you create a pull request with changes, GitHub Actions will run automatic tests.
@@ -69,7 +70,7 @@ For more information about linting tests, see [nf-core/tools API documentation](
 Each nf-core pipeline should be set up with a minimal set of test data.
 GitHub Actions runs the pipeline on this data to ensure it runs through and exits successfully.
 If there are any failures then the automated tests fail.
-These tests are run with the latest available version of Nextflow and the minimum required version specified in the pipeline code.
+CI runs them on Nextflow 25.10.4 only.
 
 ### Patch release
 

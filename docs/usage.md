@@ -11,11 +11,11 @@ as the pipeline would write it, the run's evidence, the texts it read, a review 
 the atlas: the package is integrated with `chd-curator integrate`, then reviewed and applied there with the atlas's own
 commands. The README has the flow diagram and the step table.
 
-**What passes start-up today is a native run under the local executor.** Curator v0.1.1's
+**What passes start-up today, for a site with real models, is a native run under the local executor.** Curator v0.1.1's
 register holds no `pass` entry for any role; for the four capable roles it holds only `reference` entries, all for
 `claude_code` models, and the pipeline refuses a `claude_code` role under a container engine or a non-local executor
 (below). Every container and scheduler command on this page is therefore for a site whose capable roles hold `pass`
-entries, and none does today. The only runs measured are the [test profile](#the-test-profile), natively, on synthetic data, and the container run described under [Container profiles](#container-profiles), which did not complete.
+entries, and none does today. What has run: the [test profile](#the-test-profile), natively, on synthetic data; a replay of a real gene from its recorded answers (below, under [Samplesheet input](#samplesheet-input)); one cluster job in which a CPU model answered the shadowed triage screen (under [Local models](#local-models)); and the one container run described under [Container profiles](#container-profiles). No capable role has run on a live model.
 
 What a run needs, in the order this page covers it:
 
@@ -29,7 +29,7 @@ What a run needs, in the order this page covers it:
 
 One row per gene, comma-separated, with a header row (`assets/schema_input.json` is the definition). **One gene per run:** a
 sheet that lists more than one gene is refused at start (the run stops before any gene work; no exit status is promised or tested), saying how many it lists, that the
-packages of one run share one base so that after the first is integrated `chd-curator integrate` refuses the others, and
+packages of one run share one base so that, once the first is integrated and has changed the shared files (`curation/publications.yaml`, `curation/.id_registry.yaml`), `chd-curator integrate` refuses the others, and
 that each gene should be run separately. `--allow_multi_gene_runs` lifts the refusal; the run then goes ahead and, if it
 packages more than one gene, ends with a warning saying the same.
 
@@ -46,18 +46,35 @@ GATA4
 | `state`    | with `start_at: batch` | An existing folder that `chd-curator export-state` wrote. Allowed only with `start_at: batch`. It is checked at start (the run stops before any gene work, naming the row and what differs): it holds exactly one gene folder under `local/literature/runs`, for this gene, and that folder holds the run folder named by `--run_id`; and it comes from a checkout at the same base as `--atlas` (next paragraph). |
 | `fields`   | never                  | Reserved for `mode: backfill`, which is refused, so a row that gives `fields` is refused too.                                                                                                                                                                                                                                                                                                                      |
 
+**Start-up refusals the table does not name.** The run is also refused at start for: an empty samplesheet (it needs at least one
+gene); an `--input` path that does not match `^\S+\.csv$` (no space, ending in `.csv`); a Nextflow secrets store that cannot be
+read; a model-process executor the check cannot decide (see [The site config](#the-site-config-and-its-backends)), and
+Nextflow's own refusal of a dynamic executor. One refusal is not at start: `LLAMA_ASK` exits 2 without `--local_model_file`,
+at the task, after `SEARCH` and `TRIAGE_REQUESTS`. At launch, a warning (not a refusal) says "could not read the atlas HEAD with
+git" when the launch host cannot read the atlas's commit; `base.json` then carries a null commit unless the curator image has git.
+
 **Why a state must have the atlas's base, and what that allows.** Every scratch root of a `start_at: batch` gene takes the state's
 literature file, `curation/publications.yaml` and `curation/.id_registry.yaml` in place of the atlas's, while the package records
 the atlas's base, which is what `chd-curator integrate` compares. A state from an older or newer checkout would therefore pass
 integrate's base check and replace the atlas's newer approvals, registry counter and publications with its own copies
 (reported by the replay of a real gene made before this check existed: the proposal dropped the 8 approvals a newer atlas
 held; not re-measured here). So the start-up check requires `curation/publications.yaml` and `curation/.id_registry.yaml` to
-be byte-identical to `--atlas`'s, and the gene's literature file to be absent from the atlas or byte-identical to the state's;
-each file that is not is named. **Because `SEARCH` always rewrites the gene's literature file, a `start_at: batch` run works
+be byte-identical to `--atlas`'s, the gene's literature file to be absent from the atlas or byte-identical to the state's, and
+each text folder under the state's `local/literature/texts/` to be absent from the atlas or an identical tree (the same files,
+byte for byte; symbolic links are followed and mtimes ignored), because curator's base digests every text folder; each file or
+folder that is not is named. **Because `SEARCH` always rewrites the gene's literature file, a `start_at: batch` run works
 only for a gene the atlas does not hold yet.** A state for any other gene carries a rewritten file that differs from the atlas's
 and is refused; start that gene from `search`, until curator records a state's base (a planned curator change). The run id is
 `--run_id`, or `nf-` plus 12 hex digits of the session id when it is not given, so a state needs `--run_id` naming its own run
 folder.
+
+**The replay of a real gene.** Measured once (2026-11-28), before the start-up state check existed. Phase 2's MMP21
+acceptance run was replayed with `start_at: batch` from its pre-run state. The readers' and judge's recorded answers stood in
+for the models, split by paper into the pipeline's six batches (the acceptance read two hand-made ones); placement and PubMed
+ran live. The run exited 0 with a package. `assemble.json`, `normalise.json`, the publications file and the id registry were
+byte-identical to the acceptance's, the comparison held the same 8 findings, and 12 of 12 variants were placed at the same
+coordinates. `chd-curator integrate` onto a scratch copy of the atlas, then `chd-atlas validate`, gave 0 errors. Today's state
+check refuses a state for a gene the atlas holds, so this replay could not be repeated as it was.
 
 An [example samplesheet](../assets/samplesheet.csv) has been provided with the pipeline.
 
@@ -84,7 +101,7 @@ its model and a hash of every setting that is not transport (`base_url`, `timeou
 is a different, unqualified model. A model the register does not qualify for a role is refused (exit 2) before any call.
 **The one exception is `triage-screen`, which may run shadowed** (`chd-curator check-site --shadow-role triage-screen`,
 `ask --shadow`): in shadow the check decides every hit. `--triage_shadow auto` (the default) shadows the screen only when
-its model is not qualified; `--triage_shadow true` always does. No other role may be shadowed.
+its model is not qualified; `--triage_shadow always` always does. No other role may be shadowed.
 
 The pipeline reads the site at start, in `PREFLIGHT`, with curator's own loader: a role the register refuses stops the run
 before any gene is worked on, and so does a `key_env` other than the two names in the next section.
@@ -175,8 +192,9 @@ a made-up id:
 - `check-site --site site.yaml` exits 2 with `triage-screen: openai_compat:<model>@<hash> is not qualified for this role`;
 - `check-site --site site.yaml --shadow-role triage-screen` exits 0 with `site ok: 5 role(s) configured, 1 in shadow`,
   which is what the pipeline does under `--triage_shadow auto`;
-- the same site with the gateway model also in the `triage-check`, `extract`, `blind-read` and `judge` roles, and the
-  screen shadowed, exits 2 with one `is not qualified for this role` line for each of those four roles.
+- the same site with gateway models in those four roles (`triage-check`, `extract`, `blind-read` and `judge`; one in `extract`
+  and another in `blind-read`, because curator refuses one model in both), and the screen shadowed, exits 2 with one `is not
+qualified for this role` line for each of those four roles.
 
 So a gateway model can fill the screen, shadowed. To fill any other role it needs a `pass` entry in the register for that
 role, and a gateway DeepSeek is a different model key from any model recorded there, so no recorded score carries over to
@@ -207,7 +225,7 @@ command line or in a `-params-file`, never in a `-c` config file.
 | `--answer_cache`          | `<outdir>/answer-cache`                                       | A directory of validated model answers, reused across runs.                                                                                                                                                                                                                                                                                  |
 | `--max_model_tasks`       | 4                                                             | `maxForks` of each model process: `TRIAGE_SCREEN`, `TRIAGE_CHECK` (twice: its first round and its follow-up are two processes), `EXTRACT`, `BLIND_READ`, `JUDGE`, and `LLAMA_ASK` and `CLUSTER_ASK` when used. Up to that many tasks of each run at once, so up to six times that many model tasks in all: a limit per process, not per run. |
 | `--run_id`                | `nf-` plus the first 12 hex digits of the Nextflow session id | The run id, one path component; `-resume` keeps the session id. A `start_at: batch` row needs the run id of its state's run folder.                                                                                                                                                                                                          |
-| `--triage_shadow`         | `auto`                                                        | `auto`: run the triage screen in shadow only when its model is not qualified; `true`: always shadow.                                                                                                                                                                                                                                         |
+| `--triage_shadow`         | `auto`                                                        | `auto`: run the triage screen in shadow only when its model is not qualified; `always`: always shadow.                                                                                                                                                                                                                                       |
 | `--screen_route`          | `ask`                                                         | Where the triage screen runs: `ask` (the site's own backend), `llama` (a local server in the pipeline's llama container) or `cluster` (a job over ssh).                                                                                                                                                                                      |
 | `--allow_multi_gene_runs` | `false`                                                       | Allow a samplesheet of more than one gene (see [Samplesheet input](#samplesheet-input)).                                                                                                                                                                                                                                                     |
 | `--run_on`                | today                                                         | The date the search records, `YYYY-MM-DD`.                                                                                                                                                                                                                                                                                                   |
@@ -229,24 +247,32 @@ command line or in a `-params-file`, never in a `-c` config file.
 
 The nf-core template's parameters: `--custom_config_version`, `--custom_config_base`, `--config_profile_*`,
 `--publish_dir_mode` (default `copy`), `--monochrome_logs`, `--validate_params`, `--version`, `--help`, `--help_full` and
-`--show_hidden` (the last three are the ones the schema does not hide: measured with the schema's `hidden` flags).
+`--show_hidden` (the last three are the ones the schema does not hide; measured on 25.10.4: `--help` prints exactly these three
+under "Generic options", and `--allow_multi_gene_runs` under "Input/output options", where the table above lists it).
 
 ## Container profiles
 
 `-profile singularity` and `-profile apptainer` run every process but `CLUSTER_ASK` (which needs the host's `ssh` and
 `rsync`) in the two images above, pulled from GHCR; `LLAMA_ASK` uses the llama image and all the others the curator image.
 Both profiles bind the atlas read-only and the answer cache read-write, each at its real path (symbolic links resolved: curator's
-scratch roots link to resolved paths), and the workflow creates the answer-cache folder on the host before the first task. In the one Docker run measured (below) tasks ran with these binds; not measured: Singularity and Apptainer. The line the profile writes into a task's
-`.command.run` is (`tests/default.nf.test`, with a fake `docker` on the `PATH` that records its arguments). **A container run has no
+scratch roots link to resolved paths), and the workflow creates the answer-cache folder on the host before the first task. In the one Docker run measured (below) the containers ran, but the bind arguments the engine received were not read there. The
+test records the arguments the profile hands the engine (`tests/default.nf.test`, with a fake `docker` on the `PATH`); not
+measured: that any real engine accepts these binds, or a Singularity or Apptainer run. **A container run has no
 site that passes start-up today** (see the note at the top of this page), and container runs are not supported: see the measurement
-below. The pipeline also carries the template's `docker`,
-`podman`, `shifter` and `charliecloud` profiles, and a `wave` profile; none of them has been run with this pipeline.
+below. The pipeline also carries the template's `podman`, `shifter` and `charliecloud` profiles, and a `wave` profile; none
+of them has been run with this pipeline. `docker` ran once, in CI (below).
 Without an engine profile the processes run natively and expect `chd-curator` on the `PATH`.
 
 **State of the images, as measured.** At 2026-11-28T15:16:52Z, with no credentials, an anonymous token was granted for both
 GHCR packages (`curator` and `curator-llama`), and `GET /v2/chd-atlas/<image>/manifests/<tag>` answered HTTP 200 for the
 v0.1.1 tags with a `docker-content-digest` equal to the pins above: the packages are public. **Not measured: a
-`singularity pull` or an `apptainer pull`, or a Singularity or Apptainer run of this pipeline.** The one container run measured: Measured once on GitHub's ubuntu runner (CI at c0f551f), inside the nf-test test of `tests/default.nf.test` that runs `-profile test,docker` with the fake site: Docker ran, PREFLIGHT through the last triage combine ran in containers, and `TRIAGE_APPLY` exited 1 (the error is ignored, so GATA4 was not packaged). The cause was not diagnosed (the console log does not show it), so container runs are not supported until it is. What the other tests measure is a native run: `chd-curator` installed non-editable on
+`singularity pull` or an `apptainer pull`, or a Singularity or Apptainer run of this pipeline.** The one container run measured
+(CI, Docker, at commit c0f551f, on GitHub's ubuntu runner, inside the nf-test test of `tests/default.nf.test` that runs
+`-profile test,docker`) used the test's own site, `tests/data/site/fake.yaml`, which scripts no answers. It ran PREFLIGHT
+through the last triage combine in containers, then stopped at `TRIAGE_APPLY` (exit 1: every hit still awaited the check; the
+error is ignored, so GATA4 was not packaged), exactly as the same inputs stop natively (measured natively on 25.10.4, with the
+same process sequence). No container has run past triage, so container runs stay unsupported. The Nextflow run itself
+completed; only the gene did not. What the other tests measure is a native run: `chd-curator` installed non-editable on
 the `PATH`, as in `.github/actions/native-env`. The images' digests are those of curator v0.1.1; each image is labelled with
 the atlas commit it pins, which the pipeline does not run, because it always runs the atlas it is given from `--atlas`
 (`PYTHONPATH=<atlas>/src`).
@@ -312,15 +338,20 @@ in this repository.
      that ends `TIMEOUT`, `OUT_OF_MEMORY`, `NODE_FAIL`, `CANCELLED` or `PREEMPTED`, and exit 1 drops the gene as `content`
      (see [When a gene does not finish](#when-a-gene-does-not-finish)), so an outage on the cluster is not recorded as
      infrastructure. In shadow mode, the only mode today, the screen decides nothing, and its failure still drops the gene.
-   - The task has `process_single`'s `time` (4 h, times the attempt number) and `maxRetries 1`, and Nextflow kills a local
-     task that outlives its `time`: queue wait plus run beyond that cancels the job and the retry starts the job again from
-     scratch (no answer cache on this route). Set `time` for `withLabel: 'cluster_ssh'` in the site's config, and
-     `executor = 'local'` for it: the task only talks to the cluster, and under a scheduler executor it would be submitted as
+   - The task has `process_single`'s `time` (4 h). Nextflow kills a local task that outlives it, and the task's TERM trap
+     cancels the job. A time-limit kill has no exit status (2147483647), which `conf/base.config` treats as infrastructure:
+     the run stops, with no retry (measured on 25.10.4). Queue wait counts, so queue wait plus run beyond `time` stops the
+     run. Set `time` for `withLabel: 'cluster_ssh'` in the site's config, and `executor = 'local'` for it: the task only talks to the cluster, and under a scheduler executor it would be submitted as
      a job of its own.
    - A job that reaches a state the poll loop does not treat as waiting (`PENDING`, `RUNNING`, `CONFIGURING`, `COMPLETING`,
      `REQUEUED`, `RESIZING`, `SUSPENDED`), `PREEMPTED` for one, ends the loop and fails the task without a `scancel`, so such a
      job may still run later, uncollected: check `squeue` after such a failure.
    - The task's remote folder `<cluster_dir>/<run id>/<gene>/<task hash>/` stays on the cluster; nothing removes it.
+
+**Route 3, measured once** (2026-11-28, Nextflow 25.10.4, curator v0.1.1). The run was `-profile test` (GATA4), with the screen
+on route 3: a CPU model served by llama-server in one Slurm job. Every other role kept the test profile's scripted answers. The
+job answered 18 of 18 requests with no failed row, in 4 min 11 s, at a 145 GB memory peak. The package matched an ordinary test
+run's except `package.json` (the screen's model and verdict), `report.json`, `report.md` and the review pages' build time.
 
 For routes 2 and 3 the GGUF may sit on a network filesystem. The server is started with `--load-mode none`, which reads the
 whole model into memory before serving, because a model memory-mapped from a network filesystem was measured generating at
@@ -361,7 +392,7 @@ The pipeline treats a task by its exit status, and `kind` in the summary records
 - **Exit 1 drops that gene.** Its tasks stop, the other genes go on, and the run finishes. The failure is appended to
   `<outdir>/pipeline_info/failed_tasks.tsv`, named in the log, and listed in `<outdir>/pipeline_info/genes.tsv` as `failed`
   with `kind` `content`. **Every exit 1 is classed `content`**, whatever its cause. Curator's own convention gives exit 1 to
-  more than content: a PubMed or VariantValidator outage, an unreachable model gateway after its retries, a file that cannot
+  more than content: a PubMed or VariantValidator outage, an unreachable model gateway after its retries (not for the two triage roles: see the last bullet below), a file that cannot
   be read. A missing file under `set -e` and `CLUSTER_ASK`'s ssh, rsync, sbatch and job-state failures exit 1 as well. So an
   outage drops the gene as `content` and the run goes on.
 - **Exit 2 stops the whole run**, whatever its cause, with the one exception below, and is recorded `infrastructure`. Curator
@@ -369,9 +400,17 @@ The pipeline treats a task by its exit status, and `kind` in the summary records
   `merge` (an inconsistent batch) and in `assemble` (a judge finding with no publication, a blind-only finding with no
   decision): one gene's bad batch stops every gene's run. `BASE` passes curator's own status through, so its refusal (an
   interrupted `integrate`'s leftover folders, say) stops the run too, with curator's message in the task's `.command.err`.
-- **The codes nf-core retries** (out of memory, killed by a signal: 104, 130-145 and 175-177) are retried once, and if the retry
-  fails the run stops. Any other exit stops the run. The retry path is **not measured by a test**: no test makes a task exit
-  with one of those codes, and no test makes a task exit with 2 through this strategy other than `BASE`'s refusal.
+- **The codes nf-core retries** (out of memory, killed by a signal: 104, 130-145 and 175-177) are retried once. A retry that
+  fails stops the run, unless it exits 1 (the gene is dropped). Any other exit stops the run. The retry path is **not measured
+  by a test**: no test sends one of those codes through this strategy (`CLUSTER_ASK`'s cancel test exits 143 under a test-only
+  `terminate`), and no test makes a task exit with 2 through it other than `BASE`'s refusal.
+- **A task that outlives its `time` stops the run.** On the local executor Nextflow kills it; the kill has no exit status
+  (2147483647), which the strategy treats as infrastructure and `terminate`s, with no retry. Measured with a 3 s limit on
+  25.10.4; it holds for any local task, a long `claude_code` reader included, so size `time` for the model processes.
+- **A triage outage is not a failed model task.** The screen and the check run `ask --allow-errors`, so an unreachable
+  gateway writes error rows and exits 0. The gene then fails later, at `TRIAGE_APPLY` (exit 1, `content`, "N hit(s) still await
+  the check"), and `genes.tsv` names `TRIAGE_APPLY`, not the role that failed (measured with `tests/data/site/fake.yaml`, which
+  scripts no answers: 18 hits, every row an error row).
 
 The cause is in the task's work folder, whose path `genes.tsv` gives: read its `.command.err` and `.command.out`.
 
@@ -386,14 +425,31 @@ The cause is in the task's work folder, whose path `genes.tsv` gives: read its `
 **No package appears until the run's last model task has finished.** `PACKAGE` takes each gene's model answers grouped across
 genes in one step (`subworkflows/local/finish/main.nf`), so it starts only when no gene has a model task left. By that code, read
 and not measured: a stop before then (one gene's exit 2, a Ctrl-C) publishes no package for any gene, `genes.tsv` lists the genes
-that had finished as `failed` with kind `infrastructure`, and only `-resume` recovers them.
+that had finished as `failed` with kind `infrastructure`, and only `-resume` recovers them. A `-resume` first moves each gene's
+earlier folder in `--outdir` aside, to `<outdir>/superseded/<start>/<GENE>/` (see [What `--outdir` already
+holds](#what---outdir-already-holds)).
 
 `genes.tsv` lists every gene of the samplesheet as `packaged`, `nothing to read` or `failed`, with the process that failed,
 whether it was `content` (exit 1) or `infrastructure`, and the task's work folder (see [the output](output.md)). A gene is
 `packaged` and `nothing to read` only when the run reaches its end (the lists are read when the last gene's `REPORT` and
 `BATCH` outputs have all come in), so any stop before then, including a stop during `PACKAGE` or `REPORT`, lists as `failed` a
-gene whose package was already published; a `-resume` runs the tasks that did not finish. After a start-up refusal `genes.tsv`
-holds only its header row. Neither case is covered by a test.
+gene whose package was already published; a `-resume` runs the tasks that did not finish. A run deletes an earlier run's
+`pipeline_info/genes.tsv` and `pipeline_info/failed_tasks.tsv` when it starts, before the schemas are checked (a test
+covers it, on a samplesheet the schema refuses). So a run that a schema refuses writes no `genes.tsv`, and a run refused
+later, after `PREFLIGHT`, writes `genes.tsv` with its header row alone (measured on 25.10.4; no test covers the header row).
+The stop cases above are not covered by a test.
+
+### What `--outdir` already holds
+
+Each gene's results are published into `<outdir>/<GENE>/`. A run that is **not** a `-resume` is refused at start, before
+`BASE`, when that folder already exists: the run would publish beside an earlier run's results, and `chd-curator integrate`
+could take the earlier package. Integrate or move the folder, or give another `--outdir`. A `-resume` moves the folder to
+`<outdir>/superseded/<start>/<GENE>/` before `BASE` (`<start>` is the run's start time in UTC, `yyyyMMdd'T'HHmmss'Z'`), logs
+one warning per moved folder, and never deletes; cached tasks then publish their outputs again into the emptied place. If the
+destination exists or the move fails, the run is refused at start, naming both paths. Without the move, a resume that ends a
+gene differently (a package, then nothing to read) left the earlier package beside the new outcome (measured on 25.10.4, before the move existed,
+with `tests/data/e2e/site/shadow.NKX2-5.yaml` then `nothing.NKX2-5.yaml`). Runs of different genes can share one `--outdir`,
+and so its answer cache; each gene folder holds one run's outcome.
 
 ### Failure records and `--outdir`
 
@@ -423,7 +479,7 @@ The model **answer cache** is separate from Nextflow's cache: validated answers 
 ## Running the pipeline
 
 The typical command for running the pipeline is as follows. It is for a site whose capable roles hold `pass` entries, which none
-does today (see the top of this page), and it was not run (no release to give to `-r`; the one container run measured did not complete, see [Container profiles](#container-profiles)):
+does today (see the top of this page), and it was not run (no release to give to `-r`; the one container run measured stopped at `TRIAGE_APPLY`, as the same inputs do natively, see [Container profiles](#container-profiles)):
 
 ```bash
 nextflow run chd-atlas/literature-pipeline -r <release> -profile singularity \
@@ -436,7 +492,7 @@ Note that the pipeline will create the following files in your working directory
 ```bash
 work                # Directory containing the nextflow working files
 <OUTDIR>            # Finished results in specified location (defined with --outdir)
-.nextflow_log       # Log file from Nextflow
+.nextflow.log       # Log file from Nextflow
 # Other nextflow hidden files, eg. history of pipeline runs and old logs.
 ```
 
@@ -484,7 +540,7 @@ If `-profile` is not specified, the pipeline runs locally and expects `chd-curat
 
 - `test`: GATA4 from search to a package, with no network request from any task, on the synthetic data in `tests/data/e2e` (see [The test profile](#the-test-profile)). Needs `--reviewer`, `--outdir` and the environment variable `CHD_ATLAS_ROOT`.
 - `singularity`, `apptainer`: see [Container profiles](#container-profiles).
-- `docker`, `podman`, `shifter`, `charliecloud`, `wave`: the template's generic profiles; not run with this pipeline.
+- `podman`, `shifter`, `charliecloud`, `wave`: the template's generic profiles; not run with this pipeline. `docker` ran once, in CI (see [Container profiles](#container-profiles)).
 
 ### `-resume`
 
@@ -523,7 +579,7 @@ Some HPC setups also allow you to run nextflow within a cluster job submitted yo
 ## Nextflow memory requirements
 
 In some cases, the Nextflow Java virtual machines can start to request a large amount of memory.
-We recommend adding the following line to your environment to limit this (typically in `~/.bashrc` or `~./bash_profile`):
+We recommend adding the following line to your environment to limit this (typically in `~/.bashrc` or `~/.bash_profile`):
 
 ```bash
 NXF_OPTS='-Xms1g -Xmx4g'
