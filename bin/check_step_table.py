@@ -2,13 +2,17 @@
 """Fail when the README's step table and the pipeline's process labels disagree.
 
 The README holds one table between `<!-- steps:start -->` and `<!-- steps:end -->`. Its columns
-named `Process`, `Tier label` and `network` are compared, per process, with what
+named `Process`, `Tier`, `Tier label` and `network` are compared, per process, with what
 `modules/local/*/main.nf` declares:
 
   * the process name (a module with no row, and a row with no module, are each a difference);
   * the tier label: every `label` of the process except `process_single` (the resource label every
     process carries) and `network`; `-` in the table means none, several are written side by side;
-  * `network`: `yes` in the table when the process carries the `network` label, `no` otherwise.
+  * `network`: `yes` in the table when the process carries the `network` label, `no` otherwise;
+  * the class of the `Tier` cell, derived from the labels: `tier_capable` gives `Capable model`;
+    `tier_local`, `local_model_big` and `cluster_ssh` give `Local model`; the `network` label with
+    no tier label gives a cell that starts with `Code + fetch` (the parenthesis after it, naming the
+    services, is prose and is not checked); no tier label and no network gives `Code`.
 
 Usage: check_step_table.py [--root DIR]     (DIR holds README.md and modules/; default: this repository)
 Exit: 0 the table matches; 1 it differs (every differing row is named); 2 the input cannot be read
@@ -22,6 +26,7 @@ from pathlib import Path
 
 START, END = "<!-- steps:start -->", "<!-- steps:end -->"
 RESOURCE_LABEL, NETWORK_LABEL = "process_single", "network"
+CAPABLE_LABELS, LOCAL_LABELS = ("tier_capable",), ("tier_local", "local_model_big", "cluster_ssh")
 
 
 class Unreadable(Exception):
@@ -47,12 +52,25 @@ def read_modules(root):
     return found
 
 
+def tier_class(tier, net):
+    """The class the Tier cell of a process with these tier labels and network must have."""
+    if any(label in CAPABLE_LABELS for label in tier):
+        return "Capable model"
+    if any(label in LOCAL_LABELS for label in tier):
+        return "Local model"
+    return "Code + fetch" if net else "Code"
+
+
+def tier_cell_matches(cell, expected):
+    return cell.startswith(expected) if expected == "Code + fetch" else cell == expected
+
+
 def cells(line):
     return [c.strip() for c in line.strip().strip("|").split("|")]
 
 
 def read_table(root):
-    """{process: (tier labels, has network)} from the README's marked table."""
+    """{process: (tier labels, has network, Tier cell)} from the README's marked table."""
     text = Path(root, "README.md").read_text()
     if text.count(START) != 1 or text.count(END) != 1 or text.index(START) > text.index(END):
         raise Unreadable("README.md needs exactly one %s followed by one %s" % (START, END))
@@ -61,10 +79,10 @@ def read_table(root):
     if len(rows) < 3:
         raise Unreadable("the table between the markers has no data rows")
     header = [h.lower() for h in cells(rows[0])]
-    for need in ("process", "tier label", "network"):
+    for need in ("process", "tier", "tier label", "network"):
         if need not in header:
             raise Unreadable("the table has no column named %r" % need)
-    col = {name: header.index(name) for name in ("process", "tier label", "network")}
+    col = {name: header.index(name) for name in ("process", "tier", "tier label", "network")}
     table = {}
     for line in rows[2:]:  # rows[1] is the |---| rule
         row = cells(line)
@@ -82,12 +100,12 @@ def read_table(root):
             raise Unreadable("the network cell is yes or no: %s" % line.strip())
         if names[0] in table:
             raise Unreadable("process %s has two rows" % names[0])
-        table[names[0]] = (labels, net == "yes")
+        table[names[0]] = (labels, net == "yes", row[col["tier"]])
     return table
 
 
 def fmt(entry):
-    tier, net = entry
+    tier, net = entry[0], entry[1]
     return "tier label %s, network %s" % (" ".join(tier) or "-", "yes" if net else "no")
 
 
@@ -106,8 +124,12 @@ def main(argv=None):
             problems.append("%s: the module exists (%s) but the README table has no row" % (name, fmt(modules[name])))
         elif name not in modules:
             problems.append("%s: the README table has a row (%s) but no module declares it" % (name, fmt(table[name])))
-        elif modules[name] != table[name]:
+        elif modules[name] != table[name][:2]:
             problems.append("%s: the module has %s; the README says %s" % (name, fmt(modules[name]), fmt(table[name])))
+        else:
+            expected = tier_class(*modules[name])
+            if not tier_cell_matches(table[name][2], expected):
+                problems.append("%s: the Tier cell reads %r; the labels give %r" % (name, table[name][2], expected))
     for p in problems:
         print("check_step_table: " + p, file=sys.stderr)
     if problems:

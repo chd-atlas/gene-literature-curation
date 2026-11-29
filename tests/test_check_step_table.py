@@ -48,6 +48,19 @@ class CheckStepTable(unittest.TestCase):
         self.assertNotIn("ALPHA", out)
         self.assertNotIn("GAMMA", out)
 
+    def test_a_wrong_tier_cell_exits_1_and_names_the_row(self):
+        for name, wrong, row in [
+            ("capable called code", TABLE.replace("| `BETA` | Capable model |", "| `BETA` | Code |"), "BETA"),
+            ("fetch called code", TABLE.replace("| `ALPHA` | Code + fetch |", "| `ALPHA` | Code |"), "ALPHA"),
+            ("code called local", TABLE.replace("| `GAMMA` | Code |", "| `GAMMA` | Local model |"), "GAMMA"),
+        ]:
+            with self.subTest(name):
+                code, out = run(wrong)
+                self.assertEqual(code, 1)
+                self.assertIn(row + ": the Tier cell", out)
+        # the parenthesis after Code + fetch is prose and is not compared
+        self.assertEqual(run(TABLE.replace("Code + fetch", "Code + fetch (PubMed)"))[0], 0)
+
     def test_network_differing_exits_1_and_names_the_row(self):
         code, out = run(TABLE.replace("| - | yes |", "| - | no |"))
         self.assertEqual((code, "ALPHA" in out), (1, True))
