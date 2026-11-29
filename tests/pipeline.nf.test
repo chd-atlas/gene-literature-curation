@@ -79,7 +79,8 @@ nextflow_pipeline {
             assert new File("$outputDir/pipeline_info/genes.tsv").readLines()*.split('\t', -1)*.toList() == [
                 ['gene', 'status', 'process', 'kind', 'exit', 'work_dir'], ['GATA4', 'packaged', '-', '-', '-', '-']]
             // the pinned files: md5 of every proposal file, and package.json read as data. The data shows nothing run-dependent to
-            // strip: the same package, byte for byte, comes out of curator's own commands run by hand (run-chain.sh).
+            // strip: the pinned files (the proposal and package.json) come out byte for byte from curator's own commands run by
+            // hand (run-chain.sh); the package as a whole does not (review.html differs in built_on and in the reviewer's name).
             def md5 = { File f -> java.security.MessageDigest.getInstance('MD5').digest(f.bytes).encodeHex().toString() }
             def proposal = [:]
             new File(gene, 'proposal').eachFileRecurse(groovy.io.FileType.FILES) { f -> proposal[new File(gene, 'proposal').toPath().relativize(f.toPath()).toString()] = md5(f) }
@@ -242,14 +243,14 @@ nextflow_pipeline {
         }
     }
 
-    // One site serves both genes (site/nothing.yaml): GATA4 runs the whole chain, NKX2-5 has nothing to read. The second
-    // gene is packaged exactly as in a run of its own, and the summary names both.
+    // One site serves both genes (site/nothing.yaml): GATA4 runs the whole chain, NKX2-5 has nothing to read. GATA4 is
+    // packaged, and the summary names both genes.
     test("a gene with nothing to read does not stop the other gene, which is packaged") {
         def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
         when {
             def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene\nNKX2-5\nGATA4\n"
             params {
-                allow_multi_gene_runs = true   // two genes in one run, to test one's failure beside the other's package
+                allow_multi_gene_runs = true   // two genes in one run, to test one gene's nothing-to-read outcome beside the other's package
                 input           = sheet.toString()
                 atlas           = System.getenv('CHD_ATLAS_ROOT')
                 site_config     = "${projectDir}/tests/data/e2e/site/nothing.yaml"

@@ -12,7 +12,8 @@
 # With --network the NCBI key and the HTTP recording switch are unset (the NCBI key never
 # reaches a network task); --cassette points curator's HTTP replay at a folder, for tests only.
 # The atlas code runs from <atlas>/src; a CHD_ATLAS_CLI already in the environment is kept.
-# The exit status is the failing command's own: curator's exit 1 is content, exit 2 is usage.
+# The exit status is the failing command's own (curator's 1 is mostly content and 2 mostly usage; merge, assemble and
+# batch also exit 2 on content).
 set -euo pipefail
 
 atlas="" gene="" run="" dest="" network="" cassette=""

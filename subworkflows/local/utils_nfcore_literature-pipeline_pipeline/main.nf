@@ -58,7 +58,7 @@ workflow PIPELINE_INITIALISATION {
         before_text = before_text.replaceAll(/\033\[[0-9;]*m/, '')
     }
 
-    command = "nextflow run ${workflow.manifest.name} -profile <docker/singularity/.../institute> --input samplesheet.csv --outdir <OUTDIR>"
+    command = "nextflow run ${workflow.manifest.name} --input samplesheet.csv --atlas <atlas checkout> --site_config <site.yaml> --reviewer '<name>' --outdir <OUTDIR>"
 
     UTILS_NFSCHEMA_PLUGIN (
         workflow,
@@ -178,7 +178,7 @@ def checkRows(rows, preflight, run_id, atlas, allow_multi = false) {
     }
     // after the row checks, so a sheet that names one gene twice is told that, not that it lists two genes
     if (out.size() > 1 && !allow_multi) {
-        return [ error: "the samplesheet lists ${out.size()} genes. The packages of one run share one base, so after the first is integrated `chd-curator integrate` refuses the others: run each gene separately (one gene per samplesheet). To run several genes in one run anyway, set --allow_multi_gene_runs" ]
+        return [ error: "the samplesheet lists ${out.size()} genes. The packages of one run share one base, so once the first is integrated and has changed the shared files (curation/publications.yaml, curation/.id_registry.yaml) `chd-curator integrate` refuses the others: run each gene separately (one gene per samplesheet). To run several genes in one run anyway, set --allow_multi_gene_runs" ]
     }
     return [ rows: out ]
 }
@@ -538,7 +538,8 @@ def checkSite(preflight, labels, config, qualified, defined, env_executor) {
 // The warning for a run that packaged more than one gene, or null. Every package of a run records the same base
 // for `curation/publications.yaml` and `curation/.id_registry.yaml`, and `chd-curator integrate` refuses a package
 // when any file it was based on (those two, the gene's literature file) changed since the run started; integrating
-// one package changes the first two, so the others are refused afterwards (curator's package.py, _integrate). MERGE
+// one package changes the first two when it changes them at all (a package that cites no new paper and takes no id leaves
+// both as they were, and the next integrates), and from then on the others are refused (curator's package.py, _integrate). MERGE
 // also numbers every gene's findings from the one counter the run started with, so the genes of a run carry
 // overlapping ids: the refusal is what keeps them apart.
 //
@@ -547,7 +548,7 @@ def sharedBaseWarning(packaged) {
         return null
     }
     def genes = packaged.sort(false).join(', ')
-    return "${packaged.size()} genes were packaged (${genes}) against one base. chd-curator integrate refuses a package when publications.yaml, .id_registry.yaml or the gene's literature file changed since its run started, and integrating a package changes the first two: integrate one, then re-run each remaining gene from the updated atlas"
+    return "${packaged.size()} genes were packaged (${genes}) against one base. chd-curator integrate refuses a package when publications.yaml, .id_registry.yaml or the gene's literature file changed since its run started. Once integrating the first package has changed publications.yaml and .id_registry.yaml, integrate refuses the others: integrate one, then re-run each remaining gene from the updated atlas"
 }
 
 //

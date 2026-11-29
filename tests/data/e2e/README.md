@@ -6,8 +6,7 @@ answer is made up and says so. Nothing is a real paper, title or model wording. 
 HGNC:4173; NKX2-5, HGNC:2488) because the atlas needs a published gene with no literature file; no variant is named.
 
 The files take two genes from `search` to an integrated package, offline, with curator's own commands
-and no Nextflow (`run-chain.sh`). The pipeline's whole-run tests (`tests/pipeline.nf.test`, `tests/resume.nf.test`), its
-module tests and the comparison of the pipeline's package with the chain's run on the same data.
+and no Nextflow (`run-chain.sh`). The pipeline's whole-run, resume and module tests use these files.
 
 | file | what it is |
 |---|---|

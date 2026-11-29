@@ -76,6 +76,12 @@
                     "description": "auto: run the triage screen in shadow only when its model is not qualified; always: always shadow.",
                     "fa_icon": "fas fa-clone"
                 },
+                "allow_multi_gene_runs": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Allow a samplesheet of more than one gene: the packages of one run share one base, so once the first is integrated and has changed the shared files (`curation/publications.yaml`, `curation/.id_registry.yaml`) `chd-curator integrate` refuses the others.",
+                    "fa_icon": "fas fa-dna"
+                },
                 "screen_route": {
                     "type": "string",
                     "enum": ["ask", "llama", "cluster"],
@@ -259,12 +265,6 @@
                     "description": "Display version and exit.",
                     "fa_icon": "fas fa-question-circle",
                     "hidden": true
-                },
-                "allow_multi_gene_runs": {
-                    "type": "boolean",
-                    "default": false,
-                    "description": "Allow a samplesheet of more than one gene: the packages of one run share one base, so after the first is integrated `chd-curator integrate` refuses the others.",
-                    "fa_icon": "fas fa-dna"
                 },
                 "publish_dir_mode": {
                     "type": "string",

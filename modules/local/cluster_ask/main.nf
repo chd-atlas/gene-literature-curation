@@ -78,8 +78,8 @@ process CLUSTER_ASK {
     EXPORT="\$EXPORT,LLAMA_SERVER=\$LLAMA_SERVER"
     [ -n "\$MODULES" ] && EXPORT="\$EXPORT,CLUSTER_MODULES=\$MODULES"
     ANSWERS=${sq(answers)}
-    # The folder is keyed on this task's work-folder hash, which a retry is inferred to change (not measured), so it is
-    # normally new; removing an answers file or sidecar left under the same names guards the case where it is not.
+    # The folder is keyed on this task's work-folder hash, which a retry and a -resume both change (measured on 25.10.4), so it
+    # is normally new; removing an answers file or sidecar left under the same names guards the case where it is not.
     ssh_ "rm -f -- \$(q "\$FOLDER/\$ANSWERS") \$(q "\$FOLDER/\$ANSWERS.local-usage.json")" || fail "ssh \$HOST: cannot clear earlier answers in \$FOLDER"
     # \$SBATCH_ARGS is word-split on the cluster on purpose; every other value is quoted.
     SUBMIT="sbatch --parsable \$SBATCH_ARGS --output=\$(q "\$FOLDER/job.log") --export=\$(q "\$EXPORT")"

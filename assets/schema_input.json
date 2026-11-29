@@ -52,10 +52,6 @@
                     },
                     "required": ["mode"]
                 },
-                "then": {
-                    "required": ["fields"],
-                    "errorMessage": "column 'fields' is required when mode is 'backfill'"
-                },
                 "else": {
                     "not": {
                         "required": ["fields"]
