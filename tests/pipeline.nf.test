@@ -201,6 +201,56 @@ nextflow_pipeline {
         }
     }
 
+    // Shadow mode: the check decides every hit, so a screen that fails (here an ssh that cannot make the remote folder, exit 75,
+    // which base.config ignores) costs the gene nothing but the screen's answers. genes.tsv and the log say so.
+    test("on the cluster route, a shadowed screen that fails leaves its gene packaged, and genes.tsv and the log name the failure") {
+        config "./cluster-fakes.config"
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
+        when {
+            def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene\nGATA4\n"
+            def fake = new File("$outputDir/cluster/.fake"); fake.mkdirs()
+            new File(fake, 'ssh_fail').text = 'mkdir'
+            params {
+                input           = sheet.toString()
+                atlas           = System.getenv('CHD_ATLAS_ROOT')
+                site_config     = "${projectDir}/tests/data/e2e/site/shadow.GATA4.yaml"
+                reviewer        = 'Synthetic Test Reviewer'
+                run_id          = 'r1'
+                run_on          = '2026-01-15'
+                batch_budget_kb = 1
+                http_cassette   = "${projectDir}/tests/data/e2e/cassette"
+                outdir          = "$outputDir/out"
+                triage_shadow   = 'always'
+                screen_route    = 'cluster'
+                cluster_host         = 'testcluster'
+                cluster_dir          = "$outputDir/cluster"
+                cluster_sbatch_args  = '--partition=p1'
+                cluster_curator      = 'chd-curator'
+                cluster_llama_server = 'llama-server'
+                cluster_model_file   = 'model.gguf'
+            }
+        }
+        then {
+            def text = new File("${metaDir}/nextflow.log").text
+            assert workflow.success
+            def out = new File("$outputDir/out")
+            assert new File(out, 'GATA4/package.json').isFile() && new File(out, 'GATA4/proposal').isDirectory()
+            def rows = new File(out, 'pipeline_info/genes.tsv').readLines().drop(1).collect { it.split('\t', -1).toList() }
+            assert rows.size() == 1 && rows[0][0..4] == ['GATA4', 'packaged', 'TRIAGE_SCREEN', 'infrastructure', '75']
+            assert rows[0][5].startsWith('/') && new File(rows[0][5]).isDirectory()
+            assert text.contains("packaged without their screen's answers: GATA4 (TRIAGE_SCREEN, infrastructure, exit 75): the check decided every hit, and qualify triage has no screen answers to score for them -- see ${out}/pipeline_info/genes.tsv")
+            assert !text.contains('genes not packaged')
+            // the check decided every hit, and the triage record holds no screen answers
+            def triage = new File(out, 'GATA4/triage')
+            assert !triage.list().any { it.contains('triage-screen') }
+            def want = spec.pmids.collect { "PMID:${it}".toString() }.sort()
+            def round0 = new groovy.json.JsonSlurper().parseText(new File(triage, 'decisions.round-0.json').text)
+            def round1 = new groovy.json.JsonSlurper().parseText(new File(triage, 'decisions.round-1.json').text)
+            assert round0.shadow == true && round0.awaiting_check.sort() == want
+            assert round1.awaiting_check == [] && round1.decisions.keySet().sort() == want && round1.decisions.values()*.tier.unique() == ['check']
+        }
+    }
+
     // The `nothing` scenario: all five NKX2-5 hits are excluded, so curator's batch refuses with "no paper to read".
     // That is a result: the gene finishes (its triaged state is published, genes.tsv names the outcome), the run exits 0.
     test("a gene whose hits are all excluded finishes as 'nothing to read': decisions published, no package, run exit 0") {

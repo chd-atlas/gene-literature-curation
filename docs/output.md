@@ -212,12 +212,15 @@ the run exits 0. See [When a gene does not finish](usage.md#when-a-gene-does-not
 - `pipeline_info/`
   - `genes.tsv`: one row per samplesheet gene, with the columns `gene`, `status`, `process`, `kind`, `exit`, `work_dir`.
     `status` is `packaged`, `nothing to read` or `failed`.
-    - A `packaged` gene has `-` in the other columns. A gene is `packaged` once its `REPORT` has finished.
+    - A `packaged` gene has `-` in the other columns, unless its shadowed triage screen failed and was ignored (exit 1 or
+      75): the check then decided every hit, and the gene has a `packaged` row naming `TRIAGE_SCREEN` with its `kind`,
+      `exit` and `work_dir` (one row per failed process); the log warns "packaged without their screen's answers".
+      A gene is `packaged` once its `REPORT` has finished.
     - A `nothing to read` gene finished: all of its triaged hits were excluded (or every included paper is already cited),
       so curator's `batch` has no paper to plan, and the gene has no package. Its process is `BATCH`, and its other
       columns are `-`.
     - A `failed` gene has one row per failed process: `kind` records how the task was treated, not what caused it: `content` (the process exited 1: the gene was dropped and the
-      rest of the run went on; a PubMed or gateway outage exits 1 too) or `infrastructure` (anything else, which stops the run;
+      rest of the run went on; a PubMed or gateway outage exits 1 too) or `infrastructure` (exit 75, which drops the gene like exit 1, or anything else, which stops the run;
       curator's `merge` and `assemble` exit 2 for a content refusal of one gene, which is recorded here), `exit` the exit status and `work_dir` the task's folder. A gene the run never finished
       (it stopped first) is `failed` with `-` for the process and `infrastructure`.
     - The `packaged` and `nothing to read` lists are read when the run reaches its end, so any stop before then (a stop during

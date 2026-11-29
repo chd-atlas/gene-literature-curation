@@ -208,4 +208,94 @@ nextflow_workflow {
             assert workflow.stdout.join('\n').contains('params.cluster_host is not set')
         }
     }
+
+    test("in shadow, a gene whose screen failed is decided by the check: every hit decided, decisions emitted, failed_tasks.tsv names TRIAGE_SCREEN, infrastructure, 75") {
+        config "./nextflow.failures.config"
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def trace = { -> new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> def c = l.split('\t', -1); [name: c[3], status: c[4], exit: c[5] == '-' ? null : (c[5] as Integer)] } }
+        def dir = File.createTempDir()
+        def fake = new File(dir, 'cluster/.fake'); fake.mkdirs()
+        new File(fake, 'ssh_fail').text = 'mkdir'   // the task exits 75 before any job is submitted
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
+        when {
+            params {
+                screen_route         = 'cluster'
+                outdir               = "${dir}/out"
+                cluster_host         = 'testcluster'
+                cluster_dir          = "${dir}/cluster"
+                cluster_sbatch_args  = '--partition=p1'
+                cluster_curator      = 'chd-curator'
+                cluster_llama_server = 'llama-server'
+                cluster_model_file   = 'model.gguf'
+                cluster_poll_seconds = 0.1
+            }
+            workflow {
+                """
+                input[0] = channel.of([[gene: 'GATA4', typed: 'GATA4', mode: 'new', fields: null, start_at: 'search', run_id: '${spec.run}', shadow: true, base: 'b', key_env: [:]], []])
+                input[1] = '${atlas}'
+                input[2] = file('${projectDir}/tests/data/e2e/site/shadow.GATA4.yaml')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert workflow.success
+            // the screen failed with exit 75 and the strategy ignored it, recording it as infrastructure
+            def screen = trace().findAll { it.name.contains('TRIAGE_SCREEN') }
+            assert screen.size() == 1 && screen[0].exit == 75 && screen[0].status == 'FAILED'
+            def failures = new File("${dir}/out/pipeline_info/failed_tasks.tsv").readLines().collect { it.split('\t', -1).toList() }
+            assert failures.size() == 1 && failures[0][0..3] == ['GATA4', 'TRIAGE_SCREEN', '75', 'infrastructure']
+            // the check decided every hit, and no answers file of the screen exists
+            def d = new groovy.json.JsonSlurper().parseText(new File(workflow.out.decisions[0][1].toString()).text)
+            assert d.shadow == true && d.awaiting_check == [] && d.decisions.size() == spec.pmids.size()
+            assert d.decisions.values()*.tier.unique() == ['check']
+            assert !(workflow.out.state.isEmpty())
+            def names = trace()*.name
+            assert names.count { it.contains('TRIAGE_CHECK') } == 1 && names.count { it.contains('TRIAGE_APPLY') } == 1
+            assert workflow.out.answers*.getAt(1) == ['triage-check']
+        }
+    }
+
+    test("out of shadow, a gene whose screen failed is dropped: no decisions for it, failed_tasks.tsv names TRIAGE_SCREEN, infrastructure, 75") {
+        config "./nextflow.failures.config"
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def trace = { -> new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> def c = l.split('\t', -1); [name: c[3], status: c[4], exit: c[5] == '-' ? null : (c[5] as Integer)] } }
+        def dir = File.createTempDir()
+        def fake = new File(dir, 'cluster/.fake'); fake.mkdirs()
+        new File(fake, 'ssh_fail').text = 'mkdir'   // the task exits 75 before any job is submitted
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
+        when {
+            params {
+                screen_route         = 'cluster'
+                outdir               = "${dir}/out"
+                cluster_host         = 'testcluster'
+                cluster_dir          = "${dir}/cluster"
+                cluster_sbatch_args  = '--partition=p1'
+                cluster_curator      = 'chd-curator'
+                cluster_llama_server = 'llama-server'
+                cluster_model_file   = 'model.gguf'
+                cluster_poll_seconds = 0.1
+            }
+            workflow {
+                """
+                input[0] = channel.of([[gene: 'GATA4', typed: 'GATA4', mode: 'new', fields: null, start_at: 'search', run_id: '${spec.run}', shadow: false, base: 'b', key_env: [:]], []])
+                input[1] = '${atlas}'
+                input[2] = file('${projectDir}/tests/data/e2e/site/shadow.GATA4.yaml')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert workflow.success
+            // the screen failed with exit 75 and the strategy ignored it, recording it as infrastructure
+            def screen = trace().findAll { it.name.contains('TRIAGE_SCREEN') }
+            assert screen.size() == 1 && screen[0].exit == 75 && screen[0].status == 'FAILED'
+            def failures = new File("${dir}/out/pipeline_info/failed_tasks.tsv").readLines().collect { it.split('\t', -1).toList() }
+            assert failures.size() == 1 && failures[0][0..3] == ['GATA4', 'TRIAGE_SCREEN', '75', 'infrastructure']
+            // the gene is dropped at the screen: nothing downstream of it ran
+            assert workflow.out.decisions.isEmpty() && workflow.out.state.isEmpty()
+            def names = trace()*.name
+            assert !names.any { it.contains('TRIAGE_CHECK') || it.contains('TRIAGE_COMBINE') || it.contains('TRIAGE_APPLY') }
+        }
+    }
 }

@@ -22,6 +22,7 @@ Initial release of chd-atlas/literature-pipeline, created with the [nf-core](htt
 
 ### `Fixed`
 
+- A task that exits 75 (the cluster, ssh or the local model server failed) drops its gene and the run goes on, recorded as `infrastructure`; it stopped the run before. In shadow, a triage screen that fails (exit 1 or 75) no longer drops its gene: the check decides every hit, `genes.tsv` lists the gene as `packaged` with the failed process, and the log warns. Out of shadow the gene is dropped as before.
 - The pipeline's code and config pass Nextflow's strict syntax (`nextflow lint .`: 0 errors, 0 warnings on 25.10.4 and on 26.10.7), and the config parses on 26.10.7, which it did not before. Behaviour is unchanged: the tests were measured on 25.10.4.
 - A finished model task whose trace row has no `realtime` or `cpus` value (Nextflow wrote `-` in one CI run) no longer stops the run: `bin/gene-trace` exits 4 and REPORT records "wall time not measured" with the reason, instead of curator's report failing with exit 2.
 

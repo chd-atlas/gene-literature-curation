@@ -153,6 +153,11 @@ workflow LITERATURE_PIPELINE {
         if (shared) {
             log.warn shared
         }
+        // a packaged gene's recorded failure: its shadowed screen failed, and the check decided every hit (see genesSummary)
+        def screenless = rows.findAll { x -> x[1] == 'packaged' && x[2] != '-' }
+        if (screenless) {
+            log.warn "packaged without their screen's answers: " + screenless.collect { x -> "${x[0]} (${x[2]}, ${x[3]}, exit ${x[4]})" }.join(', ') + ": the check decided every hit, and qualify triage has no screen answers to score for them -- see ${outdir}/pipeline_info/genes.tsv"
+        }
         def failed = rows.findAll { x -> x[1] == 'failed' }
         if (failed) {
             log.warn "genes not packaged: " + failed.collect { x -> "${x[0]} (${x[2]}, ${x[3]})" }.join(', ') + " -- see ${outdir}/pipeline_info/genes.tsv"

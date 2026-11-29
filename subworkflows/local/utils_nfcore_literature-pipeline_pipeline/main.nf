@@ -558,13 +558,22 @@ def sharedBaseWarning(packaged) {
 // separated. A gene neither packaged nor named there was never finished (the run stopped, or was stopped, first): it
 // is failed with no process and kind infrastructure, never left out or called packaged. A gene in `nothing` (BATCH found
 // no paper to read) is `nothing to read`, process BATCH, with no kind: it was finished, and has no package.
+// A packaged gene with failures recorded is listed with one `packaged` row per failed process, naming it. The only
+// failure a gene survives is a shadowed TRIAGE_SCREEN's (exit 1 or 75, ignored): TRIAGE's join then lets the gene go on with
+// no screen answers, and the check decides every hit. Any other process's ignored failure ends its gene's channel there
+// (a join, or a groupTuple with `remainder: false`, never completes), so such a gene is never packaged.
 //
 def genesSummary(genes, packaged, failures, nothing = []) {
     def logged = failures.findAll { x -> x.trim() }.collect { x -> x.split('\t', -1) as List }
     def rows   = [ [ 'gene', 'status', 'process', 'kind', 'exit', 'work_dir' ] ]
     genes.each { gene ->
         if (gene in packaged) {
-            rows << [ gene, 'packaged', '-', '-', '-', '-' ]
+            def kept = logged.findAll { x -> x[0] == gene }.unique { x -> x[1] }
+            if (kept) {
+                kept.each { f -> rows << [ gene, 'packaged', f[1], f[3], f[2], f[4] ] }
+            } else {
+                rows << [ gene, 'packaged', '-', '-', '-', '-' ]
+            }
             return
         }
         if (gene in nothing) {

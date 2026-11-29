@@ -294,6 +294,28 @@ nextflow_function {
         }
     }
 
+    // A packaged gene can carry a failure only when its shadowed screen failed and was ignored (see genesSummary).
+    test("genesSummary lists a packaged gene's recorded failure under status packaged") {
+        function "genesSummary"
+        when {
+            function {
+                """
+                input[0] = [ 'A' ]
+                input[1] = [ 'A' ]
+                input[2] = [ "A\tTRIAGE_SCREEN\t75\tinfrastructure\t/w/1" ]
+                input[3] = []
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == [
+                [ 'gene', 'status', 'process', 'kind', 'exit', 'work_dir' ],
+                [ 'A', 'packaged', 'TRIAGE_SCREEN', 'infrastructure', '75', '/w/1' ],
+            ]
+        }
+    }
+
     // Each case builds its folders under a fresh temporary folder.
     test("checkOutdir: a run that is not a resume is refused, naming the folder, and moves nothing") {
         function "checkOutdir"

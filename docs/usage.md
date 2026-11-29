@@ -402,6 +402,9 @@ The pipeline treats a task by its exit status, and `kind` in the summary records
   be read. A missing file under `set -e` exits 1 as well. So an
   outage drops the gene as `content` and the run goes on. (`CLUSTER_ASK`'s ssh, rsync, sbatch and job-state failures, and
   `LLAMA_ASK`'s server that dies or is not healthy in time, exit 75 instead.)
+- **Exit 75 is infrastructure, and treated like exit 1.** The task's gene is dropped, the run goes on, and the failure is
+  recorded with `kind` `infrastructure` (the cluster, ssh or the model server failed, which says nothing about the gene).
+  Every other exit that is not retried stops the run.
 - **Exit 2 stops the whole run**, whatever its cause, with the one exception below, and is recorded `infrastructure`. Curator
   uses exit 2 for usage and configuration problems (an unqualified model, a bad argument), but also for a content refusal in
   `merge` (an inconsistent batch) and in `assemble` (a judge finding with no publication, a blind-only finding with no
@@ -425,6 +428,13 @@ The pipeline treats a task by its exit status, and `kind` in the summary records
   - On the cluster route a screen failure is a failed task, because `CLUSTER_ASK` exits 75 (measured by its module test).
     `LLAMA_ASK` exits 75 when its server dies or is not healthy in time (measured by its module test); its other failures
     keep their codes (2 for a bad argument).
+  - **A shadowed screen that fails keeps its gene.** In shadow the check decides every hit, so when the screen task fails
+    with exit 1 or 75 the gene goes on with no screen answers and the check decides every hit; out of shadow the gene is
+    dropped. `genes.tsv` lists the gene as `packaged` with one row naming the process (`TRIAGE_SCREEN`), its `kind`, `exit`
+    and `work_dir`, and the log warns `packaged without their screen's answers: ...`. The report has no screen answers
+    for that gene, so `qualify triage` has none to score. Measured with the cluster fakes and an ssh that cannot make the
+    remote folder (exit 75) on the shadow GATA4 site: the gene is packaged, the run exits 0, `genes.tsv` has the one
+    `packaged` row, and the triage record has no screen answers file. What a `-resume` does with such a gene is not measured.
 
 The cause is in the task's work folder, whose path `genes.tsv` gives: read its `.command.err` and `.command.out`.
 

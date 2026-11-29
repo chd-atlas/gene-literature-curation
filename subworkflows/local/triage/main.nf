@@ -48,8 +48,15 @@ workflow TRIAGE {
         ch_screen = SCREEN_ASK.out.answers
     }
 
-    // [ meta, requests, screen answers or [] ]
-    def ch_base = requests.pending.join(ch_screen).mix(requests.none.map { meta, f -> [ meta, f, [] ] })
+    // [ meta, requests, screen answers or [] ]. `remainder: true` keeps a gene whose screen task failed and was ignored
+    // (exit 1 or 75; conf/base.config), which arrives with no third element. In shadow the check decides every hit and the
+    // screen's answers are only the record, so that gene goes on with none; out of shadow it is dropped, as a gene whose
+    // screen failed always was. An answers file with no pending item (a null second element) is never passed on.
+    def ch_base = requests.pending.join(ch_screen, remainder: true)
+        .filter { _meta, f, _scr -> f != null }
+        .filter { meta, _f, scr -> scr != null || meta.shadow in [true, 'true'] }
+        .map { meta, f, scr -> [ meta, f, scr ?: [] ] }
+        .mix(requests.none.map { meta, f -> [ meta, f, [] ] })
 
     // round 0: the combine with no check yet. Its owed requests are the check's first requests.
     TRIAGE_COMBINE(ch_base.map { meta, req, scr -> [ meta, req, scr, [] ] })
