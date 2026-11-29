@@ -15,7 +15,7 @@ include { TRIAGE_CHECK           } from '../modules/local/triage_check'
 include { EXTRACT                } from '../modules/local/extract'
 include { BLIND_READ             } from '../modules/local/blind_read'
 include { JUDGE                  } from '../modules/local/judge'
-include { checkRows; checkSite; roleProcesses; simpleName; secretDefined; runId; atlasHead; sha256Hex; genesSummary; sharedBaseWarning; checkOutdir; outsideAtlas; checkCuratorVersion } from '../subworkflows/local/utils_nfcore_literature-pipeline_pipeline'
+include { checkRows; checkSite; roleProcesses; simpleName; secretDefined; runId; atlasHead; sha256Hex; genesSummary; sharedBaseWarning; checkOutdir; checkCuratorVersion } from '../subworkflows/local/utils_nfcore_literature-pipeline_pipeline'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -41,15 +41,6 @@ workflow LITERATURE_PIPELINE {
     // everywhere as a value, never staged.
     def atlas      = file(params.atlas, checkIfExists: true).toRealPath().toString()
     def atlas_head = atlasHead(atlas)
-    // The pipeline never writes the atlas: refused before anything is created, the answer cache included
-    def named = [ '--outdir': outdir, '-work-dir': workflow.workDir ]
-    if (params.answer_cache) {
-        named['--answer_cache'] = params.answer_cache
-    }
-    def inside = outsideAtlas(atlas, named)
-    if (inside) {
-        throw new nextflow.exception.AbortOperationException(inside)
-    }
     // The earlier attempt's curator, read before PREFLIGHT can publish anything (null when it left none)
     def version_file = file("${outdir}/pipeline_info/curator_version.txt")
     def earlier_curator = version_file.exists() ? version_file.text : null

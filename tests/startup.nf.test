@@ -15,11 +15,16 @@ nextflow_pipeline {
     tag "pipeline"
     tag "startup"
 
-    // The pipeline never writes the atlas. The atlas here is a bare folder: the check runs before PREFLIGHT, so nothing
-    // reads it, and it must run before the answer cache is created (its default place is under --outdir).
+    // The pipeline never writes the atlas. The atlas here is a bare folder: the check runs before anything reads it, and
+    // before main.nf deletes the earlier run's genes.tsv and failed_tasks.tsv, before the initialisation writes params_*.json
+    // and before the answer cache is created. Two files of those names are planted in the --outdir inside the atlas, and
+    // must come out with their bytes.
     test("an --outdir inside --atlas is refused at start, before any process") {
         when {
             def bare = new File("$outputDir/bare-atlas"); bare.mkdirs()
+            def planted = new File(bare, 'out/pipeline_info'); planted.mkdirs()
+            new File(planted, 'genes.tsv').text = 'planted genes\n'
+            new File(planted, 'failed_tasks.tsv').text = 'planted failures\n'
             params {
                 input       = "${projectDir}/assets/samplesheet.csv"
                 atlas       = bare.toString()
@@ -32,15 +37,18 @@ nextflow_pipeline {
             assert workflow.failed
             assert workflow.trace.tasks().isEmpty()
             assert text.contains('--outdir ') && text.contains(' is inside --atlas ') && text.contains('the pipeline never writes the atlas. Give a --outdir outside it')
-            // What the refused run leaves in the atlas folder, measured: Nextflow's own report files and params file, written
-            // because --outdir was given there; no answer cache, no genes.tsv, no gene folder, no work folder. Every
-            // name is pinned, the timestamp aside, so a later change that writes more there fails.
+            // The pipeline's own code wrote and deleted nothing there: the two planted files are intact. What the refused
+            // run leaves besides them, measured, is what Nextflow itself writes because --outdir was given there: the
+            // execution report, the timeline and the DAG. No params file (the initialisation never ran), answer cache, gene
+            // folder or work folder. Every name is pinned, the timestamp aside, so a later change that writes more there fails.
+            assert new File("$outputDir/bare-atlas/out/pipeline_info/genes.tsv").text == 'planted genes\n'
+            assert new File("$outputDir/bare-atlas/out/pipeline_info/failed_tasks.tsv").text == 'planted failures\n'
             def names = []
             new File("$outputDir/bare-atlas").eachFileRecurse { f -> names << new File("$outputDir/bare-atlas").toURI().relativize(f.toURI()).path.replaceAll(/\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}/, 'TS') }
             assert names.sort() == [
                 'out/', 'out/pipeline_info/',
                 'out/pipeline_info/execution_report_TS.html', 'out/pipeline_info/execution_timeline_TS.html',
-                'out/pipeline_info/params_TS.json', 'out/pipeline_info/pipeline_dag_TS.html'
+                'out/pipeline_info/failed_tasks.tsv', 'out/pipeline_info/genes.tsv', 'out/pipeline_info/pipeline_dag_TS.html'
             ]
         }
     }
