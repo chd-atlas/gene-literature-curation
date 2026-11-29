@@ -46,7 +46,10 @@ nextflow_process {
         }
     }
 
-    test("task.ext.prefix names the answers file, so a second round does not overwrite the first") {
+    // This pins only that `task.ext.prefix` names the answers file; prefix.config is this test's own. No production config sets
+    // ext.prefix: production keeps the two check rounds apart by `publishDir saveAs` (conf/modules.config), which
+    // tests/pipeline.nf.test pins ("a follow-up check round publishes its own files beside the first round's").
+    test("task.ext.prefix names the answers file") {
         config "./prefix.config"
         def dir = File.createTempDir()
         def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
