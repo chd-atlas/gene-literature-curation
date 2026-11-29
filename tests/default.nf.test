@@ -267,8 +267,8 @@ nextflow_pipeline {
         }
     }
 
-    // One gene per run until `integrate` can merge packages: the packages of one run share one base, so after the first is
-    // integrated the others are refused. A two-gene sheet is refused before any gene work, unless the flag is set.
+    // One gene per run until `integrate` can merge packages: the packages of one run share one base; once the first has changed the
+    // shared files (publications.yaml, the id registry) the others are refused. A two-gene sheet is refused before any gene work, unless the flag is set.
     test("a samplesheet of two genes is refused at start, naming the count and the flag") {
         when {
             def sheet = { header, row -> def f = new File("$outputDir/in.csv"); f.parentFile.mkdirs(); f.text = "${header}\n${row}\n"; f.toString() }
@@ -420,7 +420,7 @@ nextflow_pipeline {
             assert ran == ['PREFLIGHT']
             assert text.contains("${outputDir}/GATA4/ holds an earlier run's results")
             assert text.contains("`chd-curator integrate` could take the earlier package")
-            assert text.contains("or give another --outdir")
+            assert text.contains("or give a new --outdir")
             assert new File("$outputDir/GATA4/package.json").text == 'an earlier run\'s package\n'
             assert !new File("$outputDir/superseded").exists()
         }

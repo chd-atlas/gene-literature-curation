@@ -20,6 +20,8 @@ Nothing is listed that those runs did not write, and nothing they wrote is left 
 - [Run summary](#run-summary) - which genes were packaged, finished with nothing to read, or failed, and why
 - [Pipeline information](#pipeline-information) - reports Nextflow generates about the run
 - [The answer cache](#the-answer-cache) - validated model answers, kept for the next run
+- `superseded/<start>/<GENE>/`: created only by a `-resume` that found `<GENE>/` already in `--outdir`: the earlier folder,
+  moved aside (see [What `--outdir` already holds](usage.md#what---outdir-already-holds))
 
 Nothing else is published: a gene's intermediate states are inputs of the next task. The triage requests and answers are
 published under `<GENE>/triage/` (below); the readers' and the judge's answers are not published as such, and what they
@@ -80,7 +82,8 @@ A gene that was packaged (GATA4 here) has these files, 69 in all (the 5 of its t
 the atlas it is given, so a package made from an atlas that has since changed is not integrated by mistake. That holds for a
 run that starts from the atlas (`start_at: search`), and for `start_at: batch` only because the pipeline refuses, at start, a
 state whose `curation/publications.yaml` and `curation/.id_registry.yaml` differ from `--atlas`'s, or whose literature file
-the atlas holds in another form (a file the atlas lacks is accepted; see [samplesheet input](usage.md#samplesheet-input)). When a run is resumed after the atlas
+the atlas holds in another form, or any of whose text folders (under `local/literature/texts/`) is not an identical tree to the
+atlas's folder of the same name (a file or folder the atlas lacks is accepted; see [samplesheet input](usage.md#samplesheet-input)). When a run is resumed after the atlas
 changed, every task of the gene runs again from `BASE`, and `package.json` carries the new base. **This is why a run is limited to one
 gene**: the packages of one run share one base, so once the first is integrated and has changed the shared files (`curation/publications.yaml`, `curation/.id_registry.yaml`)
 `chd-curator integrate` refuses the others
@@ -218,9 +221,10 @@ the run exits 0. See [When a gene does not finish](usage.md#when-a-gene-does-not
     - The `packaged` and `nothing to read` lists are read when the run reaches its end, so any stop before then (a stop during
       `PACKAGE` or `REPORT`, one gene's exit 2, a Ctrl-C) lists as `failed` a gene whose package was already published; a
       `-resume` runs the tasks that did not finish. A run deletes an earlier run's `genes.tsv` and `failed_tasks.tsv` when it
-      starts. A run that a schema refuses then writes no `genes.tsv`, and a run refused later (after `PREFLIGHT`) writes
-      `genes.tsv` with its header row alone, not one row per samplesheet gene. A test covers the deletion; the header
-      row is measured, not covered by a test.
+      starts, so any refused run, the `--outdir` refusal included, has already deleted them. A run that a schema refuses then
+      writes no `genes.tsv`. A run refused by the start-up checks after `PREFLIGHT` (the samplesheet rows, the site, `--outdir`)
+      writes `genes.tsv` with its header row alone, not one row per samplesheet gene; a refusal by `BASE` writes a failed
+      row. A test covers the deletion; the header row is measured, not covered by a test. `--help` deletes nothing.
   - `failed_tasks.tsv`: written only when a task failed: the failures as they happened (gene, process, exit, kind, work
     folder), which `genes.tsv` is made from. It is deleted at the start of each run, before the schemas are checked (the run's `genes.tsv` too).
 

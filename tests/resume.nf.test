@@ -65,6 +65,10 @@ nextflow_pipeline {
             def again = resume()
             assert again.size() == firstNames.size()
             assert again.findAll { it.status != 'CACHED' }.collect { simple(it.name) }.sort() == ['BASE (GATA4)', 'PREFLIGHT']
+            // the resume moved the gene's folder aside and the cached tasks published it again (Nextflow's behaviour, measured on 25.10.4)
+            assert new File("$outputDir/GATA4/package.json").exists()
+            def aside = new File("$outputDir/superseded").listFiles().toList()
+            assert aside.size() == 1 && new File(aside[0], 'GATA4/package.json').exists()
 
             // 2. one of the gene's three base files changes in the copy
             def edited = new File(copy, 'curation/publications.yaml')

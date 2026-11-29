@@ -48,7 +48,7 @@ GATA4
 
 **Start-up refusals the table does not name.** The run is also refused at start for: an empty samplesheet (it needs at least one
 gene); an `--input` path that does not match `^\S+\.csv$` (no space, ending in `.csv`); a Nextflow secrets store that cannot be
-read; a model-process executor the check cannot decide (see [The site config](#the-site-config-and-its-backends)), and
+read; a model-process executor the check cannot decide (see [An EBI gateway example](#an-ebi-gateway-example), where the placement refusal is described), and
 Nextflow's own refusal of a dynamic executor. One refusal is not at start: `LLAMA_ASK` exits 2 without `--local_model_file`,
 at the task, after `SEARCH` and `TRIAGE_REQUESTS`. At launch, a warning (not a refusal) says "could not read the atlas HEAD with
 git" when the launch host cannot read the atlas's commit; `base.json` then carries a null commit unless the curator image has git.
@@ -331,8 +331,10 @@ in this repository.
    answers file has one row per request.
    The answer cache is not used on this route: nothing is read from it or added to it.
 
-   What a site must know about this route's failures and limits, read from `modules/local/cluster_ask/main.nf` and
-   `conf/base.config`, not measured:
+   What a site must know about this route's failures and limits. Every bullet but the `time` one is read from
+   `modules/local/cluster_ask/main.nf` and `conf/base.config`, not measured. The `time` bullet's kill, missing exit status and
+   `terminate` were measured on 25.10.4 with a plain local process and the pipeline's error strategy (not with `CLUSTER_ASK`
+   itself):
 
    - A cluster failure is recorded as `content`. The task's `fail` exits 1 for an ssh, rsync or sbatch failure and for a job
      that ends `TIMEOUT`, `OUT_OF_MEMORY`, `NODE_FAIL`, `CANCELLED` or `PREEMPTED`, and exit 1 drops the gene as `content`
@@ -340,7 +342,7 @@ in this repository.
      infrastructure. In shadow mode, the only mode today, the screen decides nothing, and its failure still drops the gene.
    - The task has `process_single`'s `time` (4 h). Nextflow kills a local task that outlives it, and the task's TERM trap
      cancels the job. A time-limit kill has no exit status (2147483647), which `conf/base.config` treats as infrastructure:
-     the run stops, with no retry (measured on 25.10.4). Queue wait counts, so queue wait plus run beyond `time` stops the
+     the run stops, with no retry. Queue wait counts, so queue wait plus run beyond `time` stops the
      run. Set `time` for `withLabel: 'cluster_ssh'` in the site's config, and `executor = 'local'` for it: the task only talks to the cluster, and under a scheduler executor it would be submitted as
      a job of its own.
    - A job that reaches a state the poll loop does not treat as waiting (`PENDING`, `RUNNING`, `CONFIGURING`, `COMPLETING`,
@@ -407,10 +409,16 @@ The pipeline treats a task by its exit status, and `kind` in the summary records
 - **A task that outlives its `time` stops the run.** On the local executor Nextflow kills it; the kill has no exit status
   (2147483647), which the strategy treats as infrastructure and `terminate`s, with no retry. Measured with a 3 s limit on
   25.10.4; it holds for any local task, a long `claude_code` reader included, so size `time` for the model processes.
-- **A triage outage is not a failed model task.** The screen and the check run `ask --allow-errors`, so an unreachable
-  gateway writes error rows and exits 0. The gene then fails later, at `TRIAGE_APPLY` (exit 1, `content`, "N hit(s) still await
-  the check"), and `genes.tsv` names `TRIAGE_APPLY`, not the role that failed (measured with `tests/data/site/fake.yaml`, which
-  scripts no answers: 18 hits, every row an error row).
+- **A triage outage is not a failed model task, and fails the gene only when the check goes unanswered.** The screen and the
+  check run `ask --allow-errors`, so an unreachable gateway writes error rows and exits 0.
+  - When both roles are unanswered, as with `tests/data/site/fake.yaml`, which scripts no answers (18 hits, every row an error
+    row; measured), the gene fails later, at `TRIAGE_APPLY` (exit 1, `content`, "N hit(s) still await the check"), and
+    `genes.tsv` names `TRIAGE_APPLY`, not the role that failed. A check outage alone is expected to end the same way (not
+    measured separately).
+  - A screen-only outage on the local route does not fail the gene: in shadow the check answers every hit, and out of shadow a
+    screen error row goes to the check (read from curator's combine, not measured here).
+  - On the cluster route a screen failure is a failed task, because `CLUSTER_ASK` exits 1 (read from the module, not
+    measured). The `LLAMA_ASK` route is not covered here.
 
 The cause is in the task's work folder, whose path `genes.tsv` gives: read its `.command.err` and `.command.out`.
 
@@ -436,14 +444,17 @@ whether it was `content` (exit 1) or `infrastructure`, and the task's work folde
 gene whose package was already published; a `-resume` runs the tasks that did not finish. A run deletes an earlier run's
 `pipeline_info/genes.tsv` and `pipeline_info/failed_tasks.tsv` when it starts, before the schemas are checked (a test
 covers it, on a samplesheet the schema refuses). So a run that a schema refuses writes no `genes.tsv`, and a run refused
-later, after `PREFLIGHT`, writes `genes.tsv` with its header row alone (measured on 25.10.4; no test covers the header row).
+later by the start-up checks after `PREFLIGHT` (the samplesheet rows, the site, `--outdir`) writes `genes.tsv` with its header row
+alone (measured on 25.10.4; no test covers the header row); a refusal by `BASE` writes a failed row instead. Any refused run, the
+`--outdir` refusal included, has therefore already deleted the earlier run's two files: that is the cost of deleting them first.
+`--help` deletes nothing.
 The stop cases above are not covered by a test.
 
 ### What `--outdir` already holds
 
 Each gene's results are published into `<outdir>/<GENE>/`. A run that is **not** a `-resume` is refused at start, before
 `BASE`, when that folder already exists: the run would publish beside an earlier run's results, and `chd-curator integrate`
-could take the earlier package. Integrate or move the folder, or give another `--outdir`. A `-resume` moves the folder to
+could take the earlier package. Move the folder out of `--outdir` (integrate its package first if you want it: integrating copies it and removes nothing), or give a new `--outdir`; a `-resume` moves it aside itself. A `-resume` moves the folder to
 `<outdir>/superseded/<start>/<GENE>/` before `BASE` (`<start>` is the run's start time in UTC, `yyyyMMdd'T'HHmmss'Z'`), logs
 one warning per moved folder, and never deletes; cached tasks then publish their outputs again into the emptied place. If the
 destination exists or the move fails, the run is refused at start, naming both paths. Without the move, a resume that ends a

@@ -202,7 +202,7 @@ def checkOutdir(genes, outdir, resumed, started) {
     }
     if (!resumed) {
         def names = held.collect { gene -> "${root.resolve(gene.toString())}/".toString() }.join(', ')
-        return [ error: "${names} holds an earlier run's results: this run would publish beside them, and `chd-curator integrate` could take the earlier package. Integrate or move ${held.size() > 1 ? 'those folders' : 'that folder'}, or give another --outdir" ]
+        return [ error: "${names} holds an earlier run's results: this run would publish beside them, and `chd-curator integrate` could take the earlier package. Move ${held.size() > 1 ? 'those folders' : 'that folder'} out of --outdir (integrate its package first if you want it), or give a new --outdir; a -resume moves it aside itself" ]
     }
     def plan = held.collect { gene -> [ root.resolve(gene.toString()), root.resolve('superseded').resolve(started.toString()).resolve(gene.toString()) ] }
     def taken = plan.find { pair -> java.nio.file.Files.exists(pair[1]) }
@@ -538,8 +538,8 @@ def checkSite(preflight, labels, config, qualified, defined, env_executor) {
 // The warning for a run that packaged more than one gene, or null. Every package of a run records the same base
 // for `curation/publications.yaml` and `curation/.id_registry.yaml`, and `chd-curator integrate` refuses a package
 // when any file it was based on (those two, the gene's literature file) changed since the run started; integrating
-// one package changes the first two when it changes them at all (a package that cites no new paper and takes no id leaves
-// both as they were, and the next integrates), and from then on the others are refused (curator's package.py, _integrate). MERGE
+// one package may change either of the first two, and integrate refuses a package when either changed (curator's
+// package.py, _integrate, read at 3e9c7b9). MERGE
 // also numbers every gene's findings from the one counter the run started with, so the genes of a run carry
 // overlapping ids: the refusal is what keeps them apart.
 //
@@ -548,7 +548,7 @@ def sharedBaseWarning(packaged) {
         return null
     }
     def genes = packaged.sort(false).join(', ')
-    return "${packaged.size()} genes were packaged (${genes}) against one base. chd-curator integrate refuses a package when publications.yaml, .id_registry.yaml or the gene's literature file changed since its run started. Once integrating the first package has changed publications.yaml and .id_registry.yaml, integrate refuses the others: integrate one, then re-run each remaining gene from the updated atlas"
+    return "${packaged.size()} genes were packaged (${genes}) against one base. chd-curator integrate refuses a package when publications.yaml, .id_registry.yaml or the gene's literature file changed since its run started. Once integrating the first package has changed publications.yaml or .id_registry.yaml, integrate refuses the others: integrate one, then re-run each remaining gene from the updated atlas"
 }
 
 //
