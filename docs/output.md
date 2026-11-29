@@ -255,8 +255,8 @@ GATA4	packaged	-	-	-	-
     screen was shadowed (`shadow`, which each published `decisions.round-N.json` also records) and each role (its backend kind, model and `key_env`), written by
     `PREFLIGHT`.
   - `curator_version.txt`: the line `chd-curator <version>`, the curator `PREFLIGHT` ran when this run or its last resume
-    started, written by `PREFLIGHT`. After an upgrade, the cached tasks of a resume ran the earlier one; on route 3 the screen
-    runs the cluster's own `chd-curator`, whose version no output records.
+    started, written by the workflow once the start-up checks passed. A resume under another curator is refused first, so the cached tasks of a resume
+    ran the curator named here; on route 3 the screen runs the cluster's own `chd-curator`, whose version no output records.
   - `params_*.json`: the parameters used by the pipeline run.
   - `literature-pipeline_software_versions.yml`: the pipeline and Nextflow versions.
 

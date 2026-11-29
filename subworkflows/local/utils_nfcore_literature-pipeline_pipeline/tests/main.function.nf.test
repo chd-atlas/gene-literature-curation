@@ -317,6 +317,170 @@ nextflow_function {
     }
 
     // Each case builds its folders under a fresh temporary folder.
+    test("outsideAtlas: the atlas itself is refused") {
+        function "outsideAtlas"
+        when {
+            function {
+                """
+                def tmp = java.nio.file.Files.createTempDirectory('inside')
+                def atlas = java.nio.file.Files.createDirectories(tmp.resolve('atlas'))
+                def elsewhere = java.nio.file.Files.createDirectories(tmp.resolve('elsewhere'))
+                input[0] = atlas.toString()
+                input[1] = [ '--outdir': atlas.toString() ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.toString().with { m -> m.startsWith('--outdir ') && m.contains(' is inside --atlas ') && m.endsWith(': the pipeline never writes the atlas. Give a --outdir outside it') }
+        }
+    }
+
+    test("outsideAtlas: a folder that does not exist yet inside it is refused") {
+        function "outsideAtlas"
+        when {
+            function {
+                """
+                def tmp = java.nio.file.Files.createTempDirectory('inside')
+                def atlas = java.nio.file.Files.createDirectories(tmp.resolve('atlas'))
+                def elsewhere = java.nio.file.Files.createDirectories(tmp.resolve('elsewhere'))
+                input[0] = atlas.toString()
+                input[1] = [ '--outdir': atlas.resolve('new/deeper').toString() ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.toString().with { m -> m.startsWith('--outdir ') && m.contains(' is inside --atlas ') && m.endsWith(': the pipeline never writes the atlas. Give a --outdir outside it') }
+        }
+    }
+
+    test("outsideAtlas: a link outside pointing into the atlas is refused, with a folder that does not exist beneath it") {
+        function "outsideAtlas"
+        when {
+            function {
+                """
+                def tmp = java.nio.file.Files.createTempDirectory('inside')
+                def atlas = java.nio.file.Files.createDirectories(tmp.resolve('atlas'))
+                def elsewhere = java.nio.file.Files.createDirectories(tmp.resolve('elsewhere'))
+                java.nio.file.Files.createSymbolicLink(tmp.resolve('link'), atlas)
+                input[0] = atlas.toString()
+                input[1] = [ '--outdir': elsewhere.toString(), '--answer_cache': tmp.resolve('link/cache').toString() ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.toString().with { m -> m.startsWith('--answer_cache ') && m.contains(' is inside --atlas ') && m.endsWith(': the pipeline never writes the atlas. Give a --answer_cache outside it') }
+        }
+    }
+
+    test("outsideAtlas: a dotted path that comes back inside is refused") {
+        function "outsideAtlas"
+        when {
+            function {
+                """
+                def tmp = java.nio.file.Files.createTempDirectory('inside')
+                def atlas = java.nio.file.Files.createDirectories(tmp.resolve('atlas'))
+                def elsewhere = java.nio.file.Files.createDirectories(tmp.resolve('elsewhere'))
+                input[0] = atlas.toString()
+                input[1] = [ '-work-dir': elsewhere.toString() + '/../atlas/w' ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.toString().with { m -> m.startsWith('-work-dir ') && m.contains(' is inside --atlas ') && m.endsWith(': the pipeline never writes the atlas. Give a -work-dir outside it') }
+        }
+    }
+
+    test("outsideAtlas: a sibling sharing the atlas's string prefix and a path elsewhere are not inside") {
+        function "outsideAtlas"
+        when {
+            function {
+                """
+                def tmp = java.nio.file.Files.createTempDirectory('inside')
+                def atlas = java.nio.file.Files.createDirectories(tmp.resolve('atlas'))
+                def elsewhere = java.nio.file.Files.createDirectories(tmp.resolve('elsewhere'))
+                input[0] = atlas.toString()
+                input[1] = [ '--outdir': tmp.resolve('atlas-out').toString(), '-work-dir': elsewhere.toString() ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+
+    test("checkCuratorVersion: a run that is not a resume is never refused") {
+        function "checkCuratorVersion"
+        when {
+            function {
+                """
+                input[0] = 'chd-curator 0.1.0\\n'
+                input[1] = 'chd-curator 0.1.1\\n'
+                input[2] = false
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+
+    test("checkCuratorVersion: a resume with no earlier record is not refused") {
+        function "checkCuratorVersion"
+        when {
+            function {
+                """
+                input[0] = null
+                input[1] = 'chd-curator 0.1.1\\n'
+                input[2] = true
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+
+    test("checkCuratorVersion: the same version is not a difference, whatever the trailing newline") {
+        function "checkCuratorVersion"
+        when {
+            function {
+                """
+                input[0] = 'chd-curator 0.1.1'
+                input[1] = 'chd-curator 0.1.1\\n'
+                input[2] = true
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+
+    test("checkCuratorVersion: a resume under another curator is refused, naming both") {
+        function "checkCuratorVersion"
+        when {
+            function {
+                """
+                input[0] = 'chd-curator 0.1.0\\n'
+                input[1] = 'chd-curator 0.1.1\\n'
+                input[2] = true
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'this -resume runs chd-curator 0.1.1 but the earlier attempt ran chd-curator 0.1.0 (pipeline_info/curator_version.txt), and its cached tasks came from that curator. Resume with chd-curator 0.1.0, or start a new run with a new --outdir'
+        }
+    }
+
     test("checkOutdir: a run that is not a resume is refused, naming the folder, and moves nothing") {
         function "checkOutdir"
         when {

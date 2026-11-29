@@ -15,6 +15,27 @@ nextflow_pipeline {
     tag "pipeline"
     tag "startup"
 
+    // The pipeline never writes the atlas. The atlas here is a bare folder: the check runs before PREFLIGHT, so nothing
+    // reads it, and it must run before the answer cache is created (its default place is under --outdir).
+    test("an --outdir inside --atlas is refused at start, before any process") {
+        when {
+            def bare = new File("$outputDir/bare-atlas"); bare.mkdirs()
+            params {
+                input       = "${projectDir}/assets/samplesheet.csv"
+                atlas       = bare.toString()
+                site_config = "${projectDir}/tests/data/e2e/site/shadow.GATA4.yaml"
+                outdir      = "${bare}/out"
+            }
+        }
+        then {
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert workflow.failed
+            assert workflow.trace.tasks().isEmpty()
+            assert text.contains('--outdir ') && text.contains(' is inside --atlas ') && text.contains('the pipeline never writes the atlas. Give a --outdir outside it')
+            assert !new File("$outputDir/bare-atlas/out/answer-cache").exists()
+        }
+    }
+
     test("claude code under slurm is refused at start: a label selector") {
         config "./data/config/claude_capable_slurm.config"
         when {

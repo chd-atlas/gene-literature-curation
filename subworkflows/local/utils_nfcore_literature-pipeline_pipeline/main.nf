@@ -184,6 +184,45 @@ def checkRows(rows, preflight, run_id, atlas, allow_multi = false) {
 }
 
 //
+// The pipeline never writes the atlas, so no place it writes may lie inside it: `named` maps each argument
+// (`--outdir`, `--answer_cache`, `-work-dir`; only the ones given) to its path. Returns null, or the message for the
+// first one inside `atlas`. A path is compared as an absolute, normalised path whose longest existing ancestor has its
+// symbolic links resolved (a folder not yet created, beneath a link into the atlas, is inside it), by
+// `Path.startsWith`, never by string prefix (`<atlas>-out` is not inside `<atlas>`).
+//
+def outsideAtlas(atlas, named) {
+    def root = resolvedPath(atlas)
+    def inside = named.find { _name, path -> resolvedPath(path).startsWith(root) }
+    return inside ? "${inside.key} ${inside.value} is inside --atlas ${atlas}: the pipeline never writes the atlas. Give a ${inside.key} outside it".toString() : null
+}
+
+def resolvedPath(path) {
+    return realUpTo(java.nio.file.Paths.get(path.toString()).toAbsolutePath().normalize())
+}
+
+// The longest existing ancestor with its links resolved, then the rest of the path beneath it
+def realUpTo(full) {
+    if (java.nio.file.Files.exists(full)) {
+        return full.toRealPath()
+    }
+    def parent = full.getParent()
+    return parent == null ? full : realUpTo(parent).resolve(full.getFileName())
+}
+
+//
+// A -resume reuses the tasks the earlier attempt cached, which ran the curator `pipeline_info/curator_version.txt`
+// records (`earlier`, its text, or null when the earlier attempt left none; `current` is the text PREFLIGHT wrote
+// this run). Returns null, or the message when they name two curators. Not a resume: nothing is reused. The texts are
+// compared without surrounding whitespace.
+//
+def checkCuratorVersion(earlier, current, resumed) {
+    if (!resumed || earlier == null || earlier.toString().trim() == current.toString().trim()) {
+        return null
+    }
+    return "this -resume runs ${current.toString().trim()} but the earlier attempt ran ${earlier.toString().trim()} (pipeline_info/curator_version.txt), and its cached tasks came from that curator. Resume with ${earlier.toString().trim()}, or start a new run with a new --outdir".toString()
+}
+
+//
 // What `--outdir` already holds for each gene of the run (genes: the approved symbols). Every gene's results are
 // published into `<outdir>/<gene>/`, and a folder an earlier run left there would sit beside this run's outcome:
 // a package, `proposal/` and `package.json` of an earlier run next to a gene that now has nothing to read, and

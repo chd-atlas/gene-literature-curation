@@ -18,7 +18,7 @@ process PREFLIGHT {
 
     output:
     path 'preflight.json', emit: json
-    path 'curator_version.txt', emit: curator_version   // which chd-curator ran, published beside preflight.json
+    path 'curator_version.txt', emit: curator_version   // which chd-curator ran; the workflow writes it to pipeline_info/ once the start-up checks pass
 
     script:
     def typed = genes.collect { x -> "'${x}'" }.join(' ')

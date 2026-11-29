@@ -208,7 +208,7 @@ executor, outside containers, so a site that uses it runs without a container en
 ## Parameters a run needs
 
 `--input`, `--outdir`, `--atlas`, `--site_config` and `--reviewer` are required. `--atlas` is an atlas checkout; it is
-only read, made absolute once at launch, and bound read-only into containers. The atlas's CLI is
+only read, made absolute once at launch, and bound read-only into containers. The pipeline never writes it: a run whose `--outdir`, `--answer_cache` (when given) or `-work-dir` lies inside it, a symbolic link into it included, is refused at start, before the answer cache is created and before any process. The atlas's CLI is
 `<atlas>/.venv/bin/chd-atlas` unless the environment variable `CHD_ATLAS_CLI` names another, and the atlas's Python code
 runs from `<atlas>/src`. `--reviewer` has no default: the page names who reviews it, never a guess. Give parameters on the
 command line or in a `-params-file`, never in a `-c` config file.
@@ -487,6 +487,11 @@ destination exists or the move fails, the run is refused at start, naming both p
 gene differently (a package, then nothing to read) left the earlier package beside the new outcome (measured on 25.10.4, before the move existed,
 with `tests/data/e2e/site/shadow.NKX2-5.yaml` then `nothing.NKX2-5.yaml`). Runs of different genes can share one `--outdir`,
 and so its answer cache; each gene folder holds one run's outcome.
+
+A `-resume` reuses the tasks an earlier attempt cached, and those ran the curator that `pipeline_info/curator_version.txt`
+records. When the curator `PREFLIGHT` finds now is not the one in that file, the resume is refused at start, before the
+folder is moved, naming both versions; resume with the earlier curator, or start a new run with a new `--outdir`. The
+file is rewritten only when the start-up checks pass, so a refused resume leaves it as the earlier attempt wrote it.
 
 ### Failure records and `--outdir`
 

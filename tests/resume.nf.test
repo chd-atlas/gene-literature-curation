@@ -128,4 +128,39 @@ nextflow_pipeline {
             assert new File(moved[0], 'NKX2-5/package.json').exists()
         }
     }
+
+    // A resume reuses cached tasks that an earlier curator ran. The record of that curator is pipeline_info/curator_version.txt;
+    // here it is overwritten with another version, as if the curator had been upgraded between the runs. The refusal comes
+    // before checkOutdir would move the gene's folder aside, and the record is left as the earlier attempt wrote it.
+    test("a -resume after a curator change is refused, and the earlier record is kept") {
+        when {
+            def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene\nNKX2-5\n"
+            params {
+                input           = sheet.toString()
+                atlas           = System.getenv('CHD_ATLAS_ROOT')
+                site_config     = "${projectDir}/tests/data/e2e/site/shadow.NKX2-5.yaml"
+                reviewer        = 'Synthetic Test Reviewer'
+                run_id          = 'r1'
+                run_on          = '2026-01-15'
+                batch_budget_kb = 1
+                http_cassette   = "${projectDir}/tests/data/e2e/cassette"
+                outdir          = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.success
+            def record = new File("$outputDir/pipeline_info/curator_version.txt")
+            assert record.text ==~ /chd-curator \S+\n/
+            record.text = 'chd-curator 0.0.0\n'
+            def cmd = ['nextflow', 'run', "${projectDir}/main.nf", '-resume', '-profile', 'test', '-c', "${projectDir}/tests/nextflow.config",
+                       '-params-file', "${metaDir}/params.json", '-work-dir', "${launchDir}/work"]
+            def p = new ProcessBuilder(cmd*.toString()).directory(new File(launchDir.toString())).redirectErrorStream(true).start()
+            def out = p.inputStream.text; p.waitFor()
+            assert p.exitValue() != 0, out
+            assert out.contains('this -resume runs chd-curator ') && out.contains(' but the earlier attempt ran chd-curator 0.0.0 (pipeline_info/curator_version.txt)'), out
+            assert record.text == 'chd-curator 0.0.0\n'
+            assert new File("$outputDir/NKX2-5/package.json").exists()
+            assert !new File("$outputDir/superseded").exists()
+        }
+    }
 }
