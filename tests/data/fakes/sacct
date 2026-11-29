@@ -4,6 +4,8 @@
 # file the state is COMPLETED when the job's script exited 0, FAILED otherwise. Special lines:
 #   EMPTY      print nothing and exit 0 (the job is not in accounting)
 #   KILLTASK   print RUNNING, and send TERM to the task's .command.sh (a cancelled Nextflow task)
+#   KILLTASK_LATER   print RUNNING, and send that TERM about a second later, without waiting for it (so it
+#              lands while the task sleeps between polls)
 # A file `sacct_fail` makes every call exit 1.
 set -u
 : "${FAKE_CLUSTER:?FAKE_CLUSTER: the folder standing in for the cluster}"
@@ -19,7 +21,7 @@ else
 fi
 case "$state" in
   EMPTY) ;;
-  KILLTASK)
+  KILLTASK|KILLTASK_LATER)
     echo RUNNING
     # the task's bash is the OUTERMOST ancestor running .command.sh (its subshells share the command line)
     pid=$PPID; target=""
@@ -27,7 +29,10 @@ case "$state" in
       if tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q '\.command\.sh'; then target="$pid"; fi
       pid="$(ps -o ppid= -p "$pid" | tr -d ' ')"
     done
-    [[ -n "$target" ]] && kill -TERM "$target" ;;
+    if [[ -n "$target" ]]; then
+      if [[ "$state" == KILLTASK ]]; then kill -TERM "$target"
+      else ( sleep 1; kill -TERM "$target" ) > /dev/null 2>&1 < /dev/null & fi
+    fi ;;
   *) echo "$state" ;;
 esac
 exit 0

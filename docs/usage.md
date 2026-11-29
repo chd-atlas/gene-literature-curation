@@ -300,54 +300,55 @@ in this repository.
 3. **A Slurm job over ssh (`CLUSTER_ASK`).** The task, which runs under the `cluster_ssh` label and is meant for the
    local executor, copies the requests to the cluster with `rsync`, submits `cluster-ask.sbatch` with
    `ssh <host> sbatch`, polls `sacct`, and copies the answers back. A job that ends in any state but `COMPLETED`
-   fails the task with the job id and the state, and the answers that came back stay in the task folder.
+   is cancelled and fails the task with the job id and the state (exit 75), and the answers that came back stay in the
+   task folder.
    It needs these params, and refuses to start (exit 2, naming the missing one) without any of the required ones, which are
-   all but `cluster_modules`, `cluster_poll_seconds` and `cluster_max_empty_polls`. It also refuses a comma in any value except
+   all but `cluster_modules`, `cluster_poll_seconds`, `cluster_max_empty_polls` and `cluster_max_hours`. It also refuses a
+   `cluster_max_hours` or `cluster_max_empty_polls` that is not a positive number (exit 2, naming it), and refuses a comma in any value except
    `cluster_sbatch_args` (the values travel in `sbatch --export`, a comma-separated list), and a space in `cluster_dir` breaks the
    rsync remote path (not refused):
 
-   | param                     | what it is                                                                                              |
-   | ------------------------- | ------------------------------------------------------------------------------------------------------- |
-   | `cluster_host`            | an ssh alias (the pipeline uses `ssh -o BatchMode=yes`, so the login must not prompt)                   |
-   | `cluster_dir`             | the remote working folder; each task uses `<cluster_dir>/<run id>/<gene>/<task hash>/`                  |
-   | `cluster_sbatch_args`     | partition, account, cpus, memory and time, one string                                                   |
-   | `cluster_curator`         | the `chd-curator` executable on the cluster                                                             |
-   | `cluster_llama_server`    | the `llama-server` executable on the cluster                                                            |
-   | `cluster_model_file`      | the GGUF on the cluster                                                                                 |
-   | `cluster_modules`         | optional: space-separated modules the job loads first (no commas)                                       |
-   | `cluster_poll_seconds`    | seconds between `sacct` polls (default 120)                                                             |
-   | `cluster_max_empty_polls` | how many polls in a row may return no state before the job is cancelled and the task fails (default 30) |
+   | param                     | what it is                                                                                                 |
+   | ------------------------- | ---------------------------------------------------------------------------------------------------------- |
+   | `cluster_host`            | an ssh alias (the pipeline uses `ssh -o BatchMode=yes`, so the login must not prompt)                      |
+   | `cluster_dir`             | the remote working folder; each task uses `<cluster_dir>/<run id>/<gene>/<task hash>/`                     |
+   | `cluster_sbatch_args`     | partition, account, cpus, memory and time, one string                                                      |
+   | `cluster_curator`         | the `chd-curator` executable on the cluster                                                                |
+   | `cluster_llama_server`    | the `llama-server` executable on the cluster                                                               |
+   | `cluster_model_file`      | the GGUF on the cluster                                                                                    |
+   | `cluster_modules`         | optional: space-separated modules the job loads first (no commas)                                          |
+   | `cluster_poll_seconds`    | seconds between `sacct` polls (default 120)                                                                |
+   | `cluster_max_empty_polls` | how many polls in a row may return no state before the job is cancelled and the task fails (default 30)    |
+   | `cluster_max_hours`       | the longest the task waits for the job after submitting it; then it cancels the job and fails (default 24) |
 
    The cluster needs curator installed once, in a virtual environment the site keeps (`cluster_curator` is its
    `chd-curator`), and a built `llama-server`. It needs no atlas checkout: what `chd-curator ask` reads under
    `--root` for this role is one file, `curator/curator-rules.md`, which the task copies from `--atlas` into a
    small root it ships with the requests (the answers' `rules_digest` is then the digest of the rules that ran).
    If the task is cancelled (Ctrl-C, a Nextflow shutdown) the pipeline asks the cluster to
-   `scancel` the job it submitted (by the code, the cancel runs when the poll's current `sleep` returns, so it can lag by up to
-   `cluster_poll_seconds`; not measured); it does the same when `sacct` fails five times in a row or returns no state
+   `scancel` the job it submitted (the poll's `sleep` runs in the background, so the cancel is served at once: measured with a
+   30 s poll, a TERM about a second into the sleep ended the task in under 10 s); it does the same when the job has not
+   finished `cluster_max_hours` after the submit, when it ends in a state the poll does not wait on (`PREEMPTED`, say), and when `sacct` fails five times in a row or returns no state
    `cluster_max_empty_polls` times in a row. A job killed outright (the Nextflow process or the machine dies without
    running its handlers) is not cancelled: check `squeue` on the cluster. Before it submits, the task removes any
-   answers file left in its remote folder by an earlier try, and after the fetch it fails (exit 1) unless the
+   answers file, sidecar and `job.log` left in its remote folder by an earlier try, and after the fetch it fails (exit 75) unless the
    answers file has one row per request.
    The answer cache is not used on this route: nothing is read from it or added to it.
 
-   What a site must know about this route's failures and limits. Every bullet but the `time` one is read from
-   `modules/local/cluster_ask/main.nf` and `conf/base.config`, not measured. The `time` bullet's kill, missing exit status and
-   `terminate` were measured on 25.10.4 with a plain local process and the pipeline's error strategy (not with `CLUSTER_ASK`
-   itself):
+   What a site must know about this route's failures and limits. The exits and the cancels below are pinned by
+   `modules/local/cluster_ask/tests/main.nf.test`, which runs the task against fakes of ssh, rsync, sbatch and sacct:
 
-   - A cluster failure is recorded as `content`. The task's `fail` exits 1 for an ssh, rsync or sbatch failure and for a job
-     that ends `TIMEOUT`, `OUT_OF_MEMORY`, `NODE_FAIL`, `CANCELLED` or `PREEMPTED`, and exit 1 drops the gene as `content`
-     (see [When a gene does not finish](#when-a-gene-does-not-finish)), so an outage on the cluster is not recorded as
-     infrastructure. In shadow mode, the only mode today, the screen decides nothing, and its failure still drops the gene.
-   - The task has `process_single`'s `time` (4 h). Nextflow kills a local task that outlives it, and the task's TERM trap
-     cancels the job. A time-limit kill has no exit status (2147483647), which `conf/base.config` treats as infrastructure:
-     the run stops, with no retry. Queue wait counts, so queue wait plus run beyond `time` stops the
-     run. Set `time` for `withLabel: 'cluster_ssh'` in the site's config, and `executor = 'local'` for it: the task only talks to the cluster, and under a scheduler executor it would be submitted as
-     a job of its own.
+   - A cluster failure exits 75. The task's `fail` exits 75 for an ssh, rsync, sbatch or `sacct` failure, for a job that
+     ends in any state but `COMPLETED` (`TIMEOUT`, `OUT_OF_MEMORY`, `NODE_FAIL`, `CANCELLED`, `PREEMPTED`, ...), and for an
+     answers file that is missing or short; 75 is the pipeline's infrastructure status (see [When a gene does not
+     finish](#when-a-gene-does-not-finish)), not exit 1's `content`. A configuration refusal exits 2 and stops the run.
+   - The task's own time limit is `cluster_max_hours` plus one hour, set by the module (it drops the `process_single`
+     label, whose 4 h `time` would outrank it, and runs on the local executor whatever the site's default is). The task
+     itself gives up on the job after `cluster_max_hours`, cancels it and exits 75, so Nextflow's kill (which has no exit
+     status, 2147483647, and which `conf/base.config` treats as infrastructure that stops the run) is not reached by a job
+     that is merely slow. Queue wait counts toward `cluster_max_hours`.
    - A job that reaches a state the poll loop does not treat as waiting (`PENDING`, `RUNNING`, `CONFIGURING`, `COMPLETING`,
-     `REQUEUED`, `RESIZING`, `SUSPENDED`), `PREEMPTED` for one, ends the loop and fails the task without a `scancel`, so such a
-     job may still run later, uncollected: check `squeue` after such a failure.
+     `REQUEUED`, `RESIZING`, `SUSPENDED`), `PREEMPTED` for one, ends the loop; the task then `scancel`s it before it fails.
    - The task's remote folder `<cluster_dir>/<run id>/<gene>/<task hash>/` stays on the cluster; nothing removes it.
 
 **Route 3, measured once** (2026-11-28, Nextflow 25.10.4, curator v0.1.1). The run was `-profile test` (GATA4), with the screen
@@ -395,8 +396,9 @@ The pipeline treats a task by its exit status, and `kind` in the summary records
   `<outdir>/pipeline_info/failed_tasks.tsv`, named in the log, and listed in `<outdir>/pipeline_info/genes.tsv` as `failed`
   with `kind` `content`. **Every exit 1 is classed `content`**, whatever its cause. Curator's own convention gives exit 1 to
   more than content: a PubMed or VariantValidator outage, an unreachable model gateway after its retries (not for the two triage roles: see the last bullet below), a file that cannot
-  be read. A missing file under `set -e` and `CLUSTER_ASK`'s ssh, rsync, sbatch and job-state failures exit 1 as well. So an
-  outage drops the gene as `content` and the run goes on.
+  be read. A missing file under `set -e` exits 1 as well. So an
+  outage drops the gene as `content` and the run goes on. (`CLUSTER_ASK`'s ssh, rsync, sbatch and job-state failures, and
+  `LLAMA_ASK`'s server that dies or is not healthy in time, exit 75 instead.)
 - **Exit 2 stops the whole run**, whatever its cause, with the one exception below, and is recorded `infrastructure`. Curator
   uses exit 2 for usage and configuration problems (an unqualified model, a bad argument), but also for a content refusal in
   `merge` (an inconsistent batch) and in `assemble` (a judge finding with no publication, a blind-only finding with no
@@ -417,8 +419,9 @@ The pipeline treats a task by its exit status, and `kind` in the summary records
     measured separately).
   - A screen-only outage on the local route does not fail the gene: in shadow the check answers every hit, and out of shadow a
     screen error row goes to the check (read from curator's combine, not measured here).
-  - On the cluster route a screen failure is a failed task, because `CLUSTER_ASK` exits 1 (read from the module, not
-    measured). The `LLAMA_ASK` route is not covered here.
+  - On the cluster route a screen failure is a failed task, because `CLUSTER_ASK` exits 75 (measured by its module test).
+    `LLAMA_ASK` exits 75 when its server dies or is not healthy in time (measured by its module test); its other failures
+    keep their codes (2 for a bad argument).
 
 The cause is in the task's work folder, whose path `genes.tsv` gives: read its `.command.err` and `.command.out`.
 
