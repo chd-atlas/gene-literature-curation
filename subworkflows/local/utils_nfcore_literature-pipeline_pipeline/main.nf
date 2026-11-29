@@ -210,13 +210,21 @@ def realUpTo(full) {
 }
 
 //
-// A -resume reuses the tasks the earlier attempt cached, which ran the curator `pipeline_info/curator_version.txt`
-// records (`earlier`, its text, or null when the earlier attempt left none; `current` is the text PREFLIGHT wrote
-// this run). Returns null, or the message when they name two curators. Not a resume: nothing is reused. The texts are
-// compared without surrounding whitespace.
+// A -resume reuses the tasks an earlier attempt cached. `earlier` is the text of `pipeline_info/curator_version.txt` in
+// this run's --outdir, or null when there is no such file; it names the curator of the last run whose start-up checks
+// passed in that --outdir. `current` is the text PREFLIGHT wrote this run. Returns null, or the refusal: for a resume
+// whose record names another curator, and for a resume that finds no record (into a new --outdir, say), which cannot
+// check which curator its cached tasks came from. Not a resume: nothing is reused. The texts are compared without
+// surrounding whitespace.
 //
 def checkCuratorVersion(earlier, current, resumed) {
-    if (!resumed || earlier == null || earlier.toString().trim() == current.toString().trim()) {
+    if (!resumed) {
+        return null
+    }
+    if (earlier == null) {
+        return "this -resume finds no pipeline_info/curator_version.txt in its --outdir, so it cannot check which curator its cached tasks came from. Resume with the --outdir of the run it resumes, or start a new run without -resume".toString()
+    }
+    if (earlier.toString().trim() == current.toString().trim()) {
         return null
     }
     return "this -resume runs ${current.toString().trim()} but the earlier attempt ran ${earlier.toString().trim()} (pipeline_info/curator_version.txt), and its cached tasks came from that curator. Resume with ${earlier.toString().trim()}, or start a new run with a new --outdir".toString()

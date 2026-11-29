@@ -42,7 +42,8 @@ workflow LITERATURE_PIPELINE {
     // everywhere as a value, never staged.
     def atlas      = file(params.atlas, checkIfExists: true).toRealPath().toString()
     def atlas_head = atlasHead(atlas)
-    // The earlier attempt's curator, read before PREFLIGHT can publish anything (null when it left none)
+    // The curator recorded in this --outdir by the last run whose start-up checks passed there (null when there is no
+    // record), read before this run can write a new one
     def version_file = file("${outdir}/pipeline_info/curator_version.txt")
     def earlier_curator = version_file.exists() ? version_file.text : null
     def run_id     = runId(params.run_id, workflow.sessionId)
@@ -91,7 +92,7 @@ workflow LITERATURE_PIPELINE {
             if (refusal) {
                 throw new nextflow.exception.AbortOperationException(refusal)
             }
-            // a -resume reuses tasks an earlier curator ran: refused when this one differs
+            // a -resume reuses tasks an earlier curator ran: refused when the record names another curator, or is missing
             def mixed = checkCuratorVersion(earlier_curator, curator_text, resumed)
             if (mixed) {
                 throw new nextflow.exception.AbortOperationException(mixed)

@@ -496,10 +496,16 @@ gene differently (a package, then nothing to read) left the earlier package besi
 with `tests/data/e2e/site/shadow.NKX2-5.yaml` then `nothing.NKX2-5.yaml`). Runs of different genes can share one `--outdir`,
 and so its answer cache; each gene folder holds one run's outcome.
 
-A `-resume` reuses the tasks an earlier attempt cached, and those ran the curator that `pipeline_info/curator_version.txt`
-records. When the curator `PREFLIGHT` finds now is not the one in that file, the resume is refused at start, before the
-folder is moved, naming both versions; resume with the earlier curator, or start a new run with a new `--outdir`. The
-file is rewritten only when the start-up checks pass, so a refused resume leaves it as the earlier attempt wrote it.
+A `-resume` reuses the tasks an earlier attempt cached, so it is checked against `pipeline_info/curator_version.txt` in its
+`--outdir`, which names the curator of the last run whose start-up checks passed there. When the curator `PREFLIGHT` finds
+now is not the one in that file, the resume is refused at start, before the folder is moved, naming both versions; resume
+with the earlier curator, or start a new run with a new `--outdir`. A resume whose `--outdir` holds no such file (a new
+`--outdir`, say) is refused too, because it cannot check which curator its cached tasks came from: resume with the
+`--outdir` of the run it resumes, or start a new run without `-resume`. `tests/resume.nf.test` measures both refusals. The
+file is rewritten only when the start-up checks pass, so a refused resume leaves it as the earlier attempt wrote it, and
+writes none into a new `--outdir`. The check reads the record in `--outdir`, not the session that `-resume` picks up: when
+runs of different genes share an `--outdir`, the record names the last of them to pass its start-up checks there, which
+need not be the run being resumed (read from the code, not measured).
 
 ### Failure records and `--outdir`
 

@@ -430,7 +430,9 @@ nextflow_function {
         }
     }
 
-    test("checkCuratorVersion: a resume with no earlier record is not refused") {
+    // A resume into an --outdir with no record (a new one, say) still reuses the tasks it finds in the cache, so it is
+    // refused: nothing says which curator ran them.
+    test("checkCuratorVersion: a resume with no earlier record is refused, since it cannot check which curator its cached tasks came from") {
         function "checkCuratorVersion"
         when {
             function {
@@ -460,7 +462,7 @@ nextflow_function {
         }
         then {
             assert function.success
-            assert function.result == null
+            assert function.result == 'this -resume finds no pipeline_info/curator_version.txt in its --outdir, so it cannot check which curator its cached tasks came from. Resume with the --outdir of the run it resumes, or start a new run without -resume'
         }
     }
 
