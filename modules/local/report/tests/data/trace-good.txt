@@ -1,0 +1,4 @@
+task_id	hash	native_id	name	status	exit	submit	duration	realtime	%cpu	peak_rss	peak_vmem	rchar	wchar	process	tag	cpus
+1	ab/cdef01	-	EXTRACT (GATA4:01)	COMPLETED	0	-	1s	1.5s	-	-	-	-	-	CHD:EXTRACT	GATA4:01	1
+2	ab/cdef01	-	JUDGE (GATA4:01)	COMPLETED	0	-	1s	2m 3s	-	-	-	-	-	CHD:JUDGE	GATA4:01	1
+3	ab/cdef01	-	EXTRACT (NKX2-5:01)	COMPLETED	0	-	1s	-	-	-	-	-	-	CHD:EXTRACT	NKX2-5:01	1

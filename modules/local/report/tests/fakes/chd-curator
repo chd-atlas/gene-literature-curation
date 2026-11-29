@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# A stand-in for `chd-curator report` (the one command REPORT runs): prints its arguments and writes the two files.
+echo "chd-curator $*"
+out=.
+while [ "$#" -gt 0 ]; do [ "$1" = "--out-dir" ] && out="$2"; shift; done
+echo '{}' > "$out/report.json"; echo report > "$out/report.md"

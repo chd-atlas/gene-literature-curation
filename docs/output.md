@@ -158,7 +158,9 @@ The report's per-role wall seconds come from the trace Nextflow writes while the
 (`bin/gene-trace`). Cached tasks of a resumed run have no wall time of their own (curator's report skips the trace's
 `CACHED` rows), so a resumed run's report covers the tasks that ran in that run. With no trace file, or none of the gene's
 rows in it (a container that does not see the outdir, or `trace.enabled = false`), the report's wall seconds read `-` and the
-task's log says "wall time not measured"; nothing is guessed. REPORT finds the trace through the environment variable
+task's log says "wall time not measured"; nothing is guessed. The same holds when one of the gene's finished model rows has no value
+in `realtime` or `cpus` (Nextflow wrote `-` for a finished task in one CI run, and curator's report refuses such a row): the
+whole gene's wall time is then not measured, with the reason in the log, and the gene is still reported. REPORT finds the trace through the environment variable
 `CHD_PIPELINE_TRACE` (nextflow.config), which is not part of the task's cache key, so a resume with nothing changed leaves
 the report as the first run wrote it.
 

@@ -22,6 +22,7 @@ Initial release of chd-atlas/literature-pipeline, created with the [nf-core](htt
 ### `Fixed`
 
 - The pipeline's code and config pass Nextflow's strict syntax (`nextflow lint .`: 0 errors, 0 warnings on 25.10.4 and on 26.10.7), and the config parses on 26.10.7, which it did not before. Behaviour is unchanged: the tests were measured on 25.10.4.
+- A finished model task whose trace row has no `realtime` or `cpus` value (Nextflow wrote `-` in one CI run) no longer stops the run: `bin/gene-trace` exits 4 and REPORT records "wall time not measured" with the reason, instead of curator's report failing with exit 2.
 
 ### `Dependencies`
 

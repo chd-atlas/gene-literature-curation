@@ -1,0 +1,55 @@
+// REPORT's handling of the run's trace (bin/gene-trace), with a stand-in `chd-curator` and planted traces. The wall time
+// itself comes from curator's report, which this test does not run: what it pins is whether REPORT hands it `--trace`.
+// Synthetic traces only. Needs nothing but nextflow and nf-test.
+
+nextflow_process {
+
+    name "Test Process REPORT"
+    script "../main.nf"
+    process "REPORT"
+    tag "modules"
+    tag "modules_local"
+    tag "report"
+
+    test("a trace whose rows of the gene all have values is handed to the report") {
+        config "./good.config"
+        def dir = File.createTempDir()
+        new File(dir, 'run').mkdirs()
+        new File(dir, 'run/x.txt').text = 'x'
+        when {
+            process {
+                """
+                input[0] = [[gene: 'GATA4', run_id: 'r1'], file('${dir}/run'), ['extract'], file('${projectDir}/LICENSE'), []]
+                """
+            }
+        }
+        then {
+            assert process.success
+            def summary = new File(process.out.summary[0][1].toString()).text
+            assert summary.contains('--trace gene-trace.txt')
+            assert !summary.contains('wall time not measured')
+            assert new File(process.out.report[0][1].toString()).exists()
+        }
+    }
+
+    test("a kept trace row with no value (Nextflow wrote -) gives no --trace and wall time not measured, with the reason, and the gene is still reported") {
+        config "./bad.config"
+        def dir = File.createTempDir()
+        new File(dir, 'run').mkdirs()
+        new File(dir, 'run/x.txt').text = 'x'
+        when {
+            process {
+                """
+                input[0] = [[gene: 'GATA4', run_id: 'r1'], file('${dir}/run'), ['extract'], file('${projectDir}/LICENSE'), []]
+                """
+            }
+        }
+        then {
+            assert process.success
+            def summary = new File(process.out.summary[0][1].toString()).text
+            assert !summary.contains('--trace')
+            assert summary.contains('wall time not measured: gene-trace: GATA4, JUDGE (GATA4:01): the trace row has no value curator can parse in column realtime (value: "-")')
+            assert new File(process.out.report[0][1].toString()).exists()
+        }
+    }
+}
