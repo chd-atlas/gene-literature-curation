@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 
 shard_files() {
   case "$1" in
-    modules-code)  echo modules/local/{batch,compare,merge,report,search,texts,triage_apply,triage_combine,triage_requests}/tests/main.nf.test
+    modules-code)  echo modules/local/{batch,checks,compare,merge,report,search,texts,triage_apply,triage_combine,triage_requests}/tests/main.nf.test
                    echo modules/local/{extract,blind_read}/tests/{main,secret}.nf.test ;;
     modules-model) echo modules/local/{base,judge,triage_check,preflight,triage_screen}/tests/{main,secret}.nf.test
                    echo modules/local/{cluster_ask,llama_ask}/tests/main.nf.test ;;
