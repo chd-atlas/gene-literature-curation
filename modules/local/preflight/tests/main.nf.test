@@ -35,14 +35,14 @@ nextflow_process {
         }
     }
 
-    test("triage_shadow true records shadow") {
+    test("triage_shadow always records shadow") {
         when {
             process {
                 """
                 input[0] = System.getenv('CHD_ATLAS_ROOT')
                 input[1] = file("\${projectDir}/tests/data/site/fake.yaml")
                 input[2] = ['MMP21']
-                input[3] = 'true'
+                input[3] = 'always'
                 """
             }
         }

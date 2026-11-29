@@ -71,9 +71,9 @@
                 },
                 "triage_shadow": {
                     "type": "string",
-                    "enum": ["auto", "true"],
+                    "enum": ["auto", "always"],
                     "default": "auto",
-                    "description": "auto: run the triage screen in shadow only when its model is not qualified; true: always shadow.",
+                    "description": "auto: run the triage screen in shadow only when its model is not qualified; always: always shadow.",
                     "fa_icon": "fas fa-clone"
                 },
                 "screen_route": {

@@ -14,7 +14,7 @@ process PREFLIGHT {
     val atlas           // the absolute atlas path, never staged
     path site_config
     val genes           // the genes as typed in the samplesheet
-    val triage_shadow   // 'auto' or 'true'
+    val triage_shadow   // 'auto' or 'always'
 
     output:
     path 'preflight.json', emit: json
@@ -53,7 +53,7 @@ process PREFLIGHT {
     done
 
     SHADOW=false
-    if [ '${triage_shadow}' = true ]; then
+    if [ '${triage_shadow}' = always ]; then
         SHADOW=true
         chd-curator check-site --site ${sq(site_config)} --shadow-role triage-screen >&2 || exit 2
     elif ! chd-curator check-site --site ${sq(site_config)} >&2; then
