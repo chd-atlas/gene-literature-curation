@@ -411,7 +411,7 @@ The pipeline treats a task by its exit status, and `kind` in the summary records
   decision): one gene's bad batch stops every gene's run. `BASE` passes curator's own status through, so its refusal (an
   interrupted `integrate`'s leftover folders, say) stops the run too, with curator's message in the task's `.command.err`.
 - **The codes nf-core retries** (out of memory, killed by a signal: 104, 130-145 and 175-177) are retried once. A retry that
-  fails stops the run, unless it exits 1 (the gene is dropped). Any other exit stops the run. The retry path is **not measured
+  fails stops the run, unless it exits 1 or 75 (the gene is dropped). Any other exit stops the run. The retry path is **not measured
   by a test**: no test sends one of those codes through this strategy (`CLUSTER_ASK`'s cancel test exits 143 under a test-only
   `terminate`), and no test makes a task exit with 2 through it other than `BASE`'s refusal.
 - **A task that outlives its `time` stops the run.** On the local executor Nextflow kills it; the kill has no exit status
