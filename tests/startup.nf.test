@@ -449,12 +449,14 @@ nextflow_pipeline {
             assert new File(System.getenv('NXF_HOME') ?: '/nonexistent', '.test-home').exists()
             // the run goes on past BASE into the search. HTTP is the recorded cassette (tests/nextflow.config), which has no
             // MMP21: SEARCH exits 1 on the cassette miss (measured: "FileNotFoundError; record it with CHD_CURATOR_HTTP_RECORD",
-            // not a live request), that gene ends, the run does not. So: nothing was refused, and exactly this ran.
-            // the run fails, and only for this reason: the gene's search finds no recorded answer (above), and a failed gene fails the run
+            // not a live request), that gene ends and the run goes on, then exits 1. So: nothing was refused, and exactly this ran.
+            // the run fails, and only for this reason: the gene's search finds no recorded answer (above), and a failed gene
+            // fails the run (RUN_STATUS, which runs only then)
             assert workflow.failed
-            assert text.contains("1 of 1 gene(s) not packaged: MMP21 (SEARCH, content) -- see ${outputDir}/pipeline_info/genes.tsv")
-            assert ran == ['BASE', 'PREFLIGHT', 'SEARCH']
-            assert workflow.trace.failed().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] } == ['SEARCH']
+            assert text.contains("1 of 1 gene(s) failed: MMP21 (SEARCH, content) -- see ${outputDir}/pipeline_info/genes.tsv")
+            assert ran == ['BASE', 'PREFLIGHT', 'RUN_STATUS', 'SEARCH']
+            assert workflow.trace.failed().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort() == ['RUN_STATUS', 'SEARCH']
+            assert new File("$outputDir/pipeline_info/genes.tsv").readLines().drop(1)*.split('\t', -1)*.getAt(0..4) == [['MMP21', 'failed', 'SEARCH', 'content', '1']]
             assert !text.contains("maps to claude_code")
             // the qualified prefix checkSite matches withName selectors against (a constant in the workflow) must be the real one
             assert workflow.trace.tasks().any { it.name.startsWith('CHDATLAS_LITERATURE_PIPELINE:LITERATURE_PIPELINE:BASE (') }
@@ -574,12 +576,14 @@ nextflow_pipeline {
             assert new File(System.getenv('NXF_HOME') ?: '/nonexistent', '.test-home').exists()
             // the run goes on past BASE into the search. HTTP is the recorded cassette (tests/nextflow.config), which has no
             // MMP21: SEARCH exits 1 on the cassette miss (measured: "FileNotFoundError; record it with CHD_CURATOR_HTTP_RECORD",
-            // not a live request), that gene ends, the run does not. So: nothing was refused, and exactly this ran.
-            // the run fails, and only for this reason: the gene's search finds no recorded answer (above), and a failed gene fails the run
+            // not a live request), that gene ends and the run goes on, then exits 1. So: nothing was refused, and exactly this ran.
+            // the run fails, and only for this reason: the gene's search finds no recorded answer (above), and a failed gene
+            // fails the run (RUN_STATUS, which runs only then)
             assert workflow.failed
-            assert text.contains("1 of 1 gene(s) not packaged: MMP21 (SEARCH, content) -- see ${outputDir}/pipeline_info/genes.tsv")
-            assert ran == ['BASE', 'PREFLIGHT', 'SEARCH']
-            assert workflow.trace.failed().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] } == ['SEARCH']
+            assert text.contains("1 of 1 gene(s) failed: MMP21 (SEARCH, content) -- see ${outputDir}/pipeline_info/genes.tsv")
+            assert ran == ['BASE', 'PREFLIGHT', 'RUN_STATUS', 'SEARCH']
+            assert workflow.trace.failed().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort() == ['RUN_STATUS', 'SEARCH']
+            assert new File("$outputDir/pipeline_info/genes.tsv").readLines().drop(1)*.split('\t', -1)*.getAt(0..4) == [['MMP21', 'failed', 'SEARCH', 'content', '1']]
             assert !text.contains("not a defined Nextflow secret")
         }
     }

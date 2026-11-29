@@ -472,12 +472,17 @@ The stop cases above are not covered by a test.
 ### Exit status
 
 The run exits 0 when every samplesheet gene is `packaged` or `nothing to read` (a `packaged` gene with a recorded screen
-failure counts as packaged). It exits non-zero when any gene ends `failed`, with `<n> of <m> gene(s) not packaged: <GENE>
-(<PROCESS>, <kind>), ... -- see <outdir>/pipeline_info/genes.tsv` as its error: one item per failed row of `genes.tsv`,
-so a gene that failed in two processes is listed twice. The check runs once every gene's path has ended, so the genes that
-did finish are published in full, and `genes.tsv` is written whichever way the run exits. A run that already stopped on its own error (exit 2, a
-failed retry) reports that error (the check waits on channels that do not complete in such a run; not measured by a test). So a multi-gene run in which one gene fails reads as failed to automation: `genes.tsv`
-says which gene.
+failure counts as packaged). When any gene ends `failed`, a last task, `RUN_STATUS`, fails the run with exit 1, and its
+error is `<n> of <m> gene(s) failed: <GENE> (<PROCESS>, <kind>), ... -- see <outdir>/pipeline_info/genes.tsv` (`<n>`
+counts the failed genes, `<m>` every samplesheet gene): one item per failed row of `genes.tsv`, so a gene that failed in
+two processes is listed twice. `RUN_STATUS` runs only once every gene's path has ended, and under its own `errorStrategy
+'finish'`, which outranks `conf/base.config`'s (that one ignores exit 1), so the files still being published are published
+in full first (measured with a toy pipeline on 25.10.4: see `modules/local/run_status/main.nf`). The end of the run writes
+`genes.tsv` in this case too. `tests/pipeline.nf.test` measures a run of two genes in which one fails: the run exits 1 with
+that error, `genes.tsv` names the gene, and every file the other gene's `PACKAGE` and `REPORT` wrote is published with the
+same bytes; `tests/startup.nf.test` measures a run whose one gene fails. A run that stops on its own error first (an exit
+2, say) runs no `RUN_STATUS` and reports that error (measured: the `BASE` refusal of `tests/default.nf.test`). Automation
+therefore reads a run with any failed gene as failed, a multi-gene run included; `genes.tsv` says which genes.
 
 ### What `--outdir` already holds
 

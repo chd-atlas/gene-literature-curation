@@ -98,6 +98,7 @@ The check compares four columns, per process: **Process**, the class of **Tier**
 | `PAGE`            | Code                                     | -                 | no      | the review page                                                                                                                                                                    |
 | `PACKAGE`         | Code                                     | -                 | no      | the proposal package                                                                                                                                                               |
 | `REPORT`          | Code                                     | -                 | no      | the run report: per process, what ran and what it cost                                                                                                                             |
+| `RUN_STATUS`      | Code                                     | -                 | no      | runs only when a samplesheet gene ended `failed`, once every gene's path has ended: exits 1 with the message naming them, so the run fails                                         |
 
 <!-- steps:end -->
 
