@@ -344,9 +344,12 @@ in this repository.
      finish](#when-a-gene-does-not-finish)), not exit 1's `content`. A configuration refusal exits 2 and stops the run.
    - The task's own time limit is `cluster_max_hours` plus one hour, set by the module (it drops the `process_single`
      label, whose 4 h `time` would outrank it, and runs on the local executor whatever the site's default is). The task
-     itself gives up on the job after `cluster_max_hours`, cancels it and exits 75, so Nextflow's kill (which has no exit
-     status, 2147483647, and which `conf/base.config` treats as infrastructure that stops the run) is not reached by a job
-     that is merely slow. Queue wait counts toward `cluster_max_hours`.
+     itself gives up on the job after `cluster_max_hours`, cancels it and exits 75, so a job that is merely slow
+     does not reach Nextflow's own kill (which has no exit status, 2147483647, and which `conf/base.config` treats as
+     infrastructure that stops the run), unless a `process.resourceLimits` `time` caps the limit lower: a cap below
+     `cluster_max_hours` plus one hour replaces the task's limit, and the task is then killed at the cap. `conf/test.config`
+     sets such a cap (`time: '1.h'`; under `-profile test` the task printed `task time limit 1h`), so a route-3 run under
+     that profile has a 1 h limit whatever `cluster_max_hours` says. Queue wait counts toward `cluster_max_hours`.
    - A job that reaches a state the poll loop does not treat as waiting (`PENDING`, `RUNNING`, `CONFIGURING`, `COMPLETING`,
      `REQUEUED`, `RESIZING`, `SUSPENDED`), `PREEMPTED` for one, ends the loop; the task then `scancel`s it before it fails.
    - The task's remote folder `<cluster_dir>/<run id>/<gene>/<task hash>/` stays on the cluster; nothing removes it.
