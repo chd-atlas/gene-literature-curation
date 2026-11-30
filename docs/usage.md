@@ -316,7 +316,8 @@ in this repository.
    configuration: see below), and the answers that came back stay in the task folder.
    It needs these params, and refuses to start (exit 2, naming the missing one) without any of the required ones, which are
    all but `cluster_modules`, `cluster_poll_seconds`, `cluster_max_empty_polls` and `cluster_max_hours`. It also refuses a
-   `cluster_max_hours` or `cluster_max_empty_polls` that is not a positive number (exit 2, naming it), and refuses a comma in any value except
+   `cluster_max_hours` that is not a positive number (hours) or a `cluster_max_empty_polls` that is not a positive whole number
+   (exit 2, naming it), and refuses a comma in any value except
    `cluster_sbatch_args` (the values travel in `sbatch --export`, a comma-separated list). A space in `cluster_dir` is not refused:
    the paths the task sends over ssh are shell-quoted and both `rsync` copies run with `-s`, which sends the remote path
    without the cluster's shell reading it (measured by the module test with the fakes, which run the whole task through a
@@ -341,7 +342,7 @@ in this repository.
    small root it ships with the requests (the answers' `rules_digest` is then the digest of the rules that ran).
    If the task is cancelled (Ctrl-C, a Nextflow shutdown) the pipeline asks the cluster to
    `scancel` the job it submitted (the poll's `sleep` runs in the background, so the cancel is served at once: measured with a
-   30 s poll, a TERM about a second into the sleep ended the task in under 10 s). Nextflow's own kill sends TERM to the task's
+   30 s poll, a TERM about a second into the sleep ended the task within the test's 10 s bound). Nextflow's own kill sends TERM to the task's
    launcher, which TERMs the script and then the poll's `sleep`; the cancel is sent also when that `sleep` has already exited
    by the time the script's handler runs (the module test makes that order certain). The task cancels the job too when it has
    not finished `cluster_max_hours` after the submit, when it ends in a state the poll does not wait on (`PREEMPTED`, say), and
@@ -380,8 +381,9 @@ in this repository.
      (`time: '1.h'`; under `-profile test` the task printed `task time limit 1h`), so a route-3 run under that profile has
      a 1 h limit and waits at most 50 minutes (measured by the module test) whatever `cluster_max_hours` says. Queue wait
      counts toward `cluster_max_hours`.
-   - A job that reaches a state the poll loop does not treat as waiting (`PENDING`, `RUNNING`, `CONFIGURING`, `COMPLETING`,
-     `REQUEUED`, `RESIZING`, `SUSPENDED`), `PREEMPTED` for one, ends the loop; the task then `scancel`s it before it fails.
+   - The poll loop waits while the job is `PENDING`, `RUNNING`, `CONFIGURING`, `COMPLETING`, `REQUEUED`, `RESIZING` or
+     `SUSPENDED` (or sacct names no state); any other state ends it. `COMPLETED` ends it with no cancel; a job in any other
+     state that ends the loop (`PREEMPTED`, say) is `scancel`led by the task before it fails.
    - The task's remote folder `<cluster_dir>/<run id>/<gene>/<task hash>/` stays on the cluster; nothing removes it.
 
 **Route 3, measured once** (2026-11-28, Nextflow 25.10.4, curator v0.1.1). The run was `-profile test` (GATA4), with the screen
