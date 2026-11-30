@@ -19,7 +19,6 @@ nextflow_process {
         made.consumeProcessOutput(); made.waitFor()
         assert made.exitValue() == 0
         def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
-        def walk = { String dir -> new File(dir).toPath().with { root -> java.nio.file.Files.walk(root).filter { java.nio.file.Files.isRegularFile(it) }.collect { root.relativize(it).toString() }.sort() } }
         when {
             process {
                 """
