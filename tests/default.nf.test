@@ -378,8 +378,8 @@ nextflow_pipeline {
     }
 
     // `fields` belonged to backfill, which the sheet refuses, so the schema no longer declares it; an undeclared column is
-    // refused by the schema's additionalProperties (not by a message of its own), here with and without a backfill mode.
-    test("a stray fields column is refused at start, whatever the mode, and no process runs") {
+    // refused by the schema's additionalProperties, with nf-schema's own message (one sheet: mode new plus a fields column).
+    test("a stray fields column is refused at start by the schema, and no process runs") {
         when {
             def sheet = { header, row -> def f = new File("$outputDir/in.csv"); f.parentFile.mkdirs(); f.text = "${header}\n${row}\n"; f.toString() }
             def csv = sheet('gene,mode,fields', 'GATA4,new,screened')
@@ -395,7 +395,8 @@ nextflow_pipeline {
             def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
             assert workflow.failed
             assert ran == []
-            assert text.contains("fields")
+            // nf-schema's message for the undeclared column, as printed (measured): it names the column and its value.
+            assert text.contains("Error for field 'fields' (screened): False schema always fails")
         }
     }
 
