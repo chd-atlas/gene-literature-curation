@@ -7,6 +7,10 @@
 // Test sites hold no path and no key (claude_code needs none; CI has no `claude` binary and check-site does not
 // call it). A refused run writes no versions.yml, so nothing here snapshots one.
 // nf-test closures cannot see top-level helpers, so each block carries its own few lines.
+// Hermeticity: the two tests that get past the start-up checks into SEARCH (they name MMP21) stay off the network only because
+// curator's replay-only cassette (`http_cassette`, tests/nextflow.config) answers a request it has not recorded with an error
+// (a cassette miss) instead of a live request. No test here cuts the network any other way, so a curator that fell through to
+// the network on a miss would let these tests reach PubMed.
 
 nextflow_pipeline {
 
