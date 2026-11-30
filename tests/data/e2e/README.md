@@ -14,7 +14,7 @@ and no Nextflow (`run-chain.sh`). The pipeline's whole-run, resume and module te
 | `generate.py` | turns the spec into `cassette/` and `site/` (run with the interpreter chd-curator lives in) |
 | `cassette/` | generated, committed: curator's HTTP cassette (`<sha256>.json` + `.bin` per request) |
 | `site/<scenario>.<GENE>.yaml` | generated, committed: curator site configs on the `fake` backend, answers inline, no path and no key |
-| `site/mixed.yaml`, `site/nothing.yaml` | generated, committed: the two sites that serve both genes in one run (the `mixed` and `nothing` scenarios) |
+| `site/mixed.yaml`, `site/nothing.yaml`, `site/both.yaml` | generated, committed: the three sites that serve both genes in one run (the `mixed`, `nothing` and `both` scenarios) |
 | `check-drift.sh` | regenerates into a temporary folder and requires `cassette/` and `site/` byte-identical |
 | `run-chain.sh <atlas> <work> <gene> [scenario]` | the chain, one gene |
 | `test-chain.sh <atlas> [work parent]` | the drift check, then the chain for both genes and the variants, with assertions |
@@ -46,6 +46,7 @@ and judge's answers, and `nothing.yaml` does the same with NKX2-5's triage answe
 | `escalation` | `escalation.GATA4` | GATA4's check includes one audited `not_human_genetics` exclusion (PMID:92000010), so that class escalates, follow-up requests are written and a second check round runs; triage only, no reading is scripted (the included set differs from `shadow`'s) |
 | `mixed` | `mixed.yaml` (one site for both genes) | both genes' triage answers plus GATA4's readers and judge, each repeated three times. GATA4 runs the whole chain; NKX2-5's readers get GATA4's batch `01` answer and `check-batch` refuses it on all three attempts ("cites PMID:92000001, which is not in batch 01"), so one gene of two fails on content |
 | `nothing` | `nothing.NKX2-5`, `nothing.yaml` (both genes) | NKX2-5's five hits are all excluded (the spec's `nothing_triage` replaces the two included papers' answers), so `texts` reads nothing (exit 0) and `batch` refuses with exit 2 and the stdout line `error: NKX2-5: no paper to read`; no page, no package. `nothing.yaml` is the one site of a run of both genes (GATA4 runs the whole chain); `run-chain.sh` stops at the refusal |
+| `both` | `both.yaml` (one site for both genes) | both genes' triage answers; a reader's or the judge's key shared by both genes lists GATA4's answer and then NKX2-5's, so a gene's request takes the first and, when `check-batch` refuses it (it cites the other gene's PMIDs), its retry takes the second. Both genes run the whole chain to a package (the pipeline's shared-base test) |
 | `broken` | `broken.GATA4`, `broken.NKX2-5` | NKX2-5's extract answer for batch `01` is one `check-batch` refuses (`count_unit: not_a_unit`), three times (the attempt and its two retries), so `ask --role extract` exits 1 (`run-chain.sh` pins the refusal: summary line `failed 1 (01)`, three attempts, and the text `count_unit: 'not_a_unit' is not valid`; any other cause of exit 1 fails the run); GATA4's site is the `shadow` one |
 
 ### GATA4 (18 hits)

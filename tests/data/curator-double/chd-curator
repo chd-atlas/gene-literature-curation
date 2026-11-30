@@ -1,0 +1,31 @@
+#!/bin/sh
+# A stand-in for chd-curator that refuses chosen commands for chosen genes and otherwise runs the real one.
+# The refusals are the lines of fail-rules.txt beside this file: `<command> <gene> <exit status> [<after gene>]`. A call is
+# refused when its first argument is the command and some argument is the gene or a path with the gene as one of its folders.
+# With <after gene>, the refusal waits (at most 120 s) until a call of the same command for that gene has been made, which
+# every call is logged to calls.log beside this file. The real chd-curator is the next one on PATH once this folder is left
+# out of it, so a call the real one makes is never refused.
+here=$(cd "$(dirname "$0")" && pwd)
+echo "$*" >> "$here/calls.log"
+if [ -f "$here/fail-rules.txt" ]; then
+    while read -r command gene code after; do
+        [ "$1" = "$command" ] || continue
+        for arg in "$@"; do
+            case "$arg" in
+                "$gene" | */"$gene"/*)
+                    if [ -n "$after" ]; then
+                        waited=0
+                        while [ "$waited" -lt 120 ] && ! grep -q "^$command .*/$after/" "$here/calls.log"; do
+                            sleep 1
+                            waited=$((waited + 1))
+                        done
+                    fi
+                    echo "chd-curator $command: refused for $gene by the test double" >&2
+                    exit "$code" ;;
+            esac
+        done
+    done < "$here/fail-rules.txt"
+fi
+PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF "$here" | paste -sd: -)
+export PATH
+exec chd-curator "$@"
