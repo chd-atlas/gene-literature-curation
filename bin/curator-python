@@ -4,8 +4,9 @@
 #   curator-python <launcher>
 #
 # Prints the interpreter and exits 0, or prints nothing and exits 1 when none is found. The order:
-#   1. the interpreter line 1 names, when it is executable: `#!/path/to/python...` (pip --user, uv tool), or
-#      `#!/usr/bin/env [options] NAME` with NAME found on PATH, executable and with "python" in its file name;
+#   1. the interpreter line 1 names, when it is executable: `#!/path/to/python...` (pip --user, uv tool) whose file name starts with
+#      "python", or
+#      `#!/usr/bin/env [options] NAME` with NAME found on PATH, executable and a file name starting with "python";
 #   2. otherwise the `python` beside the launcher once links are resolved (`readlink -f`, or the path as given when
 #      that fails), when executable. pip writes `#!/bin/sh` and an `'''exec' <python>` line when the install path is
 #      over 127 bytes, so line 1 names no python there, and a link to a launcher (uv tool) puts the right python
@@ -17,7 +18,7 @@ launcher="${1:-}"
 [[ -n "$launcher" ]] || { echo "usage: curator-python <launcher>" >&2; exit 2; }
 
 first=""
-IFS= read -r first < "$launcher" 2>/dev/null || true
+{ IFS= read -r first < "$launcher"; } 2>/dev/null || true
 py=""
 if [[ "$first" =~ ^#![[:space:]]*([^[:space:]]*/)?env([[:space:]]|$) ]]; then
     # an env shebang names its interpreter in the word after the options, never in the first
@@ -25,12 +26,13 @@ if [[ "$first" =~ ^#![[:space:]]*([^[:space:]]*/)?env([[:space:]]|$) ]]; then
     for word in "${words[@]:1}"; do
         [[ "$word" == -* || "$word" == *=* ]] && continue
         found="$(command -v -- "$word" 2>/dev/null)" || break
-        if [[ -x "$found" && "$(basename "$found")" == *python* ]]; then py="$found"; fi
+        if [[ -x "$found" && "$(basename "$found")" == python* ]]; then py="$found"; fi
         break
     done
-elif [[ "$first" =~ ^#!.*python ]]; then
-    py="${first#\#!}"
-    py="${py%% *}"
+elif [[ "$first" == "#!"* ]]; then
+    read -ra words <<< "${first#\#!}"
+    cand="${words[0]:-}"
+    [[ -n "$cand" && "$(basename -- "$cand")" == python* ]] && py="$cand"
 fi
 if [[ -n "$py" && -x "$py" ]]; then
     printf '%s\n' "$py"
