@@ -83,23 +83,75 @@ nextflow_pipeline {
         }
     }
 
-    // A help request runs no pipeline, so it must leave an earlier run's summary files alone: main.nf skips the deletion of
-    // pipeline_info/genes.tsv and failed_tasks.tsv for --help. Seen to fail with that skip removed from the deletion block.
-    test("a help request deletes no summary file") {
+    // The -work-dir is the third place a run writes besides --outdir and the launch folder, and the one a user sets on the
+    // command line of Nextflow itself, so it is measured end to end: a nested `nextflow run` from a folder outside the atlas,
+    // with --outdir outside it too and only -work-dir inside. This test's own run is a help request.
+    test("a -work-dir inside --atlas is refused at start, naming it, before any process") {
         when {
-            def out = new File("$outputDir/help-out"); def planted = new File(out, 'pipeline_info'); planted.mkdirs()
-            new File(planted, 'genes.tsv').text = 'planted genes\n'
-            new File(planted, 'failed_tasks.tsv').text = 'planted failures\n'
             params {
                 help   = true
-                outdir = "${out}"
+                outdir = "$outputDir/help-out"
             }
         }
         then {
             assert workflow.success
+            def bare = new File("$outputDir/bare-atlas"); bare.mkdirs()
+            def launch = new File("$outputDir/launch"); launch.mkdirs()
+            def work = new File(bare, 'work')
+            def cmd = ['nextflow', 'run', "${projectDir}/main.nf", '-profile', 'test', '-c', "${projectDir}/tests/nextflow.config",
+                       '--atlas', bare.path, '--outdir', "$outputDir/out", '-work-dir', work.path]
+            def p = new ProcessBuilder(cmd*.toString()).directory(launch).redirectErrorStream(true).start()
+            def out = p.inputStream.text; p.waitFor()
+            assert p.exitValue() != 0, out
+            assert out.contains("-work-dir ${work.path} is inside --atlas ${bare.path}: the pipeline never writes the atlas. Give a -work-dir outside it"), out
+            // no task ran. What the atlas holds is the empty work folder Nextflow itself creates before any pipeline code runs
+            // (measured: the refusal comes from main.nf, after that): the pipeline wrote nothing there
+            assert bare.list().toList() == ['work'] && work.list().toList() == []
+            assert !out.contains('PREFLIGHT')
+        }
+    }
+
+    // A help request runs no pipeline, so it must leave an earlier run's summary files alone: main.nf skips the deletion of
+    // pipeline_info/genes.tsv and failed_tasks.tsv for --help and --help_full. `--show_hidden` only widens a help request
+    // (the schema: "only works when --help or --help_full are provided"; measured: given alone it ran the whole pipeline, 131 s),
+    // so it is a help request only beside one of them.
+    [['help'], ['help_full'], ['help', 'show_hidden']].each { flags ->
+        test("a help request (--${flags.join(' --')}) deletes no summary file") {
+            when {
+                def out = new File("$outputDir/help-out"); def planted = new File(out, 'pipeline_info'); planted.mkdirs()
+                new File(planted, 'genes.tsv').text = 'planted genes\n'
+                new File(planted, 'failed_tasks.tsv').text = 'planted failures\n'
+                params {
+                    flags.each { f -> delegate."${f}" = true }
+                    outdir = "${out}"
+                }
+            }
+            then {
+                assert workflow.success
+                assert workflow.trace.tasks().isEmpty()
+                assert new File("$outputDir/help-out/pipeline_info/genes.tsv").text == 'planted genes\n'
+                assert new File("$outputDir/help-out/pipeline_info/failed_tasks.tsv").text == 'planted failures\n'
+            }
+        }
+    }
+
+    // --show_hidden alone is an ordinary run, so the atlas check applies to it: an --outdir inside --atlas is refused, as without it.
+    test("--show_hidden without --help is not a help request: an --outdir inside --atlas is still refused at start") {
+        when {
+            def bare = new File("$outputDir/bare-atlas"); bare.mkdirs()
+            params {
+                show_hidden = true
+                input       = "${projectDir}/assets/samplesheet.csv"
+                atlas       = bare.toString()
+                site_config = "${projectDir}/tests/data/e2e/site/shadow.GATA4.yaml"
+                outdir      = "${bare}/out"
+            }
+        }
+        then {
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert workflow.failed
             assert workflow.trace.tasks().isEmpty()
-            assert new File("$outputDir/help-out/pipeline_info/genes.tsv").text == 'planted genes\n'
-            assert new File("$outputDir/help-out/pipeline_info/failed_tasks.tsv").text == 'planted failures\n'
+            assert text.contains('--outdir ') && text.contains(' is inside --atlas ') && text.contains('the pipeline never writes the atlas. Give a --outdir outside it')
         }
     }
 
@@ -315,6 +367,9 @@ nextflow_pipeline {
             assert new File(System.getenv('NXF_HOME') ?: '/nonexistent', '.test-home').exists()
             assert workflow.failed
             assert ran == []
+            // This pins Nextflow's own wording, not ours: the config is refused by Nextflow before checkSite runs, so checkSite's
+            // "cannot be decided" branch is not reached here (the function tests cover that branch through executorOf). A
+            // Nextflow release that rewords the message fails this line without any change to this pipeline.
             assert text.contains("Unknown executor name")
         }
     }
@@ -488,8 +543,11 @@ nextflow_pipeline {
             assert workflow.trace.failed().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort() == ['RUN_STATUS', 'SEARCH']
             assert new File("$outputDir/pipeline_info/genes.tsv").readLines().drop(1)*.split('\t', -1)*.getAt(0..4) == [['MMP21', 'failed', 'SEARCH', 'content', '1']]
             assert !text.contains("maps to claude_code")
-            // the qualified prefix checkSite matches withName selectors against (a constant in the workflow) must be the real one
-            assert workflow.trace.tasks().any { it.name.startsWith('CHDATLAS_LITERATURE_PIPELINE:LITERATURE_PIPELINE:BASE (') }
+            // the qualified prefix checkSite matches withName selectors against (a constant in the workflow) must be the real one:
+            // read from the workflow's own call, so the test names no second copy of it
+            def qualified = (new File("${projectDir}/workflows/literature-pipeline.nf").text =~ /checkSite\([^\n]*, '([A-Z_:]+)', \{/)[0][1]
+            assert qualified.startsWith('CHDATLAS_LITERATURE_PIPELINE:')
+            assert workflow.trace.tasks().any { it.name.startsWith("${qualified}:BASE (") }
         }
     }
 
