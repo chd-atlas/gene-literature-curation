@@ -44,7 +44,7 @@ GATA4
 | `mode`     | no                     | `new` (the default and the only value). `backfill` is refused: curator's `assemble` needs `--verifier` for a backfill (its blind pass records no `extracted_by`) and the pipeline has no source for that name. `reread` is refused: curator's `batch` does not plan a reread yet.                                                                                                                                  |
 | `start_at` | no                     | `search` (the default) or `batch`. `batch` starts at the reading batches, from a `state` folder. `judge` is not available: fix rounds are not part of this pipeline.                                                                                                                                                                                                                                               |
 | `state`    | with `start_at: batch` | An existing folder that `chd-curator export-state` wrote. Allowed only with `start_at: batch`. It is checked at start (the run stops before any gene work, naming the row and what differs): it holds exactly one gene folder under `local/literature/runs`, for this gene, and that folder holds the run folder named by `--run_id`; and it comes from a checkout at the same base as `--atlas` (next paragraph). |
-| `fields`   | never                  | Reserved for `mode: backfill`, which is refused, so a row that gives `fields` is refused too.                                                                                                                                                                                                                                                                                                                      |
+| `fields`   | never                  | There is no `fields` column: it belonged to `mode: backfill`, which is refused, so the schema declares no `fields` and refuses a sheet that has one.                                                                                                                                                                                                                                                               |
 
 **Start-up refusals the table does not name.** The run is also refused at start for: an empty samplesheet (it needs at least one
 gene); an `--input` path that does not match `^\S+\.csv$` (no space, ending in `.csv`); a Nextflow secrets store that cannot be
@@ -417,8 +417,9 @@ succeeded in 2 m 5 s (Nextflow's own summary) and wrote the files listed in [the
 nf-schema plugin unless `NXF_OFFLINE` is set and the plugin cached. The site names no `key_env`, so the run uses no secret: the scratch home of `tests/with-test-home.sh` defines dummy ones, and an earlier run against a home that defined none completed the same way (27 tasks succeeded, exit 0). **Without
 `CHD_ATLAS_ROOT`** the run stops at start, before any process, with `Missing required parameter(s): atlas`.
 
-A site holds the scripted answers of one gene (the `mixed` and `nothing` scenarios have one site for two genes), so the
-profile runs one gene; `tests/data/e2e/README.md` lists the other scenarios.
+A site holds the scripted answers of one gene, and `-profile test` uses the one-gene `shadow.GATA4` site, so the profile
+runs one gene. The `mixed`, `nothing` and `both` scenarios have one site that serves both genes; they are not run by the profile.
+`tests/data/e2e/README.md` lists the scenarios.
 
 The scripted fake backend counts as a qualified model in curator's register (a synthetic `reference` entry), so
 `--triage_shadow auto` does **not** shadow the screen here: the test profile and the whole-pipeline tests run the non-shadow
@@ -479,8 +480,8 @@ every other status `infrastructure`), **not the cause**:
   - **A shadowed screen that fails keeps its gene.** In shadow the check decides every hit, so when the screen task fails
     with exit 1 or 75 the gene goes on with no screen answers and the check decides every hit; out of shadow the gene is
     dropped. `genes.tsv` lists the gene as `packaged` with one row naming the process (`TRIAGE_SCREEN`), its `kind`, `exit`
-    and `work_dir`, and the log warns `packaged without their screen's answers: ...`. The report has no screen answers
-    for that gene, so `qualify triage` has none to score. Measured with the cluster fakes and an ssh that cannot make the
+    and `work_dir`, and the log warns `packaged without their screen's answers: ...`. The triage record has no screen answers
+    file, so `qualify triage` has none to score. Measured with the cluster fakes and an ssh that cannot make the
     remote folder (exit 75) on the shadow GATA4 site: the gene is packaged, the run exits 0, `genes.tsv` has the one
     `packaged` row, and the triage record has no screen answers file. What a `-resume` does with such a gene is not measured.
 

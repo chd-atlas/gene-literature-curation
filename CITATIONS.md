@@ -30,7 +30,7 @@ by processes labelled `network`.
 
 - [OpenAlex](https://docs.openalex.org): the open-access locations of a paper. Called by `TEXTS`.
   Its documentation page (<https://docs.openalex.org>) loads its text with scripts, so no citation request could be read
-  from it and none is reproduced here; check its site for one.
+  from it. None is reproduced here; check its site for one.
 
 - [VariantValidator](https://variantvalidator.org): the normalisation of the variants a paper reports. Called by `PLACE`.
 
