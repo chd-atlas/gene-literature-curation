@@ -8,7 +8,7 @@ process TEXTS {
     container "${params.curator_container}"
 
     input:
-    tuple val(meta), path(state, stageAs: 'state_in')   // the state after TRIAGE, or [] for a backfill (the atlas's own files)
+    tuple val(meta), path(state, stageAs: 'state_in')   // the state after TRIAGE, or [] for a backfill (the atlas's own files; only this module's tests run one, the samplesheet refuses it)
     val atlas                      // the absolute atlas path, never staged
 
     output:

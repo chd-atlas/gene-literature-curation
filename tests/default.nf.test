@@ -377,6 +377,28 @@ nextflow_pipeline {
         }
     }
 
+    // `fields` belonged to backfill, which the sheet refuses, so the schema no longer declares it; an undeclared column is
+    // refused by the schema's additionalProperties (not by a message of its own), here with and without a backfill mode.
+    test("a stray fields column is refused at start, whatever the mode, and no process runs") {
+        when {
+            def sheet = { header, row -> def f = new File("$outputDir/in.csv"); f.parentFile.mkdirs(); f.text = "${header}\n${row}\n"; f.toString() }
+            def csv = sheet('gene,mode,fields', 'GATA4,new,screened')
+            params {
+                input       = csv
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = "${projectDir}/tests/data/site/fake.yaml"
+                outdir = "$outputDir"
+            }
+        }
+        then {
+            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert workflow.failed
+            assert ran == []
+            assert text.contains("fields")
+        }
+    }
+
     test("an alias and its approved symbol in one samplesheet are refused as one gene") {
         when {
             def sheet = { header, row -> def f = new File("$outputDir/in.csv"); f.parentFile.mkdirs(); f.text = "${header}\n${row}\n"; f.toString() }

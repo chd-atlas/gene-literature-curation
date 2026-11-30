@@ -20,6 +20,7 @@ process BATCH {
 
     script:
     // The extract and the blind-read rows of a batch are identical, so one file serves both roles.
+    // `--fields` serves a backfill, which only this module's tests reach: the samplesheet refuses `mode: backfill` and a `fields` column.
     def fields = meta.mode == 'backfill' ? " --fields '${meta.fields}'" : ''
     def budget = params.batch_budget_kb ? " --budget-kb ${params.batch_budget_kb as int}" : ''
     """
