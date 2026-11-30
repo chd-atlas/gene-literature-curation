@@ -15,7 +15,7 @@ nextflow_process {
     // but the screen, so a process that passed it would fail.
     test("answers every request, an unrecorded hit as an error row, and never asks with --shadow") {
         def dir = File.createTempDir()
-        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path, 'replay'].execute()   // replay: no state is read here, so the two state builds are skipped
         prep.waitFor()
         assert prep.exitValue() == 0
         when {
@@ -52,7 +52,7 @@ nextflow_process {
     test("task.ext.prefix names the answers file") {
         config "./prefix.config"
         def dir = File.createTempDir()
-        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path, 'replay'].execute()   // replay: no state is read here, so the two state builds are skipped
         prep.waitFor()
         assert prep.exitValue() == 0
         when {

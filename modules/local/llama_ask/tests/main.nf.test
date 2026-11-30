@@ -14,7 +14,7 @@ nextflow_process {
 
     test("answers every request through the server and writes the local-usage sidecar") {
         def dir = File.createTempDir()
-        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path, 'replay'].execute()   // replay: no state is read here, so the two state builds are skipped
         prep.waitFor()
         assert prep.exitValue() == 0
         def gguf = new File(dir, 'model.gguf'); gguf.text = ''
@@ -61,7 +61,7 @@ nextflow_process {
 
     test("a server that exits at once fails the task with exit 75 and names the server") {
         def dir = File.createTempDir()
-        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path, 'replay'].execute()   // replay: no state is read here, so the two state builds are skipped
         prep.waitFor()
         assert prep.exitValue() == 0
         def gguf = new File(dir, 'model.gguf'); gguf.text = ''
@@ -90,7 +90,7 @@ nextflow_process {
     test("a run without params.local_model_file is refused with exit 2, naming it") {
         def dir = File.createTempDir()
         def gguf = new File(dir, 'model.gguf'); gguf.text = ''
-        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path, 'replay'].execute()   // replay: no state is read here, so the two state builds are skipped
         prep.waitFor()
         assert prep.exitValue() == 0
         when {

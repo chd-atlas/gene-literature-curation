@@ -15,7 +15,7 @@ nextflow_process {
     // back as an error row (the combine step sends it on) while the process still succeeds.
     test("answers every request, an unrecorded hit as an error row, and ask is not told to shadow") {
         def dir = File.createTempDir()
-        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path, 'replay'].execute()   // replay: no state is read here, so the two state builds are skipped
         prep.waitFor()
         assert prep.exitValue() == 0
         when {
@@ -49,7 +49,7 @@ nextflow_process {
 
     test("a shadowed screen is asked with --shadow") {
         def dir = File.createTempDir()
-        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path, 'replay'].execute()   // replay: no state is read here, so the two state builds are skipped
         prep.waitFor()
         assert prep.exitValue() == 0
         when {
