@@ -317,8 +317,10 @@ in this repository.
    It needs these params, and refuses to start (exit 2, naming the missing one) without any of the required ones, which are
    all but `cluster_modules`, `cluster_poll_seconds`, `cluster_max_empty_polls` and `cluster_max_hours`. It also refuses a
    `cluster_max_hours` or `cluster_max_empty_polls` that is not a positive number (exit 2, naming it), and refuses a comma in any value except
-   `cluster_sbatch_args` (the values travel in `sbatch --export`, a comma-separated list), and a space in `cluster_dir` breaks the
-   rsync remote path (not refused):
+   `cluster_sbatch_args` (the values travel in `sbatch --export`, a comma-separated list). A space in `cluster_dir` is not refused:
+   the paths the task sends over ssh are shell-quoted and both `rsync` copies run with `-s`, which sends the remote path
+   without the cluster's shell reading it (measured by the module test with the fakes, which run the whole task through a
+   `cluster_dir` holding a space; not measured against a real ssh server):
 
    | param                     | what it is                                                                                                 |
    | ------------------------- | ---------------------------------------------------------------------------------------------------------- |

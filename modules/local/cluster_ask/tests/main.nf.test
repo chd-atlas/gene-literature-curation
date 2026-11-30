@@ -74,7 +74,7 @@ nextflow_process {
             assert log.findAll { it.startsWith('sacct') }.every { it.contains('[-n]') && it.contains('[-X]') && it.contains('[-P]') && it.contains('[State]') }
             assert log.count { it.startsWith('rsync') } == 2
             // the requests are staged as a link: rsync must send what it points at, not the link
-            assert log.find { it.startsWith('rsync') }.startsWith('rsync [-aL]')
+            assert log.find { it.startsWith('rsync') }.startsWith('rsync [-s] [-aL]')
             // nothing names a host or a path of this repository; only the params' values and the one host
             assert new File(p.cluster_dir, '.fake/hosts.log').readLines().toSet() == ['host=testcluster'] as Set
             assert !log.any { it.contains("${projectDir}/modules") || it.contains("${projectDir}/conf") }
@@ -476,6 +476,47 @@ nextflow_process {
             // the TERM was served by the trap (one scancel), not by the failed-job branch after the copy (which would be a second)
             assert new File(dir, 'cluster/.fake/argv.log').readLines().count { it == 'scancel [7001]' } == 1
             assert !process.errorReport.substring(process.errorReport.indexOf('Command error:')).contains('ended in state FAILED')
+        }
+    }
+
+    // A space in cluster_dir. rsync's remote path is not interpreted by the cluster's shell when `-s` (--protect-args, a
+    // name since rsync 3.2.4: --secluded-args) is given, so the path reaches the remote side as one argument whatever
+    // rsync's version. (Backslash-quoting it, as the ssh commands' paths are, was measured with rsync 3.2.7 to arrive as
+    // `a\\\ b`, a literal backslash: wrong on an rsync that already escapes the path itself.) The fake rsync receives the
+    // remote path as one argument, as a real one does.
+    test("a space in cluster_dir reaches both rsync copies as one argument, with -s, and the task completes") {
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        new File(dir, 'model.gguf').text = ''
+        def cdir = "${dir}/a cluster"
+        when {
+            params {
+                cluster_host         = 'testcluster'
+                cluster_dir          = cdir
+                cluster_sbatch_args  = '--partition=p1 --cpus-per-task=2'
+                cluster_curator      = ['bash', '-c', 'command -v chd-curator'].execute().text.trim()
+                cluster_llama_server = "${projectDir}/tests/data/fakes/llama-server"
+                cluster_model_file   = "${dir}/model.gguf"
+                cluster_poll_seconds = 0.1
+            }
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/requests/triage-screen.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file("${projectDir}/tests/data/site/llama.yaml")
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.success
+            assert new File(process.out.answers[0][1]).readLines().size() == 3
+            def rsyncs = new File(cdir, '.fake/argv.log').readLines().findAll { it.startsWith('rsync') }
+            assert rsyncs.size() == 2
+            assert rsyncs.every { it.startsWith('rsync [-s] [-a') }
+            assert rsyncs.every { it.contains("[testcluster:${cdir}/r1/TBX5/") }
         }
     }
 

@@ -127,7 +127,10 @@ process CLUSTER_ASK {
     trap 'cancel; exit 130' INT
 
     ssh_ "mkdir -p -- \$(q "\$FOLDER")" || fail "ssh \$HOST: cannot create \$FOLDER"
-    rsync -aL -- root ${sq(requests)} cluster-site.yaml "\$HOST:\$FOLDER/" || fail "rsync to \$HOST:\$FOLDER failed"
+    # rsync -s (--protect-args; --secluded-args since 3.2.4) hands the remote path over without the cluster's shell reading
+    # it, so a space in cluster_dir is one path; quoting it with q(), as the ssh paths are, arrives with a literal backslash
+    # on an rsync that already escapes it (3.2.7, measured).
+    rsync -s -aL -- root ${sq(requests)} cluster-site.yaml "\$HOST:\$FOLDER/" || fail "rsync to \$HOST:\$FOLDER failed"
 
     EXPORT="ALL,ASK_SITE=\$FOLDER/cluster-site.yaml,ASK_ROLE=triage-screen"
     EXPORT="\$EXPORT,MODEL_FILE=\$MODEL_FILE,CHD_CURATOR=\$REMOTE_CURATOR"
@@ -173,7 +176,7 @@ process CLUSTER_ASK {
     done
 
     # The traps stay until the job is settled: a TERM during the copy back must still cancel a job that has not COMPLETED.
-    rsync -a "\$HOST:\$FOLDER/\$ANSWERS" "\$HOST:\$FOLDER/\$ANSWERS.local-usage.json" "\$HOST:\$FOLDER/job.log" . || true
+    rsync -s -a "\$HOST:\$FOLDER/\$ANSWERS" "\$HOST:\$FOLDER/\$ANSWERS.local-usage.json" "\$HOST:\$FOLDER/job.log" . || true
     if [ "\$STATE" != COMPLETED ]; then
         # a state the poll does not wait on (PREEMPTED, say) may still be a live job
         cancel
