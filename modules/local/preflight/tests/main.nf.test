@@ -66,6 +66,11 @@ nextflow_process {
             }
         }
         then {
+            // the precondition: this test needs RXRA to stay outside the gate. If the pinned atlas ever publishes it, the
+            // process succeeds and this says why, instead of an assertion about an exit status.
+            if (process.success) {
+                assert false, 'RXRA is now published at the pinned atlas: pick another unpublished symbol'
+            }
             assert process.failed
             assert process.errorReport.contains('terminated with an error exit status (2)')
             assert process.errorReport.contains('gene RXRA: not published in the atlas')
