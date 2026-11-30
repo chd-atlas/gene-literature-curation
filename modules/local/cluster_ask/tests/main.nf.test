@@ -200,6 +200,78 @@ nextflow_process {
         }
     }
 
+    // A `process.resourceLimits` time (conf/test.config caps it at 1 h) replaces the task's own limit, and Nextflow kills the
+    // task at that limit. The task keeps ten minutes of it for the copy back and the cancel, so it waits for the job at most
+    // min(cluster_max_hours, the task's limit - 10 min): here min(24 h, 1 h - 10 min) = 50 min.
+    test("a process time cap of 1 h shortens the wait to 50 minutes and the task prints the limit it uses") {
+        config "./short-time.config"
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        new File(dir, 'model.gguf').text = ''
+        when {
+            params {
+                cluster_host         = 'testcluster'
+                cluster_dir          = "${dir}/cluster"
+                cluster_sbatch_args  = '--partition=p1 --cpus-per-task=2'
+                cluster_curator      = ['bash', '-c', 'command -v chd-curator'].execute().text.trim()
+                cluster_llama_server = "${projectDir}/tests/data/fakes/llama-server"
+                cluster_model_file   = "${dir}/model.gguf"
+                cluster_poll_seconds = 0.1
+                cluster_max_hours    = 24
+            }
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/requests/triage-screen.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file("${projectDir}/tests/data/site/llama.yaml")
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.success
+            def err = new File(new File(process.out.answers[0][1]).parentFile, '.command.err').text
+            assert err.contains('CLUSTER_ASK: waits at most 50 min for job 7001; task time limit 1h')
+        }
+    }
+
+    test("a process time cap under ten minutes is refused with exit 2, naming both values, before anything reaches ssh") {
+        config "./tiny-time.config"
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        new File(dir, 'model.gguf').text = ''
+        when {
+            params {
+                cluster_host         = 'testcluster'
+                cluster_dir          = "${dir}/cluster"
+                cluster_sbatch_args  = '--partition=p1 --cpus-per-task=2'
+                cluster_curator      = ['bash', '-c', 'command -v chd-curator'].execute().text.trim()
+                cluster_llama_server = "${projectDir}/tests/data/fakes/llama-server"
+                cluster_model_file   = "${dir}/model.gguf"
+                cluster_poll_seconds = 0.1
+                cluster_max_hours    = 24
+            }
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/requests/triage-screen.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file("${projectDir}/tests/data/site/llama.yaml")
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.failed
+            assert process.errorReport.contains('Command exit status:\n  2')
+            assert process.errorReport.contains("the task's time limit (300 s) is too short for a cluster job: it keeps 600 s for the copy back and the cancel, and params.cluster_max_hours is 24 h")
+            assert !new File(dir, 'cluster/.fake/argv.log').exists()
+        }
+    }
+
     // Every guard of the task, each by one scripted failure of a fake (tests/data/fakes: the files named in
     // `files` go in <cluster_dir>/.fake/). Each case asserts the exit status and the message naming its cause.
     def answersName = 'TBX5.triage-screen.answers.jsonl'

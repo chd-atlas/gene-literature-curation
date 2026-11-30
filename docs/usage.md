@@ -370,10 +370,14 @@ in this repository.
      label, whose 4 h `time` would outrank it, and runs on the local executor whatever the site's default is). The task
      itself gives up on the job after `cluster_max_hours`, cancels it and exits 75, so a job that is merely slow
      does not reach Nextflow's own kill (which has no exit status, 2147483647, and which `conf/base.config` treats as
-     infrastructure that stops the run), unless a `process.resourceLimits` `time` caps the limit lower: a cap below
-     `cluster_max_hours` plus one hour replaces the task's limit, and the task is then killed at the cap. `conf/test.config`
-     sets such a cap (`time: '1.h'`; under `-profile test` the task printed `task time limit 1h`), so a route-3 run under
-     that profile has a 1 h limit whatever `cluster_max_hours` says. Queue wait counts toward `cluster_max_hours`.
+     infrastructure that stops the run). A `process.resourceLimits` `time` below `cluster_max_hours` plus one hour replaces
+     the task's limit, and Nextflow kills the task at that cap, so the task then waits for the job at most the cap less ten
+     minutes (kept for the copy back and the cancel): `min(cluster_max_hours, the task's time limit - 10 min)`. Its
+     `waits at most ... for job` line prints the wait it uses, and it exits 2 before anything reaches ssh when that is not
+     positive (a cap of ten minutes or less), naming the cap and `cluster_max_hours`. `conf/test.config` sets such a cap
+     (`time: '1.h'`; under `-profile test` the task printed `task time limit 1h`), so a route-3 run under that profile has
+     a 1 h limit and waits at most 50 minutes (measured by the module test) whatever `cluster_max_hours` says. Queue wait
+     counts toward `cluster_max_hours`.
    - A job that reaches a state the poll loop does not treat as waiting (`PENDING`, `RUNNING`, `CONFIGURING`, `COMPLETING`,
      `REQUEUED`, `RESIZING`, `SUSPENDED`), `PREEMPTED` for one, ends the loop; the task then `scancel`s it before it fails.
    - The task's remote folder `<cluster_dir>/<run id>/<gene>/<task hash>/` stays on the cluster; nothing removes it.

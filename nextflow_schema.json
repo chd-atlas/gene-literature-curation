@@ -207,7 +207,7 @@
                     "type": "number",
                     "exclusiveMinimum": 0,
                     "default": 24,
-                    "description": "Route 3: the longest, in hours, the task waits for the job after submitting it; after that it cancels the job and fails. The task's own time limit is this plus one hour.",
+                    "description": "Route 3: the longest, in hours, the task waits for the job after submitting it; after that it cancels the job and fails. The task's own time limit is this plus one hour, unless process.resourceLimits caps it lower; the task then waits at most that cap less ten minutes.",
                     "fa_icon": "fas fa-server",
                     "hidden": true
                 }

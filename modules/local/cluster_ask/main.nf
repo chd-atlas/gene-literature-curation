@@ -1,5 +1,17 @@
 include { sq } from '../shell_quote'
 
+// a number of seconds as the largest whole unit: "24 h", "50 min", "4 s"
+def spanLabel(long n) {
+    n % 3600 == 0 ? "${n.intdiv(3600)} h" : n % 60 == 0 ? "${n.intdiv(60)} min" : "${n} s"
+}
+
+// params.cluster_max_hours as a number of hours, or null when it is not a positive number: the one reading of it, used by
+// the task's `time` and by its own checks.
+def clusterMaxHours(p) {
+    def v = p.cluster_max_hours
+    v != null && v.toString().isNumber() && v.toString().toDouble() > 0 ? v.toString().toDouble() : null
+}
+
 process CLUSTER_ASK {
     tag "${meta.gene}"
     label 'cluster_ssh'   // the task only talks to the cluster
@@ -8,12 +20,13 @@ process CLUSTER_ASK {
     // No `process_single` label: conf/base.config gives that label's `time` (4 h), which would outrank a directive
     // here and kill a task that is still waiting for its job. The task's own limit is the longest it waits for the
     // job (params.cluster_max_hours) plus an hour, so Nextflow does not stop it before the script abandons the job, unless
-    // a `process.resourceLimits` time caps that limit lower (conf/test.config caps it at 1 h); and it runs on the local
+    // a `process.resourceLimits` time caps that limit lower (conf/test.config caps it at 1 h): the script then waits for
+    // the job at most that limit less ten minutes, which it keeps for the copy back and the cancel. It runs on the local
     // executor whatever a site's generic `process.executor` is, because it only talks to the cluster.
     executor 'local'
     cpus 1
     memory 1.GB
-    time { "${Math.round(((params.cluster_max_hours.toString().isNumber() ? params.cluster_max_hours.toString().toDouble() : 24) * 3600) + 3600)}s" }
+    time { "${Math.round(((clusterMaxHours(params) ?: 24) * 3600) + 3600)}s" }
 
     // No container: the task needs the host's ssh and rsync (and its ssh agent and config), and the
     // site's ssh alias, so it runs outside one, with chd-curator on PATH.
@@ -40,13 +53,22 @@ process CLUSTER_ASK {
     def comma = (needed - ['cluster_sbatch_args'] + ['cluster_modules']).find { x -> params[x] != null && params[x].toString().contains(',') }
     def answers = "${prefix}.answers.jsonl"
     def rules = "${atlas}/curator/curator-rules.md"
-    def hoursOk = params.cluster_max_hours != null && params.cluster_max_hours.toString().isNumber() && params.cluster_max_hours.toString().toDouble() > 0
+    def hours = clusterMaxHours(params)
+    def hoursOk = hours != null
     def pollsOk = params.cluster_max_empty_polls != null && params.cluster_max_empty_polls.toString().isInteger() && params.cluster_max_empty_polls.toString().toInteger() > 0
-    def maxSeconds = hoursOk ? Math.round(params.cluster_max_hours.toString().toDouble() * 3600) : 0
+    // The wait ends ten minutes before the task's own time limit (which a process.resourceLimits time may have lowered), so
+    // that the copy back and the cancel still happen before Nextflow kills the task.
+    def keepSeconds = 600L
+    def paramSeconds = hoursOk ? Math.round(hours * 3600) : 0L
+    def limitSeconds = task.time.toSeconds()
+    def maxSeconds = Math.min(paramSeconds, limitSeconds - keepSeconds)
+    def capped = hoursOk && maxSeconds < paramSeconds
+    def waitWhy = capped ? "the task's time limit less ten minutes" : 'params.cluster_max_hours'
     def refusal = missing ? "echo 'CLUSTER_ASK: params.${missing} is not set' >&2; exit 2"
                 : comma ? "echo 'CLUSTER_ASK: params.${comma} must not contain a comma' >&2; exit 2"
                 : !hoursOk ? "echo 'CLUSTER_ASK: params.cluster_max_hours must be a positive number' >&2; exit 2"
                 : !pollsOk ? "echo 'CLUSTER_ASK: params.cluster_max_empty_polls must be a positive whole number' >&2; exit 2"
+                : maxSeconds <= 0 ? "echo \"CLUSTER_ASK: the task's time limit (${limitSeconds} s) is too short for a cluster job: it keeps ${keepSeconds} s for the copy back and the cancel, and params.cluster_max_hours is ${spanLabel(paramSeconds)}\" >&2; exit 2"
                 : ''
     """
     ${refusal}
@@ -124,7 +146,7 @@ process CLUSTER_ASK {
     JOB="\${JOB%%;*}"
     case "\$JOB" in ''|*[!0-9]*) fail "sbatch on \$HOST printed no job id (got: \$JOB)" ;; esac
     echo "CLUSTER_ASK: submitted job \$JOB on \$HOST, folder \$FOLDER" >&2
-    echo "CLUSTER_ASK: waits at most ${params.cluster_max_hours} h for job \$JOB; task time limit ${task.time}" >&2
+    echo "CLUSTER_ASK: waits at most ${spanLabel(maxSeconds)} for job \$JOB; task time limit ${task.time}" >&2
     DEADLINE=\$((SECONDS + MAX_SECONDS))
 
     # Poll until the job reaches a state that is not waiting or running. sacct can fail (ssh down) or answer nothing
@@ -139,7 +161,7 @@ process CLUSTER_ASK {
         [ "\$EMPTY" -ge "\$MAX_EMPTY" ] && abandon "job \$JOB: sacct on \$HOST returned no state \$EMPTY times in a row"
         case "\$STATE" in
             ''|PENDING|RUNNING|CONFIGURING|COMPLETING|REQUEUED|RESIZING|SUSPENDED)
-                [ "\$SECONDS" -ge "\$DEADLINE" ] && abandon "job \$JOB: not finished after params.cluster_max_hours (${params.cluster_max_hours} h)"
+                [ "\$SECONDS" -ge "\$DEADLINE" ] && abandon "job \$JOB: not finished after ${waitWhy} (${spanLabel(maxSeconds)})"
                 # in the background so a TERM or INT is served at once, not when the sleep returns
                 sleep "\$POLL" &
                 SLEEPER=\$!
