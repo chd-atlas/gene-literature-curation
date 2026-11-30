@@ -121,7 +121,7 @@ The full reference is [docs/usage.md](docs/usage.md); the files a run writes are
 
 > [!IMPORTANT]
 > **What passes start-up today, for a site with real models: a native run under the local executor, with no container engine.** The register that
-> curator v0.1.1 ships (`src/chd_curator/workflow/qualification.yaml`) holds no `pass` entry for any role. For the four
+> curator v0.1.2 ships (`src/chd_curator/workflow/qualification.yaml`) holds no `pass` entry for any role. For the four
 > capable roles (`triage-check`, `extract`, `blind-read`, `judge`) it holds only `reference` entries, all for `claude_code`
 > models, and the pipeline refuses, at start, a `claude_code` role under a container engine or under any executor but
 > `local`. The triage screen has only `fail` entries, so it always runs shadowed. So a site that wants real models in the
@@ -218,7 +218,7 @@ each answer maps to once the capable roles hold `pass` entries, which a model ea
   executor and queue settings come from there and not from this repository.
 - **Containers.** `-profile singularity` or `-profile apptainer`. Both bind the atlas read-only and the answer cache
   read-write. The images are pinned by digest and pulled from GHCR. The packages are public (measured 2026-11-28T15:16:52Z,
-  with no credentials: an anonymous token was granted and the v0.1.1 manifests answered HTTP 200 at the pinned digests), but
+  with no credentials: an anonymous token was granted and the v0.1.1 manifests answered HTTP 200 at the digests pinned then; the v0.1.2 digests now pinned were measured to pull anonymously by the release's controller, 2026-11-30), but
   the one container run measured (CI, Docker, at commit c0f551f) used the test's own site, `tests/data/site/fake.yaml`, which
   scripts no answers. It ran PREFLIGHT through the last triage combine in containers, then stopped at `TRIAGE_APPLY` (exit 1:
   every hit still awaited the check), exactly as the same inputs stop natively. No container has run past triage, so container

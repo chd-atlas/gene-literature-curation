@@ -11,7 +11,7 @@ as the pipeline would write it, the run's evidence, the texts it read, a review 
 the atlas: the package is integrated with `chd-curator integrate`, then reviewed and applied there with the atlas's own
 commands. The README has the flow diagram and the step table.
 
-**What passes start-up today, for a site with real models, is a native run under the local executor.** Curator v0.1.1's
+**What passes start-up today, for a site with real models, is a native run under the local executor.** Curator v0.1.2's
 register holds no `pass` entry for any role; for the four capable roles it holds only `reference` entries, all for
 `claude_code` models, and the pipeline refuses a `claude_code` role under a container engine or a non-local executor
 (below). Every container and scheduler command on this page is therefore for a site whose capable roles hold `pass`
@@ -85,7 +85,7 @@ never commit it: it holds no key, only `key_env`, the name of the environment va
 refuses the common shapes of a pasted secret, but cannot prove a file holds none. The roles, in run order, are
 `triage-screen`, `triage-check`, `extract`, `blind-read` and `judge`; `extract` and `blind-read` must be different models.
 
-Every fact in this table comes from curator's README and `chd-curator ask --help` at v0.1.1:
+Every fact in this table comes from curator's README and `chd-curator ask --help` at v0.1.2:
 
 | Backend `kind`   | What it is                                                                                                       | Secret                                                                                                                                           | Needs a register entry?                                                                                      |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
@@ -221,8 +221,8 @@ command line or in a `-params-file`, never in a `-c` config file.
 
 | Parameter                   | Default                                                   | Description                                                                                                                 |
 | --------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `--curator_container`       | `ghcr.io/chd-atlas/curator@sha256:e0c74bec…923e80f`       | The curator image every process but `LLAMA_ASK`, `CLUSTER_ASK` and `RUN_STATUS` runs in, pinned by digest (curator v0.1.1). |
-| `--curator_llama_container` | `ghcr.io/chd-atlas/curator-llama@sha256:d6a3b51e…a622950` | The curator image with the llama.cpp server a local triage screen runs in, pinned by digest (curator v0.1.1).               |
+| `--curator_container`       | `ghcr.io/chd-atlas/curator@sha256:91527e53…aeeaee4`       | The curator image every process but `LLAMA_ASK`, `CLUSTER_ASK` and `RUN_STATUS` runs in, pinned by digest (curator v0.1.2). |
+| `--curator_llama_container` | `ghcr.io/chd-atlas/curator-llama@sha256:f39ca9a0…59eb111` | The curator image with the llama.cpp server a local triage screen runs in, pinned by digest (curator v0.1.2).               |
 
 ### Local model options (hidden)
 
@@ -353,7 +353,7 @@ Without an engine profile the processes run natively and expect `chd-curator` on
 
 **State of the images, as measured.** At 2026-11-28T15:16:52Z, with no credentials, an anonymous token was granted for both
 GHCR packages (`curator` and `curator-llama`), and `GET /v2/chd-atlas/<image>/manifests/<tag>` answered HTTP 200 for the
-v0.1.1 tags with a `docker-content-digest` equal to the pins above: the packages are public. **Not measured: a
+v0.1.1 tags with a `docker-content-digest` equal to the pins then; the release's controller measured the v0.1.2 digests now pinned to pull anonymously (2026-11-30): the packages are public. **Not measured: a
 `singularity pull` or an `apptainer pull`, or a Singularity or Apptainer run of this pipeline.** The one container run measured
 (CI, Docker, at commit c0f551f, on GitHub's ubuntu runner, inside the nf-test test of `tests/default.nf.test` that runs
 `-profile test,docker`) used the test's own site, `tests/data/site/fake.yaml`, which scripts no answers. It ran PREFLIGHT
@@ -361,7 +361,7 @@ through the last triage combine in containers, then stopped at `TRIAGE_APPLY` (e
 error is ignored, so GATA4 was not packaged), exactly as the same inputs stop natively (measured natively on 25.10.4, with the
 same process sequence). No container has run past triage, so container runs stay unsupported. The Nextflow run itself
 completed; only the gene did not. What the other tests measure is a native run: `chd-curator` installed non-editable on
-the `PATH`, as in `.github/actions/native-env`. The images' digests are those of curator v0.1.1; each image is labelled with
+the `PATH`, as in `.github/actions/native-env`. The images' digests are those of curator v0.1.2; each image is labelled with
 the atlas commit it pins, which the pipeline does not run, because it always runs the atlas it is given from `--atlas`
 (`PYTHONPATH=<atlas>/src`).
 
@@ -539,7 +539,7 @@ The cause is in the task's work folder, whose path `genes.tsv` gives: read its `
   read, and curator's `batch` says so with exit 2 and the line `error: <GENE>: no paper to read`; only the `BATCH`
   process recognises that line. The gene is finished as `nothing to read`: **nothing failed**, the run goes on and exits
   0 unless another gene failed, and the gene's triage decisions are published under `<outdir>/<GENE>/` (with its `triage/` record). It gets **no package, no review page and no
-  report**, because curator v0.1.1's `review-page` refuses a run that only triaged. The owner reads such a gene's triage
+  report**, because curator v0.1.2's `review-page` refuses a run that only triaged. The owner reads such a gene's triage
   decisions in the published `curation/literature/<GENE>.yaml`, and they reach no `chd-curator integrate`. Any other exit
   2 from `BATCH` still stops the run.
 

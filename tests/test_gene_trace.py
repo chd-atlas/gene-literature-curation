@@ -45,7 +45,7 @@ class GeneTrace(unittest.TestCase):
         self.assertEqual(run(HEAD + row("EXTRACT", "NKX2-5:01", "-"))[0], 3)
         self.assertEqual(run(None)[0], 3)
 
-    # The four shapes below are what curator v0.1.1 (3e9c7b9) `report._read_trace` (chd_curator/report.py:194-234) accepts
+    # The four shapes below are what curator v0.1.2 (1d97e0d) `report._read_trace` (chd_curator/report.py:194-234) accepts
     # for the rows it keeps: it reads the file with splitlines() (so a trailing \r is gone), resolves a column with
     # header.index() (the first of a repeated name), refuses a row with fewer cells than the header, and strips cpus and
     # realtime before parsing them. Outcomes are literals; bin/gene-trace must not exit 0 on a trace curator refuses, nor 3

@@ -3,7 +3,7 @@
 #   tests/ci-shard.sh <shard>      run that shard's test files under tests/with-test-home.sh
 #   tests/ci-shard.sh --list       the shard names, one per line (CI builds its matrix from this)
 #   tests/ci-shard.sh --covers     fail unless every *.nf.test file nf-test would run is in exactly one shard
-# Needs on PATH for a run: nextflow, nf-test, chd-curator (v0.1.1); CHD_ATLAS_ROOT names the atlas checkout.
+# Needs on PATH for a run: nextflow, nf-test, chd-curator (v0.1.2); CHD_ATLAS_ROOT names the atlas checkout.
 # A shard fails when nf-test fails, when it reports no `Executed N tests` line, when N is 0, or when N is
 # fewer than the `test(` declarations in the shard's files: a shard cannot pass while running nothing.
 set -euo pipefail

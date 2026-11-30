@@ -351,7 +351,7 @@ nextflow_pipeline {
             assert workflow.failed
             assert ran == []
             // the whole refusal, as assets/schema_input.json words it
-            assert text.contains("column 'mode' must be 'new': 'backfill' is not available (assemble needs --verifier for a backfill, because its blind pass records no extracted_by, and the pipeline has no source for that name yet) and 'reread' is not available (curator v0.1.1's batch cannot plan a reread yet)")
+            assert text.contains("column 'mode' must be 'new': 'backfill' is not available (assemble needs --verifier for a backfill, because its blind pass records no extracted_by, and the pipeline has no source for that name yet) and 'reread' is not available (curator v0.1.2's batch cannot plan a reread yet)")
         }
     }
 

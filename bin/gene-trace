@@ -9,7 +9,7 @@
 # parts like `1m 2.5s`): Nextflow wrote `-` for a COMPLETED task in one CI run, and curator refuses it (exit 2). The row is
 # not dropped with the rest kept: a partial sum is a guess, so the caller reports the wall time as not measured. Exit 4 too
 # for a kept row with fewer cells than the header (curator refuses it). Exit 2: usage.
-# It reads a trace as curator v0.1.1 `report._read_trace` does: a trailing \r on a line is dropped, a column name repeated in
+# It reads a trace as curator v0.1.2 `report._read_trace` does: a trailing \r on a line is dropped, a column name repeated in
 # the header means its first column, and the process and status cells, cpus and realtime are matched after stripping the spaces around them.
 #
 #   gene-trace <trace file> <gene> <out>
