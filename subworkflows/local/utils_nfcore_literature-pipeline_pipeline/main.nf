@@ -499,8 +499,9 @@ def secretDefined(name) {
 def selectorMatches(pattern, values) {
     def negated = pattern.startsWith('!')
     def regex   = negated ? pattern.substring(1) : pattern
-    // `any` over the simple and the qualified name together: for a `!` selector over both it errs towards refusing a claude_code
-    // role (the safe direction), never towards letting one through
+    // `values` is a process's labels for a withLabel selector, and one name (the simple or the qualified, each its own step in
+    // executorOf) for a withName selector, so `any` only ranges over several values for labels: a `!a` selector is not applied to a
+    // process labelled a and b (the measured Nextflow behaviour above)
     def hit     = values.any { x -> x ==~ regex }
     return negated ? !hit : hit
 }
