@@ -490,7 +490,7 @@ every other status `infrastructure`), **not the cause**:
 - **Exit 75 is infrastructure, and treated like exit 1.** The task's gene is dropped, the run goes on, and the failure is
   recorded with `kind` `infrastructure` (the cluster, ssh, the job, the model server or a service the task calls failed,
   which says nothing about the gene). Two sources: curator's own status for an outage, and the pipeline's own mapping.
-  Curator v0.1.2 exits 75 (read from its README and code) when PubMed is
+  Curator v0.1.2 exits 75 (read from its README and code; measured for `SEARCH` only: see below) when PubMed is
   unreachable or answers HTTP 429 or 5xx in `search` (`SEARCH`), `texts` (`TEXTS`, its PubMed step), `merge` (`MERGE`, when it adds a
   Publication), `triage-requests` (`TRIAGE_REQUESTS`) and `abstracts` and `add-publication` (which the pipeline does not run);
   when VariantValidator is unreachable or answers HTTP 429 or 5xx in `normalise` (`PLACE`); and in `ask`, when `--allow-errors` is not
@@ -498,7 +498,10 @@ every other status `infrastructure`), **not the cause**:
   or 5xx, a `claude_code` call timing out or reporting an API error of 429, 5xx or a failed connection), or when the
   preflight's `claude --version` times out (with or without `--allow-errors`). One error row that is not transient makes it exit 1. The pipeline maps
   `CLUSTER_ASK`'s ssh, rsync, sbatch and job-state failures, and `LLAMA_ASK`'s exit 1 from `serve-and-ask.sh`, to 75 (below);
-  a 75 that curator itself exits passes through both unchanged.
+  a 75 that curator itself exits passes through both unchanged (measured: `LLAMA_ASK` with a curator double that exits 75, `CLUSTER_ASK` with a fake
+  `sacct` reporting 75:0). Measured by `tests/pipeline.nf.test`: with GATA4's search answered by HTTP 503 from a copy of the test cassette, `SEARCH`
+  exits 75, `genes.tsv` lists GATA4 as `failed` at `SEARCH` with `kind` `infrastructure` and exit 75, no later process runs for it, and
+  the run exits 1; the same test failed at curator 3e9c7b9 (`SEARCH` exit 1, `content`).
   Every exit other than 1 and 75 that is not retried stops the run.
 - **Exit 2 stops the whole run**, whatever its cause, with the one exception below, and is recorded `infrastructure`. Curator
   uses exit 2 for usage and configuration problems (an unqualified model, a bad argument), but also for a content refusal in
