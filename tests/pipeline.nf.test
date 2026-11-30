@@ -506,7 +506,8 @@ nextflow_pipeline {
 
     // And a task that exits 2 through the same strategy stops the whole run, not only its own gene: NKX2-5's COMPARE exits 2 (the
     // double's rule, once GATA4's COMPARE has started), recorded as infrastructure, and GATA4, which had only just reached COMPARE,
-    // never gets a package. With exit 2 ignored like exits 1 and 75 (measured: the mutant in conf/base.config) GATA4 would be packaged.
+    // never gets a package. This rests on timing: GATA4 has several processes left (many seconds) when NKX2-5's COMPARE refuses, and the
+    // test assumes the stop lands first. With exit 2 ignored like exits 1 and 75 (measured: the mutant in conf/base.config) GATA4 would be packaged.
     test("a task that exits 2 stops the whole run: recorded as infrastructure, the other gene is not packaged") {
         config "./curator-double.config"
         when {
