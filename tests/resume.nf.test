@@ -185,11 +185,17 @@ nextflow_pipeline {
             assert record.text == ''
             record.text = 'chd-curator 0.0.0\n'
             record.setReadable(false, false)
-            def (code5, out5) = resume([])
-            record.setReadable(true, false)
-            assert code5 == 1, out5
-            assert out5.contains('this -resume cannot read pipeline_info/curator_version.txt in its --outdir (java.nio.file.AccessDeniedException), so it cannot check which curator its cached tasks came from'), out5
-            assert record.text == 'chd-curator 0.0.0\n'
+            // File permissions do not bind the superuser: when the file is still readable after the chmod (a root CI container) run 5
+            // cannot exist, so it is skipped rather than failed
+            if (java.nio.file.Files.isReadable(record.toPath())) {
+                record.setReadable(true, false)
+            } else {
+                def (code5, out5) = resume([])
+                record.setReadable(true, false)
+                assert code5 == 1, out5
+                assert out5.contains('this -resume cannot read pipeline_info/curator_version.txt in its --outdir (java.nio.file.AccessDeniedException), so it cannot check which curator its cached tasks came from'), out5
+                assert record.text == 'chd-curator 0.0.0\n'
+            }
             assert new File("$outputDir/NKX2-5/package.json").exists()
             assert !new File("$outputDir/superseded").exists()
         }
