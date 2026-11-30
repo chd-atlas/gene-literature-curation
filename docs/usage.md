@@ -481,15 +481,24 @@ every other status `infrastructure`), **not the cause**:
 
 - **Exit 1 drops that gene** (a shadowed screen excepted: see the last bullet). Its tasks stop, the other genes go on, and the run finishes. The failure is appended to
   `<outdir>/pipeline_info/failed_tasks.tsv`, named in the log, and listed in `<outdir>/pipeline_info/genes.tsv` as `failed`
-  with `kind` `content`. **Every exit 1 is classed `content`**, whatever its cause. Curator's own convention gives exit 1 to
-  more than content: a PubMed or VariantValidator outage, an unreachable model gateway after its retries (not for the two triage roles: see the last bullet below), a file that cannot
-  be read. A missing file under `set -e` exits 1 as well. So an
-  outage drops the gene as `content` and the run goes on. (`CLUSTER_ASK`'s ssh, rsync, sbatch and job-state failures, a
-  job's refusal of its configuration excepted, and `LLAMA_ASK`'s exit 1 from `serve-and-ask.sh` exit 75 instead: see the
-  `llama` and `cluster` bullets below.)
+  with `kind` `content`. **Every exit 1 is classed `content`**, whatever its cause, and curator's exit 1 is still more than
+  content in two places: a request that has an error row for a reason other than an exhausted transient error (a refused
+  answer, a context overflow), and a file that cannot be read. A missing file under `set -e` exits 1 as well. `TRIAGE_APPLY`'s
+  "N hit(s) still await the check" is exit 1 and so `content`: a hit is owed when the check was never run on it, was
+  unreachable or returned an answer curator refused, and the row does not say which, so curator cannot tell an outage from
+  content there. (Since curator v0.1.2 a PubMed or VariantValidator outage is not exit 1: see the next bullet.)
 - **Exit 75 is infrastructure, and treated like exit 1.** The task's gene is dropped, the run goes on, and the failure is
-  recorded with `kind` `infrastructure` (the cluster, ssh, the job or the model server failed, which says nothing about the
-  gene).
+  recorded with `kind` `infrastructure` (the cluster, ssh, the job, the model server or a service the task calls failed,
+  which says nothing about the gene). Two sources: curator's own status for an outage, and the pipeline's own mapping.
+  Curator v0.1.2 exits 75 (read from its README and code) when PubMed is
+  unreachable or answers HTTP 429 or 5xx in `search` (`SEARCH`), `texts` (`TEXTS`, its PubMed step), `merge` (`MERGE`, when it adds a
+  Publication), `triage-requests` (`TRIAGE_REQUESTS`) and `abstracts` and `add-publication` (which the pipeline does not run);
+  when VariantValidator is unreachable or answers HTTP 429 or 5xx in `normalise` (`PLACE`); and in `ask`, when `--allow-errors` is not
+  given (`EXTRACT`, `BLIND_READ` and `JUDGE`) and every error row is an exhausted transient error (a backend unreachable, HTTP 429
+  or 5xx, a `claude_code` call timing out or reporting an API error of 429, 5xx or a failed connection), or when the
+  preflight's `claude --version` times out (with or without `--allow-errors`). One error row that is not transient makes it exit 1. The pipeline maps
+  `CLUSTER_ASK`'s ssh, rsync, sbatch and job-state failures, and `LLAMA_ASK`'s exit 1 from `serve-and-ask.sh`, to 75 (below);
+  a 75 that curator itself exits passes through both unchanged.
   Every exit other than 1 and 75 that is not retried stops the run.
 - **Exit 2 stops the whole run**, whatever its cause, with the one exception below, and is recorded `infrastructure`. Curator
   uses exit 2 for usage and configuration problems (an unqualified model, a bad argument), but also for a content refusal in
@@ -519,7 +528,7 @@ every other status `infrastructure`), **not the cause**:
   - On the `llama` route (`LLAMA_ASK`) a server that exits before it is healthy, or is not healthy in time, is a failed
     task: `serve-and-ask.sh` exits 1, and `LLAMA_ASK` turns that 1 into 75 (its module test measures a server that exits
     before it is healthy). The same 1, and so 75, comes from `serve-and-ask.sh` finding no free port and from `ask` meeting
-    an `OSError` (read from curator v0.1.1, not measured). A server that dies after it became healthy is not a failed task:
+    an `OSError` (read from curator v0.1.2, not measured). A server that dies after it became healthy is not a failed task:
     `ask` writes an error row for each request it did not answer, and the task succeeds (measured with the stub server: 2
     rows answered, 1 error row, task successful); the check then decides those hits, as after an `ask` route outage. Its
     other failures keep their codes (2 for a bad argument). What follows for a failed task is the shadow bullet's, below.

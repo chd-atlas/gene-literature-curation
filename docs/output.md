@@ -221,7 +221,7 @@ the run exits 0. See [When a gene does not finish](usage.md#when-a-gene-does-not
       so curator's `batch` has no paper to plan, and the gene has no package. Its process is `BATCH`, and its other
       columns are `-`.
     - A `failed` gene has one row per failed process: `kind` follows the exit status, not what caused it: `content` (the process exited 1: the gene was dropped and the
-      rest of the run went on; a PubMed or gateway outage exits 1 too) or `infrastructure` (exit 75, which drops the gene like exit 1, or anything else, which stops the run;
+      rest of the run went on; a curator outage no longer exits 1, since v0.1.2) or `infrastructure` (exit 75, which drops the gene like exit 1: curator's status for an outage, the pipeline's for a cluster or local-server failure, or anything else, which stops the run;
       curator's `merge` and `assemble` exit 2 for a content refusal of one gene, which is recorded here), `exit` the exit status and `work_dir` the task's folder. A gene the run never finished
       (it stopped first) is `failed` with `-` for the process and `infrastructure`.
     - A gene is `packaged` once its `PACKAGE` has emitted, so a stop after that (a `REPORT` that exits 2, say) still lists it

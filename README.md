@@ -53,7 +53,7 @@ ends. By that grouping (read from `subworkflows/local/finish/main.nf`, not cover
 publishes no package at all, and `-resume` recovers (see [docs/usage.md](docs/usage.md#when-a-gene-does-not-finish)). A gene whose task exits 1 or 75 is dropped and the run goes on with the
 others, and a run in which a gene failed then exits 1 (its last task, `RUN_STATUS`, fails it); a task that exits 2 stops
 the run (see [docs/usage.md](docs/usage.md#when-a-gene-does-not-finish) for what each status can mean: a curator-side
-outage exits 1; a cluster or ssh failure, or a local server that does not become healthy, 75; and a content refusal in
+outage (PubMed, VariantValidator, or an `ask` whose every failed request was an exhausted transient error) exits 75, as does a cluster or ssh failure or a local server that does not become healthy; and a content refusal in
 `merge` or `assemble` 2).
 
 ## Steps
