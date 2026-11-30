@@ -73,5 +73,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/native-env
+      - name: Test spec_tool.py's package check (curator's interpreter, which holds ruamel)
+        run: |
+          "$(dirname "$(command -v chd-curator)")/python" -m unittest -v tests/test_spec_tool.py
       - name: Run test-chain.sh (the drift check, then both genes and the variants)
         run: tests/data/e2e/test-chain.sh "$CHD_ATLAS_ROOT" "$RUNNER_TEMP/e2e"

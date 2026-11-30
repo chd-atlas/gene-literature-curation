@@ -1,5 +1,5 @@
 """Tests for tests/data/e2e/spec_tool.py `package`. Run with chd-curator's interpreter (it holds ruamel):
-`<chd-curator's python> -m unittest tests/test_spec_tool.py`. Skipped where ruamel.yaml is missing. Every file is a synthetic fixture."""
+`<chd-curator's python> -m unittest tests/test_spec_tool.py`. Skipped where ruamel.yaml is missing; CI runs it in the e2e-chain job, where curator's interpreter has it. Every file is a synthetic fixture."""
 import json
 import subprocess
 import sys
