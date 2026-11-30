@@ -448,9 +448,12 @@ every other status `infrastructure`), **not the cause**:
   decision): one gene's bad batch stops every gene's run. `BASE` passes curator's own status through, so its refusal (an
   interrupted `integrate`'s leftover folders, say) stops the run too, with curator's message in the task's `.command.err`.
 - **The codes nf-core retries** (out of memory, killed by a signal: 104, 130-145 and 175-177) are retried once. A retry that
-  fails stops the run, unless it exits 1 or 75 (the gene is dropped). Any other exit stops the run. The retry path is **not measured
-  by a test**: no test sends one of those codes through this strategy (`CLUSTER_ASK`'s cancel test exits 143 under a test-only
-  `terminate`), and no test makes a task exit with 2 through it other than `BASE`'s refusal.
+  fails stops the run, unless it exits 1 or 75 (the gene is dropped). Any other exit stops the run. Measured by
+  `tests/pipeline.nf.test`: a `REPORT` task that exits 143 once (a `chd-curator` double refuses its first call) is resubmitted
+  once, the second attempt completes, the gene is `packaged` and `failed_tasks.tsv` records nothing; and a task that exits 2
+  (`COMPARE`, for one gene of two) stops the whole run, is recorded `infrastructure`, and the other gene is not packaged. A
+  retry that itself fails is **not measured** (read from the code); `CLUSTER_ASK`'s cancel test exits 143 under a test-only
+  `terminate`, so it does not go through this strategy.
 - **A task that outlives its `time` stops the run.** On the local executor Nextflow kills it; the kill has no exit status
   (2147483647), which the strategy treats as infrastructure and `terminate`s, with no retry. Measured with a 3 s limit on
   25.10.4; it holds for any local task, a long `claude_code` reader included, so size `time` for the model processes.

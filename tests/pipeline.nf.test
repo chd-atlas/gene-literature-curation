@@ -468,6 +468,75 @@ nextflow_pipeline {
         }
     }
 
+    // The error strategy of conf/base.config, through a whole run (no test config overrides it): a task that exits 143 once (a
+    // killed task, one of the codes it retries) is resubmitted once, and the gene goes on to its package. The double refuses the first
+    // `report` call for GATA4 with 143 and runs the real command afterwards. A retried task is not a failure: no failed_tasks.tsv row.
+    test("a task killed once (exit 143) is retried once and the gene is packaged, with no failure recorded") {
+        config "./curator-double.config"
+        when {
+            def RULES = 'report GATA4 143 once\n'
+            // a chd-curator double first on PATH (tests/curator-double.config) that refuses the rules above and runs the real one otherwise
+            def made = ['bash', "${projectDir}/tests/data/curator-double/install.sh", "$launchDir/curator-double", RULES]*.toString().execute()
+            made.consumeProcessOutput(); made.waitFor()
+            assert made.exitValue() == 0
+            def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene\nGATA4\n"
+            params {
+                input           = sheet.toString()
+                atlas           = System.getenv('CHD_ATLAS_ROOT')
+                site_config     = "${projectDir}/tests/data/e2e/site/shadow.GATA4.yaml"
+                reviewer        = 'Synthetic Test Reviewer'
+                run_id          = 'r1'
+                run_on          = '2026-01-15'
+                batch_budget_kb = 1
+                http_cassette   = "${projectDir}/tests/data/e2e/cassette"
+                outdir          = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.success
+            def rows = new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> def c = l.split('\t', -1); [name: c[3].replaceAll(/ \(.*/, '').tokenize(':')[-1], status: c[4], exit: c[5]] }
+            assert rows.findAll { it.name == 'REPORT' }.collect { [it.status, it.exit] } == [['FAILED', '143'], ['COMPLETED', '0']]
+            assert new File("$outputDir/pipeline_info/genes.tsv").readLines()*.split('\t', -1)*.toList() == [
+                ['gene', 'status', 'process', 'kind', 'exit', 'work_dir'], ['GATA4', 'packaged', '-', '-', '-', '-']]
+            def failed = new File("$outputDir/pipeline_info/failed_tasks.tsv")
+            assert !failed.exists() || failed.readLines().findAll { it.trim() }.isEmpty()
+            assert new File("$outputDir/GATA4/package.json").isFile()
+        }
+    }
+
+    // And a task that exits 2 through the same strategy stops the whole run, not only its own gene: NKX2-5's COMPARE exits 2 (the
+    // double's rule, once GATA4's COMPARE has started), recorded as infrastructure, and GATA4, which had only just reached COMPARE,
+    // never gets a package. With exit 2 ignored like exits 1 and 75 (measured: the mutant in conf/base.config) GATA4 would be packaged.
+    test("a task that exits 2 stops the whole run: recorded as infrastructure, the other gene is not packaged") {
+        config "./curator-double.config"
+        when {
+            def RULES = 'compare NKX2-5 2 GATA4\n'
+            // a chd-curator double first on PATH (tests/curator-double.config) that refuses the rules above and runs the real one otherwise
+            def made = ['bash', "${projectDir}/tests/data/curator-double/install.sh", "$launchDir/curator-double", RULES]*.toString().execute()
+            made.consumeProcessOutput(); made.waitFor()
+            assert made.exitValue() == 0
+            def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene\nGATA4\nNKX2-5\n"
+            params {
+                allow_multi_gene_runs = true
+                input           = sheet.toString()
+                atlas           = System.getenv('CHD_ATLAS_ROOT')
+                site_config     = "${projectDir}/tests/data/e2e/site/both.yaml"
+                reviewer        = 'Synthetic Test Reviewer'
+                run_id          = 'r1'
+                run_on          = '2026-01-15'
+                batch_budget_kb = 1
+                http_cassette   = "${projectDir}/tests/data/e2e/cassette"
+                outdir          = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.failed
+            def failed = new File("$outputDir/pipeline_info/failed_tasks.tsv").readLines().findAll { it.trim() }.collect { it.split('\t', -1).toList() }
+            assert failed.collect { it[0..3] } == [['NKX2-5', 'COMPARE', '2', 'infrastructure']]
+            assert !new File("$outputDir/GATA4/package.json").exists() && !new File("$outputDir/NKX2-5/package.json").exists()
+        }
+    }
+
     // One gene has nothing to read and the other fails (its COMPARE exits 1, the double's rule): the run exits 1, and the count is of
     // the genes that failed out of the sheet, so the nothing-to-read gene is neither in the numerator nor taken out of the denominator.
     test("a gene with nothing to read beside a failed gene: the run exits 1 and counts 1 of 2 failed") {
