@@ -284,7 +284,7 @@ nextflow_process {
          msgs: ["job 7001 COMPLETED but ${answersName}.local-usage.json did not come back"]],
         [name: 'an answers file with fewer rows than requests', files: ['after-run': 'head -n 2 "$ANS" > "$ANS.t"; mv "$ANS.t" "$ANS"'], exit: 75,
          msgs: ["job 7001: ${answersName} has 2 rows for 3 requests"]],
-        [name: 'answers fetched back that the job did not write (a stale file from an earlier try)', exit: 75,
+        [name: 'a stale answers file from an earlier try, fetched back though the job wrote none', exit: 75,
          files: ['sbatch_noop': '', 'states': 'COMPLETED\n',
                  'after-rsync-up': """printf '{"key":"a"}\\n{"key":"b"}\\n{"key":"c"}\\n' > "\$DEST/${answersName}"; echo '{"cpus":1,"seconds":1,"job_id":null}' > "\$DEST/${answersName}.local-usage.json" """],
          msgs: ["job 7001 COMPLETED but ${answersName} did not come back"]],
@@ -297,16 +297,20 @@ nextflow_process {
          msgs: ['job 7001: sacct on testcluster failed 5 times in a row'], has: ['scancel [7001]'], sacct: 5],
         [name: 'a sacct that returns no state, bounded by params.cluster_max_empty_polls', files: ['states': 'EMPTY\n'], exit: 75, maxEmpty: 3,
          msgs: ['job 7001: sacct on testcluster returned no state 3 times in a row'], has: ['scancel [7001]'], sacct: 3],
-        [name: 'a task cancelled while the job runs asks the cluster to scancel it', files: ['states': 'KILLTASK\nCOMPLETED\n'], exit: 143,
+        [name: 'a task cancelled while its job runs (it asks the cluster to scancel the job)', files: ['states': 'KILLTASK\nCOMPLETED\n'], exit: 143,
          msgs: ['asked testcluster to cancel job 7001'], has: ['scancel [7001]']],
-        [name: 'a job PREEMPTED (a state the poll does not wait on) is cancelled before the task', files: ['states': 'PREEMPTED\n'], exit: 75,
+        [name: 'a job that ends PREEMPTED, a state the poll does not wait on (it is cancelled first)', files: ['states': 'PREEMPTED\n'], exit: 75,
          msgs: ['job 7001 ended in state PREEMPTED'], has: ['scancel [7001]']],
-        [name: 'a job not finished after params.cluster_max_hours is cancelled', files: ['states': 'PENDING\n'], exit: 75, maxHours: 0.001,
+        [name: 'a job still running after params.cluster_max_hours (it is cancelled first)', files: ['states': 'PENDING\n'], exit: 75, maxHours: 0.001,
          msgs: ['not finished after params.cluster_max_hours'], has: ['scancel [7001]']],
         [name: 'a job that ends FAILED with exit code 1:0 (only a 2 is a refusal)', files: ['states': 'FAILED\n', 'exitcode': '1:0\n'], exit: 75,
          msgs: ['job 7001 ended in state FAILED (folder testcluster:'], has: ['scancel [7001]', 'sacct [-j] [7001] [-n] [-X] [-P] [-o] [ExitCode]']],
-        [name: 'a stale job.log from an earlier try is removed before the submit (the clearing rm names it)', files: ['sbatch_exit': '3'], exit: 75,
+        [name: 'a failing sbatch, after the clearing rm named a stale job.log from an earlier try', files: ['sbatch_exit': '3'], exit: 75,
          msgs: ['sbatch on testcluster failed'], rmNames: 'job.log'],
+        // `shopt -s nullglob`: with no answers file fetched, `*.answers.jsonl` expands to nothing; without it the message would
+        // name the pattern itself as a file that came back
+        [name: 'a job that ends TIMEOUT with no answers file fetched back', files: ['sbatch_noop': '', 'states': 'TIMEOUT\n'], exit: 75,
+         msgs: ['job 7001 ended in state TIMEOUT (folder testcluster:'], nothingFetched: true],
         [name: 'a failed rsync to the cluster', files: ['rsync_fail': ''], exit: 75, msgs: ['rsync to testcluster:'], lacks: ['sbatch', 'scancel']],
         [name: 'an ssh that cannot create the remote folder', files: ['ssh_fail': 'mkdir'], exit: 75, msgs: ['cannot create'], lacks: ['rsync', 'sbatch']],
         [name: 'an ssh that cannot clear earlier answers', files: ['ssh_fail': 'rm'], exit: 75, msgs: ['cannot clear earlier answers'], lacks: ['sbatch']],
@@ -349,6 +353,8 @@ nextflow_process {
                 (c.has ?: []).each { h -> assert log.any { it.contains(h) } }
                 (c.lacks ?: []).each { l -> assert !log.any { it.startsWith(l) } }
                 if (c.rmNames) assert log.any { it.startsWith('ssh') && it.contains('rm -f --') && it.contains(c.rmNames) }
+                // the task's own stderr is the last section of the report (the script above it names the pattern)
+                if (c.nothingFetched) assert process.errorReport.substring(process.errorReport.indexOf('Command error:')).readLines().find { it.contains('answers fetched:') } =~ /answers fetched:\s*$/
                 if (c.sacct) assert log.count { it.startsWith('sacct') } == c.sacct
             }
         }
