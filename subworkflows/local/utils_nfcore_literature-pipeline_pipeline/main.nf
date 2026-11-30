@@ -85,6 +85,8 @@ workflow PIPELINE_INITIALISATION {
     //
 
     // One row per gene: [ meta(gene, mode, fields, start_at), state folder or null ].
+    // `fields` is always null from a samplesheet (the schema has no such column); BATCH reads meta.fields only for mode
+    // backfill, which the sheet refuses, and its module tests set it directly.
     // Every rule the schema can express is refused here, before any process runs.
     ch_samplesheet = channel
         .fromList(samplesheetToList(input, "${projectDir}/assets/schema_input.json"))
