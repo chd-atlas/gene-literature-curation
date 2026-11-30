@@ -110,7 +110,8 @@ process CLUSTER_ASK {
     "\$PY" -m chd_curator.jobs site "\$SITE" triage-screen http://127.0.0.1/v1 cluster-site.yaml || fail "cannot write the one-role site from \$SITE" 2
 
     # A job id exists only after the submit; until then there is nothing to cancel. The traps are installed first, so a TERM
-    # or INT from here to the end of the poll is served (they are removed after the poll, below). A TERM or INT also ends
+    # or INT from here to the end of the copy back is served (they are removed after the cancel of an unfinished job, or
+    # when the job COMPLETED, below). A TERM or INT also ends
     # the poll's sleep (below), not only the next sacct.
     JOB=""
     SLEEPER=""
@@ -170,12 +171,13 @@ process CLUSTER_ASK {
             *) break ;;
         esac
     done
-    trap - TERM INT
 
+    # The traps stay until the job is settled: a TERM during the copy back must still cancel a job that has not COMPLETED.
     rsync -a "\$HOST:\$FOLDER/\$ANSWERS" "\$HOST:\$FOLDER/\$ANSWERS.local-usage.json" "\$HOST:\$FOLDER/job.log" . || true
     if [ "\$STATE" != COMPLETED ]; then
         # a state the poll does not wait on (PREEMPTED, say) may still be a live job
         cancel
+        trap - TERM INT
         [ -f job.log ] && { echo "--- last lines of job.log ---" >&2; tail -n 20 job.log >&2; }
         # The job's own scripts (cluster-ask.sbatch, serve-and-ask.sh, chd-curator ask) exit 2 for an argument or a
         # configuration they refuse (serve-and-ask.sh refusing the site's server_args, say), which sacct reports as the
@@ -189,6 +191,7 @@ process CLUSTER_ASK {
         fi
         fail "job \$JOB ended in state \$STATE (folder \$HOST:\$FOLDER); answers fetched: \$(printf '%s ' *.answers.jsonl)"
     fi
+    trap - TERM INT
     [ -s "\$ANSWERS" ] || fail "job \$JOB COMPLETED but \$ANSWERS did not come back from \$HOST:\$FOLDER"
     [ -s "\$ANSWERS.local-usage.json" ] || fail "job \$JOB COMPLETED but \$ANSWERS.local-usage.json did not come back"
     # chd-curator ask writes one answers row per request, an error row included (its documented contract), so a

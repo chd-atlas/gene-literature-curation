@@ -438,6 +438,47 @@ nextflow_process {
         }
     }
 
+    // A TERM that arrives while the answers are being copied back, after the poll saw the job end FAILED: the job is still to
+    // be cancelled (a state the poll does not wait on may be a live job), so the trap must outlive the poll. The fake sacct
+    // reports FAILED; the fake rsync (rsync_down_term) TERMs the script, then sleeps 2 s, so the TERM lands inside the copy.
+    test("a TERM during the copy back of a job that ended FAILED still cancels the job, once") {
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        new File(dir, 'model.gguf').text = ''
+        def fake = new File(dir, 'cluster/.fake'); fake.mkdirs()
+        new File(fake, 'states').text = 'FAILED\n'
+        new File(fake, 'exitcode').text = '1:0\n'
+        new File(fake, 'rsync_down_term').text = '2\n'
+        when {
+            params {
+                cluster_host         = 'testcluster'
+                cluster_dir          = "${dir}/cluster"
+                cluster_sbatch_args  = '--partition=p1 --cpus-per-task=2'
+                cluster_curator      = ['bash', '-c', 'command -v chd-curator'].execute().text.trim()
+                cluster_llama_server = "${projectDir}/tests/data/fakes/llama-server"
+                cluster_model_file   = "${dir}/model.gguf"
+                cluster_poll_seconds = 0.1
+            }
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/requests/triage-screen.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file("${projectDir}/tests/data/site/llama.yaml")
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.failed
+            assert process.errorReport.contains('Command exit status:\n  143')
+            // the TERM was served by the trap (one scancel), not by the failed-job branch after the copy (which would be a second)
+            assert new File(dir, 'cluster/.fake/argv.log').readLines().count { it == 'scancel [7001]' } == 1
+            assert !process.errorReport.substring(process.errorReport.indexOf('Command error:')).contains('ended in state FAILED')
+        }
+    }
+
     // The task's own checks do not read the site's server_args (curator's one-role site copies the role as it is), so a site
     // without `--load-mode none` is refused inside the job, by the real serve-and-ask.sh, with exit 2: the job ends FAILED with
     // sacct's ExitCode 2:0 (the fake reports the job script's status), and the task must stop the run as its own refusals do.

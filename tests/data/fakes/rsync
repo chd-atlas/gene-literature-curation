@@ -4,6 +4,9 @@
 #   rsync_fail        every copy TO the cluster exits 23 and copies nothing
 #   rsync_down_fail   every copy FROM the cluster (destination `.`) exits 23 and copies nothing
 #   after-rsync-up    a bash snippet run after a copy to the cluster, with $DEST the remote folder
+#   rsync_down_term   a copy FROM the cluster first sends TERM to the task's .command.sh (the outermost ancestor whose
+#                     command line names it, as the fake sacct's KILLTASK does: never run a test by hand from a shell
+#                     whose command line names .command.sh), then sleeps for the number of seconds in the file, then copies
 set -u
 : "${FAKE_CLUSTER:?FAKE_CLUSTER: the folder standing in for the cluster}"
 dir="$FAKE_CLUSTER/.fake"
@@ -20,6 +23,15 @@ for a in "$@"; do
 done
 last="${args[${#args[@]}-1]}"
 if [[ "$last" == . ]]; then
+  if [[ -s "$dir/rsync_down_term" ]]; then
+    pid=$PPID; target=""
+    while [[ "$pid" -gt 1 ]]; do
+      if tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q '\.command\.sh'; then target="$pid"; fi
+      pid="$(ps -o ppid= -p "$pid" | tr -d ' ')"
+    done
+    [[ -n "$target" ]] && kill -TERM "$target"
+    sleep "$(cat "$dir/rsync_down_term")"
+  fi
   [[ -e "$dir/rsync_down_fail" ]] && { echo "rsync: fake failure (down)" >&2; exit 23; }
 else
   [[ -e "$dir/rsync_fail" ]] && { echo "rsync: fake failure (up)" >&2; exit 23; }
