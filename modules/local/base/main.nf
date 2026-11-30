@@ -22,9 +22,7 @@ process BASE {
     export CHD_ATLAS_SRC=${sq(atlas + '/src')}
 
     CURATOR="\$(command -v chd-curator)"
-    SHEBANG="\$(head -n 1 "\$CURATOR" | sed 's/^#!//')"
-    set -- \$SHEBANG
-    case "\$1" in */env) PY="\$2" ;; *) PY="\$1" ;; esac
+    PY="\$(curator-python "\$CURATOR")" || { echo "chd-curator at \$CURATOR: no python interpreter was found for it" >&2; exit 2; }
 
     # curator's refusals (an interrupted integrate's leftovers, an unreadable atlas) are printed on stdout with exit 2: keep
     # the output in a file and show it on stderr with curator's own exit status, so the task's error output names the

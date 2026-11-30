@@ -1,0 +1,114 @@
+// How PREFLIGHT finds the interpreter of the environment chd-curator lives in, over the launcher layouts installers write.
+// Every launcher here is a stand-in in a temporary folder that hands over to the real chd-curator; the interpreters are
+// wrappers around that one's python, and a "foreign" python (exit 97) beside a launcher marks the wrong choice.
+// Needs CHD_ATLAS_ROOT (an atlas checkout) and the curator venv's bin on PATH.
+
+nextflow_process {
+
+    name "PREFLIGHT finds curator's interpreter"
+    script "../main.nf"
+    process "PREFLIGHT"
+    config "./launcher.config"
+    tag "modules"
+    tag "modules_local"
+    tag "preflight"
+
+    // A folder with a `python` that runs the real curator python, and the real launcher's own interpreter.
+    def realPython = {
+        def launcher = ['bash', '-c', 'command -v chd-curator'].execute().text.trim()
+        new File(launcher).withReader { it.readLine() }.substring(2).trim()
+    }
+    def realLauncher = { ['bash', '-c', 'command -v chd-curator'].execute().text.trim() }
+    def script = { File f, String body ->
+        f.text = body
+        f.setExecutable(true)
+        f
+    }
+    def wrapper = { File dir, String name ->
+        script(new File(dir, name), "#!/bin/sh\nexec '${realPython()}' \"\$@\"\n")
+    }
+    def foreign = { File dir ->
+        script(new File(dir, 'python'), "#!/bin/sh\necho 'the foreign python was used' >&2\nexit 97\n")
+    }
+    def pipLongPath = { File dir ->
+        // pip's form for an install path over 127 bytes: a /bin/sh shebang, then a line sh runs and python reads as a string
+        script(new File(dir, 'chd-curator'), "#!/bin/sh\n'''exec' '${realLauncher()}' \"\$@\"\n' '''\n")
+    }
+    def inputs = { File dir ->
+        """
+        input[0] = System.getenv('CHD_ATLAS_ROOT')
+        input[1] = file("\${projectDir}/tests/data/site/fake.yaml")
+        input[2] = ['MMP21']
+        input[3] = 'auto'
+        """
+    }
+
+    test("pip's long-path launcher, a /bin/sh shebang with an exec line, is run through the python beside it") {
+        def dir = File.createTempDir()
+        pipLongPath(dir)
+        wrapper(dir, 'python')
+        when {
+            params {
+                launcher_dir = dir.path
+            }
+            process { inputs(dir) }
+        }
+        then {
+            assert process.success
+            assert new File(process.out.curator_version[0].toString()).text =~ /^chd-curator \d+\.\d+\.\d+\n$/
+        }
+    }
+
+    test("a launcher reached through a link takes the python beside the link's target, not the one beside the link") {
+        def target = File.createTempDir()
+        def links = File.createTempDir()
+        pipLongPath(target)
+        wrapper(target, 'python')
+        java.nio.file.Files.createSymbolicLink(new File(links, 'chd-curator').toPath(), new File(target, 'chd-curator').toPath())
+        foreign(links)
+        when {
+            params {
+                launcher_dir = links.path
+            }
+            process { inputs(links) }
+        }
+        then {
+            assert process.success
+            assert new File(process.out.curator_version[0].toString()).text =~ /^chd-curator \d+\.\d+\.\d+\n$/
+        }
+    }
+
+    test("a launcher whose shebang names a python is run through that one, not the python beside it") {
+        def dir = File.createTempDir()
+        def right = File.createTempDir()
+        wrapper(right, 'python')
+        script(new File(dir, 'chd-curator'), "#!${right}/python\nimport os, sys\nos.execv('${realLauncher()}', ['chd-curator'] + sys.argv[1:])\n")
+        foreign(dir)
+        when {
+            params {
+                launcher_dir = dir.path
+            }
+            process { inputs(dir) }
+        }
+        then {
+            assert process.success
+            assert new File(process.out.curator_version[0].toString()).text =~ /^chd-curator \d+\.\d+\.\d+\n$/
+        }
+    }
+
+    test("a /bin/sh launcher with no python beside it stops the run, naming the launcher") {
+        def dir = File.createTempDir()
+        pipLongPath(dir)
+        when {
+            params {
+                launcher_dir = dir.path
+            }
+            process { inputs(dir) }
+        }
+        then {
+            assert process.failed
+            assert process.errorReport.contains('terminated with an error exit status (2)')
+            assert process.errorReport.contains("chd-curator at ${dir}/chd-curator: no python interpreter was found for it")
+        }
+    }
+}

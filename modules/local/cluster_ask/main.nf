@@ -105,8 +105,7 @@ process CLUSTER_ASK {
 
     # A one-role site (triage-screen only, every field as given) written by curator's own loader.
     EXE="\$(command -v chd-curator)" || fail "chd-curator is not on PATH" 2
-    FIRST="\$(head -n 1 "\$EXE")"
-    case "\$FIRST" in "#!"*python*) PY="\${FIRST#??}"; PY="\${PY%% *}" ;; *) PY=python3 ;; esac
+    PY="\$(curator-python "\$EXE")" || PY=python3
     "\$PY" -m chd_curator.jobs site "\$SITE" triage-screen http://127.0.0.1/v1 cluster-site.yaml || fail "cannot write the one-role site from \$SITE" 2
 
     # A job id exists only after the submit; until then there is nothing to cancel. The traps are installed first, so a TERM

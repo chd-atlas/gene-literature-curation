@@ -31,6 +31,8 @@ jobs:
         run: python -m unittest -v tests/test_check_step_table.py
       - name: Test bin/gene-trace
         run: python -m unittest -v tests/test_gene_trace.py
+      - name: Test bin/curator-python
+        run: python -m unittest -v tests/test_curator_python.py
       - name: Test bin/check-validate
         run: python -m unittest -v tests/test_check_validate.py
 
