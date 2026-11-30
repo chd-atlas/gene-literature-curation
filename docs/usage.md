@@ -538,7 +538,10 @@ every other status `infrastructure`), **not the cause**:
     with exit 1 or 75 the gene goes on with no screen answers and the check decides every hit; out of shadow the gene is
     dropped. `genes.tsv` lists the gene as `packaged` with one row naming the process (`TRIAGE_SCREEN`), its `kind`, `exit`
     and `work_dir`, and the log warns `packaged without their screen's answers: ...`. The triage record has no screen answers
-    file, so `qualify triage` has none to score. Measured with the cluster fakes and an ssh that cannot make the
+    file, so `qualify triage` has none to score. For a gene that kept its screen file, `chd-curator qualify triage <GENE>` takes
+    `--screen` with that file, one `--check` for each check round the triage record holds, in order (`<GENE>.triage-check-1.answers.jsonl`,
+    then `<GENE>.triage-check-2.answers.jsonl` when a follow-up round ran; see [the output](output.md)), and `--run` with the run id. The pinned
+    curator v0.1.2 takes `--check` more than once and merges the rounds as `triage-combine` does (read from the command's `--help`; the command was not run); v0.1.1 took one. Measured with the cluster fakes and an ssh that cannot make the
     remote folder (exit 75) on the shadow GATA4 site: the gene is packaged, the run exits 0, `genes.tsv` has the one
     `packaged` row, and the triage record has no screen answers file. What a `-resume` does with such a gene is not measured.
 
