@@ -48,7 +48,7 @@ process LLAMA_ASK {
     # was not healthy in time, or when no port was free. ask itself exits 1 on an OSError, and with --allow-errors 0 on
     # error rows, so a server that dies after it was healthy leaves error rows for the requests it did not answer, and 0
     # (measured with the stub server). None of these 1s is the gene's: 75 (infrastructure), where 1 would drop the gene
-    # as content. 0 and 2 pass through. (curator v0.1.2, read: serve-and-ask.sh, and cli.py's ask_command.)
+    # as content. 0, 2 and 75 pass through: curator's own 75 (an outage) stays 75. (curator v0.1.2, read: serve-and-ask.sh, and cli.py's ask_command.)
     if [ "\$RC" -eq 1 ]; then RC=75; fi
     exit "\$RC"
     """

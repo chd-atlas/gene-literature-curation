@@ -305,6 +305,9 @@ nextflow_process {
          msgs: ['not finished after params.cluster_max_hours'], has: ['scancel [7001]']],
         [name: 'a job that ends FAILED with exit code 1:0 (only a 2 is a refusal)', files: ['states': 'FAILED\n', 'exitcode': '1:0\n'], exit: 75,
          msgs: ['job 7001 ended in state FAILED (folder testcluster:'], has: ['scancel [7001]', 'sacct [-j] [7001] [-n] [-X] [-P] [-o] [ExitCode]']],
+        // curator's own outage status (75, since v0.1.2) reaching sacct as the job's ExitCode: only a 2 is a refusal, so it is 75 again
+        [name: 'a job that ends FAILED with exit code 75:0 (curator\'s outage status inside the job)', files: ['states': 'FAILED\n', 'exitcode': '75:0\n'], exit: 75,
+         msgs: ['job 7001 ended in state FAILED (folder testcluster:'], has: ['scancel [7001]', 'sacct [-j] [7001] [-n] [-X] [-P] [-o] [ExitCode]']],
         [name: 'a failing sbatch, after the clearing rm named a stale job.log from an earlier try', files: ['sbatch_exit': '3'], exit: 75,
          msgs: ['sbatch on testcluster failed'], rmNames: 'job.log'],
         // `shopt -s nullglob`: with no answers file fetched, `*.answers.jsonl` expands to nothing; without it the message would

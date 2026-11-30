@@ -87,6 +87,42 @@ nextflow_process {
         }
     }
 
+    // The module turns serve-and-ask.sh's exit 1 into 75. A 75 that curator itself exits (since v0.1.2 an outage is 75) must
+    // reach the task as 75, not be folded into 1 (content: the gene's evidence dropped as the gene's own failure). The double
+    // refuses the `ask` call of the triage-screen role (the rule's word is the role argument) with exit 75.
+    test("an ask that exits 75 reaches the task as exit 75, not 1") {
+        config "./double.config"
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path, 'replay'].execute()   // replay: no state is read here, so the two state builds are skipped
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        def gguf = new File(dir, 'model.gguf'); gguf.text = ''
+        when {
+            def made = ['bash', "${projectDir}/tests/data/curator-double/install.sh", "$launchDir/curator-double", 'ask triage-screen 75\n']*.toString().execute()
+            made.consumeProcessOutput(); made.waitFor()
+            assert made.exitValue() == 0
+            params {
+                local_model_file = "${gguf}"
+            }
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/requests/triage-screen.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file("${projectDir}/tests/data/site/llama.yaml")
+                input[3] = '${dir}/cache'
+                input[4] = file('${gguf}')
+                """
+            }
+        }
+        then {
+            assert process.failed
+            assert process.errorReport.contains('Command exit status:\n  75')
+            assert process.errorReport.contains('chd-curator ask: refused for triage-screen by the test double')
+            // the server did become healthy: this 75 is ask's, not the module's remap of a server that never started
+            assert !process.errorReport.contains('the server process exited before it became healthy')
+        }
+    }
+
     test("a run without params.local_model_file is refused with exit 2, naming it") {
         def dir = File.createTempDir()
         def gguf = new File(dir, 'model.gguf'); gguf.text = ''
