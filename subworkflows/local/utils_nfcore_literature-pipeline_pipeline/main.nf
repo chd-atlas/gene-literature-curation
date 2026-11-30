@@ -184,6 +184,58 @@ def checkRows(rows, preflight, run_id, atlas, allow_multi = false) {
 }
 
 //
+// The pipeline never writes the atlas, so no place a run writes may lie inside it: `named` maps each argument
+// (`--outdir`, `--answer_cache`, `-work-dir`; only the ones given), and `the launch folder` (where Nextflow keeps its log,
+// history and task cache), to its path. Returns null, or the message for the first one inside `atlas`: give an argument
+// outside it, or launch from a folder outside it. A path is compared as an absolute, normalised path whose longest
+// existing ancestor has its symbolic links resolved (a folder not yet created, beneath a link into the atlas, is inside
+// it), by `Path.startsWith`, never by string prefix (`<atlas>-out` is not inside `<atlas>`).
+//
+def outsideAtlas(atlas, named) {
+    def root = resolvedPath(atlas)
+    def inside = named.find { _name, path -> resolvedPath(path).startsWith(root) }
+    if (!inside) {
+        return null
+    }
+    def remedy = inside.key.startsWith('-') ? "Give a ${inside.key} outside it" : 'Launch the run from a folder outside it'
+    return "${inside.key} ${inside.value} is inside --atlas ${atlas}: the pipeline never writes the atlas. ${remedy}".toString()
+}
+
+def resolvedPath(path) {
+    return realUpTo(java.nio.file.Paths.get(path.toString()).toAbsolutePath().normalize())
+}
+
+// The longest existing ancestor with its links resolved, then the rest of the path beneath it
+def realUpTo(full) {
+    if (java.nio.file.Files.exists(full)) {
+        return full.toRealPath()
+    }
+    def parent = full.getParent()
+    return parent == null ? full : realUpTo(parent).resolve(full.getFileName())
+}
+
+//
+// A -resume reuses the tasks an earlier attempt cached. `earlier` is the text of `pipeline_info/curator_version.txt` in
+// this run's --outdir, or null when there is no such file; it names the curator of the last run whose start-up checks
+// passed in that --outdir. `current` is the text PREFLIGHT wrote this run. Returns null, or the refusal: for a resume
+// whose record names another curator, and for a resume that finds no record (into a new --outdir, say), which cannot
+// check which curator its cached tasks came from. Not a resume: nothing is reused. The texts are compared without
+// surrounding whitespace.
+//
+def checkCuratorVersion(earlier, current, resumed) {
+    if (!resumed) {
+        return null
+    }
+    if (earlier == null) {
+        return "this -resume finds no pipeline_info/curator_version.txt in its --outdir, so it cannot check which curator its cached tasks came from. Resume with the --outdir of the run it resumes, or start a new run without -resume".toString()
+    }
+    if (earlier.toString().trim() == current.toString().trim()) {
+        return null
+    }
+    return "this -resume runs ${current.toString().trim()} but the earlier attempt ran ${earlier.toString().trim()} (pipeline_info/curator_version.txt), and its cached tasks came from that curator. Resume with ${earlier.toString().trim()}, or start a new run with a new --outdir".toString()
+}
+
+//
 // What `--outdir` already holds for each gene of the run (genes: the approved symbols). Every gene's results are
 // published into `<outdir>/<gene>/`, and a folder an earlier run left there would sit beside this run's outcome:
 // a package, `proposal/` and `package.json` of an earlier run next to a gene that now has nothing to read, and
@@ -207,7 +259,7 @@ def checkOutdir(genes, outdir, resumed, started) {
     def plan = held.collect { gene -> [ root.resolve(gene.toString()), root.resolve('superseded').resolve(started.toString()).resolve(gene.toString()) ] }
     def taken = plan.find { pair -> java.nio.file.Files.exists(pair[1]) }
     if (taken) {
-        return [ error: "this -resume would move ${taken[0]} to ${taken[1]}, which already exists. Move or integrate one of them" ]
+        return [ error: "this -resume would move ${taken[0]} to ${taken[1]}, which already exists. Move one of them" ]
     }
     def moved = []
     def failure = null
@@ -558,13 +610,22 @@ def sharedBaseWarning(packaged) {
 // separated. A gene neither packaged nor named there was never finished (the run stopped, or was stopped, first): it
 // is failed with no process and kind infrastructure, never left out or called packaged. A gene in `nothing` (BATCH found
 // no paper to read) is `nothing to read`, process BATCH, with no kind: it was finished, and has no package.
+// A packaged gene with failures recorded is listed with one `packaged` row per failed process, naming it. The only
+// failure a gene survives is a shadowed TRIAGE_SCREEN's (exit 1 or 75, ignored): TRIAGE's join then lets the gene go on with
+// no screen answers, and the check decides every hit. Any other process's ignored failure ends its gene's channel there
+// (a join, or a groupTuple with `remainder: false`, never completes), so such a gene is never packaged.
 //
 def genesSummary(genes, packaged, failures, nothing = []) {
     def logged = failures.findAll { x -> x.trim() }.collect { x -> x.split('\t', -1) as List }
     def rows   = [ [ 'gene', 'status', 'process', 'kind', 'exit', 'work_dir' ] ]
     genes.each { gene ->
         if (gene in packaged) {
-            rows << [ gene, 'packaged', '-', '-', '-', '-' ]
+            def kept = logged.findAll { x -> x[0] == gene }.unique { x -> x[1] }
+            if (kept) {
+                kept.each { f -> rows << [ gene, 'packaged', f[1], f[3], f[2], f[4] ] }
+            } else {
+                rows << [ gene, 'packaged', '-', '-', '-', '-' ]
+            }
             return
         }
         if (gene in nothing) {

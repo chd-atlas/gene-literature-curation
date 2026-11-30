@@ -119,7 +119,7 @@
                 "curator_container": {
                     "type": "string",
                     "default": "ghcr.io/chd-atlas/curator@sha256:e0c74bec2c219c08745818843f5bde05b1bcde45bf4edc39306c11436923e80f",
-                    "description": "The curator image every process but LLAMA_ASK and CLUSTER_ASK runs in, pinned by digest.",
+                    "description": "The curator image every process but LLAMA_ASK, CLUSTER_ASK and RUN_STATUS runs in, pinned by digest.",
                     "fa_icon": "fas fa-box",
                     "hidden": true
                 },
@@ -200,6 +200,14 @@
                     "minimum": 1,
                     "default": 30,
                     "description": "Route 3: how many sacct polls in a row may return no state before the job is cancelled and the task fails.",
+                    "fa_icon": "fas fa-server",
+                    "hidden": true
+                },
+                "cluster_max_hours": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "default": 24,
+                    "description": "Route 3: the longest, in hours, the task waits for the job after submitting it; after that it cancels the job and fails. The task's own time limit is this plus one hour.",
                     "fa_icon": "fas fa-server",
                     "hidden": true
                 }

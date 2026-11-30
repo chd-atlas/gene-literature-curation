@@ -15,7 +15,8 @@ include { TRIAGE_CHECK           } from '../modules/local/triage_check'
 include { EXTRACT                } from '../modules/local/extract'
 include { BLIND_READ             } from '../modules/local/blind_read'
 include { JUDGE                  } from '../modules/local/judge'
-include { checkRows; checkSite; roleProcesses; simpleName; secretDefined; runId; atlasHead; sha256Hex; genesSummary; sharedBaseWarning; checkOutdir } from '../subworkflows/local/utils_nfcore_literature-pipeline_pipeline'
+include { RUN_STATUS             } from '../modules/local/run_status'
+include { checkRows; checkSite; roleProcesses; simpleName; secretDefined; runId; atlasHead; sha256Hex; genesSummary; sharedBaseWarning; checkOutdir; checkCuratorVersion } from '../subworkflows/local/utils_nfcore_literature-pipeline_pipeline'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -41,6 +42,10 @@ workflow LITERATURE_PIPELINE {
     // everywhere as a value, never staged.
     def atlas      = file(params.atlas, checkIfExists: true).toRealPath().toString()
     def atlas_head = atlasHead(atlas)
+    // The curator recorded in this --outdir by the last run whose start-up checks passed there (null when there is no
+    // record), read before this run can write a new one
+    def version_file = file("${outdir}/pipeline_info/curator_version.txt")
+    def earlier_curator = version_file.exists() ? version_file.text : null
     def run_id     = runId(params.run_id, workflow.sessionId)
     log.info "run id: ${run_id}"
 
@@ -74,7 +79,9 @@ workflow LITERATURE_PIPELINE {
         .collect(flat: false)
         .map { rows -> [ rows ] }
         .combine(PREFLIGHT.out.json)
-        .flatMap { rows, preflight ->
+        .combine(PREFLIGHT.out.curator_version)
+        .flatMap { rows, preflight, curator_file ->
+            def curator_text = curator_file.text
             def checked = checkRows(rows, preflight, run_id, atlas, params.allow_multi_gene_runs)
             if (checked.error) {
                 throw new nextflow.exception.AbortOperationException(checked.error)
@@ -85,6 +92,11 @@ workflow LITERATURE_PIPELINE {
             if (refusal) {
                 throw new nextflow.exception.AbortOperationException(refusal)
             }
+            // a -resume reuses tasks an earlier curator ran: refused when the record names another curator, or is missing
+            def mixed = checkCuratorVersion(earlier_curator, curator_text, resumed)
+            if (mixed) {
+                throw new nextflow.exception.AbortOperationException(mixed)
+            }
             // last, so a run these checks refuse moves nothing: what --outdir already holds for these genes is
             // refused, or on a -resume moved aside (never deleted)
             def held = checkOutdir(checked.rows.collect { row -> row[0].gene }, outdir, resumed, started)
@@ -94,6 +106,9 @@ workflow LITERATURE_PIPELINE {
             held.moved.each { pair ->
                 log.warn "moved ${pair[0]} (an earlier attempt's results) to ${pair[1]}; this run publishes its own"
             }
+            // the record of this run's curator is written only once every check has passed, so a refused run leaves the earlier one
+            version_file.parent.mkdirs()
+            version_file.text = curator_text
             checked.rows
         }
 
@@ -140,6 +155,23 @@ workflow LITERATURE_PIPELINE {
     packaged_genes.collect().subscribe { done -> packaged_done = done }
     READ.out.nothing.map { meta, _files -> meta.gene }.collect().subscribe { done -> nothing_done = done }
     ch_checked.map { meta, _state -> meta.gene }.collect().subscribe { genes -> sheet_done = genes }
+    //
+    // The exit status: a run in which a samplesheet gene ends `failed` exits 1, naming each such gene (tests/pipeline.nf.test).
+    // The message is made once every gene's path has ended: the collect emits when the mix of its three channels is complete.
+    // RUN_STATUS runs only when the message names a gene, and exits 1 under its own errorStrategy 'finish', so what is still
+    // being published completes first (see the module). onComplete still writes genes.tsv. A run that stops on its own error
+    // first (an exit 2, say) runs no RUN_STATUS, and reports that error. `ch_checked` is never empty, so the mix always emits.
+    def run_failed = ch_checked.map { meta, _state -> [ 'sheet', meta.gene ] }
+        .mix(packaged_genes.map { gene -> [ 'done', gene ] }, READ.out.nothing.map { meta, _files -> [ 'done', meta.gene ] })
+        .collect(flat: false)
+        .flatMap { tagged ->
+            def sheet = tagged.findAll { x -> x[0] == 'sheet' }.collect { x -> x[1] }
+            def done = tagged.findAll { x -> x[0] == 'done' }.collect { x -> x[1] }
+            def failures = file("${outdir}/pipeline_info/failed_tasks.tsv")
+            def failed = genesSummary(sheet, done, failures.exists() ? failures.readLines() : []).findAll { x -> x[1] == 'failed' }
+            failed ? [ "${failed.collect { x -> x[0] }.unique().size()} of ${sheet.size()} gene(s) failed: ".toString() + failed.collect { x -> "${x[0]} (${x[2]}, ${x[3]})" }.join(', ') + " -- see ${outdir}/pipeline_info/genes.tsv" ] : []
+        }
+    RUN_STATUS(run_failed)
     workflow.onComplete {
         def failures = file("${outdir}/pipeline_info/failed_tasks.tsv")
         def rows = genesSummary(sheet_done ?: [], packaged_done ?: [], failures.exists() ? failures.readLines() : [], nothing_done ?: [])
@@ -152,6 +184,11 @@ workflow LITERATURE_PIPELINE {
         def shared = sharedBaseWarning(packaged_done ?: [])
         if (shared) {
             log.warn shared
+        }
+        // a packaged gene's recorded failure: its shadowed screen failed, and the check decided every hit (see genesSummary)
+        def screenless = rows.findAll { x -> x[1] == 'packaged' && x[2] != '-' }
+        if (screenless) {
+            log.warn "packaged without their screen's answers: " + screenless.collect { x -> "${x[0]} (${x[2]}, ${x[3]}, exit ${x[4]})" }.join(', ') + ": the check decided every hit, and qualify triage has no screen answers to score for them -- see ${outdir}/pipeline_info/genes.tsv"
         }
         def failed = rows.findAll { x -> x[1] == 'failed' }
         if (failed) {

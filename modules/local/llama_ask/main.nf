@@ -38,10 +38,18 @@ process LLAMA_ASK {
     [ -n "\$ATLAS_CLI" ] || ATLAS_CLI=${sq(atlas + '/.venv/bin/chd-atlas')}
     mkdir -p ${sq(answer_cache)}
 
+    RC=0
     bash "\$(chd-curator job-script serve-and-ask.sh)" \\
         --site ${sq(site_config)} --role triage-screen --model-file ${sq(model_file)} \\
         -- --requests '${requests}' --answers '${prefix}.answers.jsonl' \\
         --root ${sq(atlas)} --cache ${sq(answer_cache)} \\
-        --atlas-cli "\$ATLAS_CLI" --allow-errors${shadow}
+        --atlas-cli "\$ATLAS_CLI" --allow-errors${shadow} || RC=\$?
+    # serve-and-ask.sh: its exit is ask's, 2 for a bad argument, and 1 when the server exited before it was healthy or
+    # was not healthy in time, or when no port was free. ask itself exits 1 on an OSError, and with --allow-errors 0 on
+    # error rows, so a server that dies after it was healthy leaves error rows for the requests it did not answer, and 0
+    # (measured with the stub server). None of these 1s is the gene's: 75 (infrastructure), where 1 would drop the gene
+    # as content. 0 and 2 pass through. (curator v0.1.1, read: serve-and-ask.sh, and cli.py's ask_command.)
+    if [ "\$RC" -eq 1 ]; then RC=75; fi
+    exit "\$RC"
     """
 }

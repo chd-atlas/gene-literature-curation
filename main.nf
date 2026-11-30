@@ -16,6 +16,7 @@
 include { LITERATURE_PIPELINE  } from './workflows/literature-pipeline'
 include { PIPELINE_INITIALISATION } from './subworkflows/local/utils_nfcore_literature-pipeline_pipeline'
 include { PIPELINE_COMPLETION     } from './subworkflows/local/utils_nfcore_literature-pipeline_pipeline'
+include { outsideAtlas            } from './subworkflows/local/utils_nfcore_literature-pipeline_pipeline'
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     NAMED WORKFLOWS FOR PIPELINE
@@ -49,7 +50,23 @@ workflow CHDATLAS_LITERATURE_PIPELINE {
 workflow {
 
     main:
-    // The first thing a run does: delete the two files an earlier run in the same --outdir left in pipeline_info, so
+    // Before anything is written or deleted below, in the initialisation or in the workflow: the pipeline never writes
+    // the atlas, so an --outdir, --answer_cache or -work-dir inside it, or a launch folder inside it, is refused here.
+    // The launch folder is named first: the default -work-dir lies beneath it, and launching elsewhere moves both. Not for
+    // --help, --help_full or --show_hidden (no pipeline runs), and not when --atlas or --outdir is missing or the atlas does
+    // not exist: the schema and the workflow's own `file(params.atlas, checkIfExists: true)` refuse those later.
+    if (params.atlas && params.outdir && !params.help && !params.help_full && !params.show_hidden && file(params.atlas).exists()) {
+        def named = [ 'the launch folder': workflow.launchDir, '--outdir': params.outdir, '-work-dir': workflow.workDir ]
+        if (params.answer_cache) {
+            named['--answer_cache'] = params.answer_cache
+        }
+        def inside = outsideAtlas(file(params.atlas).toRealPath().toString(), named)
+        if (inside) {
+            throw new nextflow.exception.AbortOperationException(inside)
+        }
+    }
+
+    // Then the first thing a run does: delete the two files an earlier run in the same --outdir left in pipeline_info, so
     // a run that a schema refuses (before any workflow code below runs) does not read as that earlier run's outcome.
     // The error strategy appends to failed_tasks.tsv as the run goes, and the end of the run writes genes.tsv.
     // (not for --help, --help_full or --show_hidden: they run no pipeline)

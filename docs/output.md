@@ -83,7 +83,7 @@ the atlas it is given, so a package made from an atlas that has since changed is
 run that starts from the atlas (`start_at: search`), and for `start_at: batch` only because the pipeline refuses, at start, a
 state whose `curation/publications.yaml` and `curation/.id_registry.yaml` differ from `--atlas`'s, or whose literature file
 the atlas holds in another form, or any of whose text folders (under `local/literature/texts/`) is not an identical tree to the
-atlas's folder of the same name (a file or folder the atlas lacks is accepted; see [samplesheet input](usage.md#samplesheet-input)). When a run is resumed after the atlas
+atlas's folder of the same name (a whole text folder, or the gene's literature file, that the atlas lacks is accepted; a text folder both hold must match file for file, so an extra file inside it is refused; see [samplesheet input](usage.md#samplesheet-input)). When a run is resumed after the atlas
 changed, every task of the gene runs again from `BASE`, and `package.json` carries the new base. **This is why a run is limited to one
 gene**: the packages of one run share one base, so once the first is integrated and has changed the shared files (`curation/publications.yaml`, `curation/.id_registry.yaml`)
 `chd-curator integrate` refuses the others
@@ -202,7 +202,7 @@ NKX2-5/triage/triage-requests.jsonl
 ```
 
 `pipeline_info/genes.tsv` lists the gene as `nothing to read`, process `BATCH`; the log says so at the end of the run, and
-the run exits 0. See [When a gene does not finish](usage.md#when-a-gene-does-not-finish).
+the run exits 0. See [When a gene does not finish](usage.md#when-a-gene-does-not-finish). A run in which a gene `failed` exits non-zero instead: see [Exit status](usage.md#exit-status).
 
 ### Run summary
 
@@ -212,18 +212,22 @@ the run exits 0. See [When a gene does not finish](usage.md#when-a-gene-does-not
 - `pipeline_info/`
   - `genes.tsv`: one row per samplesheet gene, with the columns `gene`, `status`, `process`, `kind`, `exit`, `work_dir`.
     `status` is `packaged`, `nothing to read` or `failed`.
-    - A `packaged` gene has `-` in the other columns. A gene is `packaged` once its `REPORT` has finished.
+    - A `packaged` gene has `-` in the other columns, unless its shadowed triage screen failed and was ignored (exit 1 or
+      75): the check then decided every hit, and the gene has a `packaged` row naming `TRIAGE_SCREEN` with its `kind`,
+      `exit` and `work_dir` (one row per failed process); the log warns "packaged without their screen's answers".
+      A gene is `packaged` once its `REPORT` has finished.
     - A `nothing to read` gene finished: all of its triaged hits were excluded (or every included paper is already cited),
       so curator's `batch` has no paper to plan, and the gene has no package. Its process is `BATCH`, and its other
       columns are `-`.
-    - A `failed` gene has one row per failed process: `kind` records how the task was treated, not what caused it: `content` (the process exited 1: the gene was dropped and the
-      rest of the run went on; a PubMed or gateway outage exits 1 too) or `infrastructure` (anything else, which stops the run;
+    - A `failed` gene has one row per failed process: `kind` follows the exit status, not what caused it: `content` (the process exited 1: the gene was dropped and the
+      rest of the run went on; a PubMed or gateway outage exits 1 too) or `infrastructure` (exit 75, which drops the gene like exit 1, or anything else, which stops the run;
       curator's `merge` and `assemble` exit 2 for a content refusal of one gene, which is recorded here), `exit` the exit status and `work_dir` the task's folder. A gene the run never finished
       (it stopped first) is `failed` with `-` for the process and `infrastructure`.
     - The `packaged` and `nothing to read` lists are read when the run reaches its end, so any stop before then (a stop during
       `PACKAGE` or `REPORT`, one gene's exit 2, a Ctrl-C) lists as `failed` a gene whose package was already published; a
       `-resume` runs the tasks that did not finish. A run deletes an earlier run's `genes.tsv` and `failed_tasks.tsv` when it
-      starts, so any refused run, the `--outdir` refusal included, has already deleted them. A run that a schema refuses then
+      starts, so any run refused after that, the `--outdir` refusal included, has already deleted them; a run refused because
+      a path, or its launch folder, lies inside `--atlas` is refused before the deletion and keeps them. A run that a schema refuses then
       writes no `genes.tsv`. A run refused by the start-up checks after `PREFLIGHT` (the samplesheet rows, the site, `--outdir`)
       writes `genes.tsv` with its header row alone, not one row per samplesheet gene; a refusal by `BASE` writes a failed
       row. A test covers the deletion; the header row is measured, not covered by a test. `--help` deletes nothing.
@@ -252,8 +256,11 @@ GATA4	packaged	-	-	-	-
     screen was shadowed (`shadow`, which each published `decisions.round-N.json` also records) and each role (its backend kind, model and `key_env`), written by
     `PREFLIGHT`.
   - `curator_version.txt`: the line `chd-curator <version>`, the curator `PREFLIGHT` ran when this run or its last resume
-    started, written by `PREFLIGHT`. After an upgrade, the cached tasks of a resume ran the earlier one; on route 3 the screen
-    runs the cluster's own `chd-curator`, whose version no output records.
+    started, written by the workflow once the start-up checks passed. A resume into this `--outdir` under another curator
+    is refused first, and so is a resume into an `--outdir` that holds no such file. The record is that of the last run
+    whose start-up checks passed in this `--outdir`: when runs of different genes share it, the curator it names need not
+    be that of a session resumed by name (read from the code, not measured). On route 3 the screen runs the cluster's own
+    `chd-curator`, whose version no output records.
   - `params_*.json`: the parameters used by the pipeline run.
   - `literature-pipeline_software_versions.yml`: the pipeline and Nextflow versions.
 

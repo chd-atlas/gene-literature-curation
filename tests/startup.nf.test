@@ -15,6 +15,94 @@ nextflow_pipeline {
     tag "pipeline"
     tag "startup"
 
+    // The pipeline never writes the atlas. The atlas here is a bare folder: the check runs before anything reads it, and
+    // before main.nf deletes the earlier run's genes.tsv and failed_tasks.tsv, before the initialisation writes params_*.json
+    // and before the answer cache is created. Two files of those names are planted in the --outdir inside the atlas, and
+    // must come out with their bytes.
+    test("an --outdir inside --atlas is refused at start, before any process") {
+        when {
+            def bare = new File("$outputDir/bare-atlas"); bare.mkdirs()
+            def planted = new File(bare, 'out/pipeline_info'); planted.mkdirs()
+            new File(planted, 'genes.tsv').text = 'planted genes\n'
+            new File(planted, 'failed_tasks.tsv').text = 'planted failures\n'
+            params {
+                input       = "${projectDir}/assets/samplesheet.csv"
+                atlas       = bare.toString()
+                site_config = "${projectDir}/tests/data/e2e/site/shadow.GATA4.yaml"
+                outdir      = "${bare}/out"
+            }
+        }
+        then {
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert workflow.failed
+            assert workflow.trace.tasks().isEmpty()
+            assert text.contains('--outdir ') && text.contains(' is inside --atlas ') && text.contains('the pipeline never writes the atlas. Give a --outdir outside it')
+            // The pipeline's own code wrote and deleted nothing there: the two planted files are intact. What the refused
+            // run leaves besides them, measured, is what Nextflow itself writes there as the aborted session closes, at the
+            // paths nextflow.config gives under --outdir: the execution report, the timeline and the DAG. A plain
+            // `nextflow run` leaves the trace file there too; under nf-test its -with-trace sends the trace to nf-test's own
+            // file. No params file (the initialisation never ran), answer cache, gene folder or work folder. Every name is
+            // pinned, the timestamp aside, so a later change that writes more there fails.
+            assert new File("$outputDir/bare-atlas/out/pipeline_info/genes.tsv").text == 'planted genes\n'
+            assert new File("$outputDir/bare-atlas/out/pipeline_info/failed_tasks.tsv").text == 'planted failures\n'
+            def names = []
+            new File("$outputDir/bare-atlas").eachFileRecurse { f -> names << new File("$outputDir/bare-atlas").toURI().relativize(f.toURI()).path.replaceAll(/\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}/, 'TS') }
+            assert names.sort() == [
+                'out/', 'out/pipeline_info/',
+                'out/pipeline_info/execution_report_TS.html', 'out/pipeline_info/execution_timeline_TS.html',
+                'out/pipeline_info/failed_tasks.tsv', 'out/pipeline_info/genes.tsv', 'out/pipeline_info/pipeline_dag_TS.html'
+            ]
+        }
+    }
+
+    // Nextflow writes its log (.nextflow.log) and its folder (.nextflow/) into the folder a run is launched from, so a launch
+    // folder inside the atlas is refused too, named before the paths beneath it (the default -work-dir is one). This test's
+    // own run is a help request; the run under test is nested, launched from a folder inside a bare atlas, with --outdir and
+    // -work-dir outside it, and an earlier run's genes.tsv planted in that --outdir.
+    test("a run launched from a folder inside --atlas is refused at start, naming the launch folder") {
+        when {
+            params {
+                help   = true
+                outdir = "$outputDir/help-out"
+            }
+        }
+        then {
+            assert workflow.success
+            def bare = new File("$outputDir/bare-atlas"); def launch = new File(bare, 'notes'); launch.mkdirs()
+            def planted = new File("$outputDir/out/pipeline_info"); planted.mkdirs()
+            new File(planted, 'genes.tsv').text = 'planted genes\n'
+            def cmd = ['nextflow', 'run', "${projectDir}/main.nf", '-profile', 'test', '-c', "${projectDir}/tests/nextflow.config",
+                       '--atlas', bare.path, '--outdir', "$outputDir/out", '-work-dir', "$outputDir/work"]
+            def p = new ProcessBuilder(cmd*.toString()).directory(launch).redirectErrorStream(true).start()
+            def out = p.inputStream.text; p.waitFor()
+            assert p.exitValue() != 0, out
+            assert out.contains("the launch folder ${launch.path} is inside --atlas ") && out.contains('the pipeline never writes the atlas. Launch the run from a folder outside it'), out
+            // the pipeline deleted nothing in --outdir, and the launch folder holds only what Nextflow wrote there itself
+            assert new File(planted, 'genes.tsv').text == 'planted genes\n'
+            assert launch.list().sort() == ['.nextflow', '.nextflow.log']
+        }
+    }
+
+    // A help request runs no pipeline, so it must leave an earlier run's summary files alone: main.nf skips the deletion of
+    // pipeline_info/genes.tsv and failed_tasks.tsv for --help. Seen to fail with that skip removed from the deletion block.
+    test("a help request deletes no summary file") {
+        when {
+            def out = new File("$outputDir/help-out"); def planted = new File(out, 'pipeline_info'); planted.mkdirs()
+            new File(planted, 'genes.tsv').text = 'planted genes\n'
+            new File(planted, 'failed_tasks.tsv').text = 'planted failures\n'
+            params {
+                help   = true
+                outdir = "${out}"
+            }
+        }
+        then {
+            assert workflow.success
+            assert workflow.trace.tasks().isEmpty()
+            assert new File("$outputDir/help-out/pipeline_info/genes.tsv").text == 'planted genes\n'
+            assert new File("$outputDir/help-out/pipeline_info/failed_tasks.tsv").text == 'planted failures\n'
+        }
+    }
+
     test("claude code under slurm is refused at start: a label selector") {
         config "./data/config/claude_capable_slurm.config"
         when {
@@ -391,10 +479,14 @@ nextflow_pipeline {
             assert new File(System.getenv('NXF_HOME') ?: '/nonexistent', '.test-home').exists()
             // the run goes on past BASE into the search. HTTP is the recorded cassette (tests/nextflow.config), which has no
             // MMP21: SEARCH exits 1 on the cassette miss (measured: "FileNotFoundError; record it with CHD_CURATOR_HTTP_RECORD",
-            // not a live request), that gene ends, the run does not. So: nothing was refused, and exactly this ran.
-            assert workflow.success
-            assert ran == ['BASE', 'PREFLIGHT', 'SEARCH']
-            assert workflow.trace.failed().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] } == ['SEARCH']
+            // not a live request), that gene ends and the run goes on, then exits 1. So: nothing was refused, and exactly this ran.
+            // the run fails, and only for this reason: the gene's search finds no recorded answer (above), and a failed gene
+            // fails the run (RUN_STATUS, which runs only then)
+            assert workflow.failed
+            assert text.contains("1 of 1 gene(s) failed: MMP21 (SEARCH, content) -- see ${outputDir}/pipeline_info/genes.tsv")
+            assert ran == ['BASE', 'PREFLIGHT', 'RUN_STATUS', 'SEARCH']
+            assert workflow.trace.failed().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort() == ['RUN_STATUS', 'SEARCH']
+            assert new File("$outputDir/pipeline_info/genes.tsv").readLines().drop(1)*.split('\t', -1)*.getAt(0..4) == [['MMP21', 'failed', 'SEARCH', 'content', '1']]
             assert !text.contains("maps to claude_code")
             // the qualified prefix checkSite matches withName selectors against (a constant in the workflow) must be the real one
             assert workflow.trace.tasks().any { it.name.startsWith('CHDATLAS_LITERATURE_PIPELINE:LITERATURE_PIPELINE:BASE (') }
@@ -514,10 +606,14 @@ nextflow_pipeline {
             assert new File(System.getenv('NXF_HOME') ?: '/nonexistent', '.test-home').exists()
             // the run goes on past BASE into the search. HTTP is the recorded cassette (tests/nextflow.config), which has no
             // MMP21: SEARCH exits 1 on the cassette miss (measured: "FileNotFoundError; record it with CHD_CURATOR_HTTP_RECORD",
-            // not a live request), that gene ends, the run does not. So: nothing was refused, and exactly this ran.
-            assert workflow.success
-            assert ran == ['BASE', 'PREFLIGHT', 'SEARCH']
-            assert workflow.trace.failed().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] } == ['SEARCH']
+            // not a live request), that gene ends and the run goes on, then exits 1. So: nothing was refused, and exactly this ran.
+            // the run fails, and only for this reason: the gene's search finds no recorded answer (above), and a failed gene
+            // fails the run (RUN_STATUS, which runs only then)
+            assert workflow.failed
+            assert text.contains("1 of 1 gene(s) failed: MMP21 (SEARCH, content) -- see ${outputDir}/pipeline_info/genes.tsv")
+            assert ran == ['BASE', 'PREFLIGHT', 'RUN_STATUS', 'SEARCH']
+            assert workflow.trace.failed().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort() == ['RUN_STATUS', 'SEARCH']
+            assert new File("$outputDir/pipeline_info/genes.tsv").readLines().drop(1)*.split('\t', -1)*.getAt(0..4) == [['MMP21', 'failed', 'SEARCH', 'content', '1']]
             assert !text.contains("not a defined Nextflow secret")
         }
     }

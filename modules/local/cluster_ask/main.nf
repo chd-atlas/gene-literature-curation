@@ -2,9 +2,18 @@ include { sq } from '../shell_quote'
 
 process CLUSTER_ASK {
     tag "${meta.gene}"
-    label 'process_single'
-    label 'cluster_ssh'   // meant for the local executor: the task only talks to the cluster
+    label 'cluster_ssh'   // the task only talks to the cluster
     maxForks params.max_model_tasks
+
+    // No `process_single` label: conf/base.config gives that label's `time` (4 h), which would outrank a directive
+    // here and kill a task that is still waiting for its job. The task's own limit is the longest it waits for the
+    // job (params.cluster_max_hours) plus an hour, so Nextflow does not stop it before the script abandons the job, unless
+    // a `process.resourceLimits` time caps that limit lower (conf/test.config caps it at 1 h); and it runs on the local
+    // executor whatever a site's generic `process.executor` is, because it only talks to the cluster.
+    executor 'local'
+    cpus 1
+    memory 1.GB
+    time { "${Math.round(((params.cluster_max_hours.toString().isNumber() ? params.cluster_max_hours.toString().toDouble() : 24) * 3600) + 3600)}s" }
 
     // No container: the task needs the host's ssh and rsync (and its ssh agent and config), and the
     // site's ssh alias, so it runs outside one, with chd-curator on PATH.
@@ -31,8 +40,13 @@ process CLUSTER_ASK {
     def comma = (needed - ['cluster_sbatch_args'] + ['cluster_modules']).find { x -> params[x] != null && params[x].toString().contains(',') }
     def answers = "${prefix}.answers.jsonl"
     def rules = "${atlas}/curator/curator-rules.md"
+    def hoursOk = params.cluster_max_hours != null && params.cluster_max_hours.toString().isNumber() && params.cluster_max_hours.toString().toDouble() > 0
+    def pollsOk = params.cluster_max_empty_polls != null && params.cluster_max_empty_polls.toString().isInteger() && params.cluster_max_empty_polls.toString().toInteger() > 0
+    def maxSeconds = hoursOk ? Math.round(params.cluster_max_hours.toString().toDouble() * 3600) : 0
     def refusal = missing ? "echo 'CLUSTER_ASK: params.${missing} is not set' >&2; exit 2"
                 : comma ? "echo 'CLUSTER_ASK: params.${comma} must not contain a comma' >&2; exit 2"
+                : !hoursOk ? "echo 'CLUSTER_ASK: params.cluster_max_hours must be a positive number' >&2; exit 2"
+                : !pollsOk ? "echo 'CLUSTER_ASK: params.cluster_max_empty_polls must be a positive whole number' >&2; exit 2"
                 : ''
     """
     ${refusal}
@@ -46,12 +60,15 @@ process CLUSTER_ASK {
     MODEL_FILE=${sq(params.cluster_model_file)}
     LLAMA_SERVER=${sq(params.cluster_llama_server)}
     MAX_EMPTY=${sq(params.cluster_max_empty_polls)}
+    MAX_SECONDS=${maxSeconds}
     RULES=${sq(rules)}
     SITE=${sq(site_config)}
     DQ='"'
     DOL='\$'
     q() { printf '%q' "\$1"; }
-    fail() { echo "CLUSTER_ASK: \$1" >&2; exit "\${2:-1}"; }
+    # 75: the cluster, ssh or the job failed, which says nothing about the gene (the configuration refusals pass 2: the
+    # task's own, and a job's own refusal, after the poll)
+    fail() { echo "CLUSTER_ASK: \$1" >&2; exit "\${2:-75}"; }
     ssh_() { ssh -o BatchMode=yes "\$HOST" "\$@"; }
 
     # One folder per task on the cluster. The task hash is read from this task's own directory.
@@ -70,6 +87,22 @@ process CLUSTER_ASK {
     case "\$FIRST" in "#!"*python*) PY="\${FIRST#??}"; PY="\${PY%% *}" ;; *) PY=python3 ;; esac
     "\$PY" -m chd_curator.jobs site "\$SITE" triage-screen http://127.0.0.1/v1 cluster-site.yaml || fail "cannot write the one-role site from \$SITE" 2
 
+    # A job id exists only after the submit; until then there is nothing to cancel. The traps are installed first, so a TERM
+    # or INT from here to the end of the poll is served (they are removed after the poll, below). A TERM or INT also ends
+    # the poll's sleep (below), not only the next sacct.
+    JOB=""
+    SLEEPER=""
+    cancel() {
+        # the sleep may be gone already (Nextflow's kill TERMs it too), and under set -e a failing kill would end the trap here
+        [ -n "\$SLEEPER" ] && { kill "\$SLEEPER" 2> /dev/null || true; }
+        [ -n "\$JOB" ] || return 0
+        ssh_ "scancel \$JOB" > /dev/null 2>&1 || true
+        echo "CLUSTER_ASK: asked \$HOST to cancel job \$JOB" >&2
+    }
+    abandon() { cancel; fail "\$1"; }
+    trap 'cancel; exit 143' TERM
+    trap 'cancel; exit 130' INT
+
     ssh_ "mkdir -p -- \$(q "\$FOLDER")" || fail "ssh \$HOST: cannot create \$FOLDER"
     rsync -aL -- root ${sq(requests)} cluster-site.yaml "\$HOST:\$FOLDER/" || fail "rsync to \$HOST:\$FOLDER failed"
 
@@ -79,8 +112,9 @@ process CLUSTER_ASK {
     [ -n "\$MODULES" ] && EXPORT="\$EXPORT,CLUSTER_MODULES=\$MODULES"
     ANSWERS=${sq(answers)}
     # The folder is keyed on this task's work-folder hash, which a retry and a -resume both change (measured on 25.10.4), so it
-    # is normally new; removing an answers file or sidecar left under the same names guards the case where it is not.
-    ssh_ "rm -f -- \$(q "\$FOLDER/\$ANSWERS") \$(q "\$FOLDER/\$ANSWERS.local-usage.json")" || fail "ssh \$HOST: cannot clear earlier answers in \$FOLDER"
+    # is normally new; removing an answers file, sidecar or job.log left under the same names guards the case where it is not
+    # (a stale job.log would be fetched back and read as this job's).
+    ssh_ "rm -f -- \$(q "\$FOLDER/\$ANSWERS") \$(q "\$FOLDER/\$ANSWERS.local-usage.json") \$(q "\$FOLDER/job.log")" || fail "ssh \$HOST: cannot clear earlier answers in \$FOLDER"
     # \$SBATCH_ARGS is word-split on the cluster on purpose; every other value is quoted.
     SUBMIT="sbatch --parsable \$SBATCH_ARGS --output=\$(q "\$FOLDER/job.log") --export=\$(q "\$EXPORT")"
     SUBMIT="\$SUBMIT \${DQ}\${DOL}(\$(q "\$REMOTE_CURATOR") job-script cluster-ask.sbatch)\${DQ}"
@@ -90,13 +124,8 @@ process CLUSTER_ASK {
     JOB="\${JOB%%;*}"
     case "\$JOB" in ''|*[!0-9]*) fail "sbatch on \$HOST printed no job id (got: \$JOB)" ;; esac
     echo "CLUSTER_ASK: submitted job \$JOB on \$HOST, folder \$FOLDER" >&2
-
-    # From here the job exists on the cluster: a cancelled task (TERM, INT) or a poll that cannot tell the job's state
-    # must not leave it running, so both cancel it first.
-    cancel() { ssh_ "scancel \$JOB" > /dev/null 2>&1 || true; echo "CLUSTER_ASK: asked \$HOST to cancel job \$JOB" >&2; }
-    abandon() { cancel; fail "\$1"; }
-    trap 'cancel; exit 143' TERM
-    trap 'cancel; exit 130' INT
+    echo "CLUSTER_ASK: waits at most ${params.cluster_max_hours} h for job \$JOB; task time limit ${task.time}" >&2
+    DEADLINE=\$((SECONDS + MAX_SECONDS))
 
     # Poll until the job reaches a state that is not waiting or running. sacct can fail (ssh down) or answer nothing
     # (the job is not in accounting): each is counted in a row and bounded.
@@ -109,7 +138,13 @@ process CLUSTER_ASK {
         if [ -z "\$STATE" ] && [ "\$UNREAD" -eq 0 ]; then EMPTY=\$((EMPTY + 1)); else EMPTY=0; fi
         [ "\$EMPTY" -ge "\$MAX_EMPTY" ] && abandon "job \$JOB: sacct on \$HOST returned no state \$EMPTY times in a row"
         case "\$STATE" in
-            ''|PENDING|RUNNING|CONFIGURING|COMPLETING|REQUEUED|RESIZING|SUSPENDED) sleep "\$POLL" ;;
+            ''|PENDING|RUNNING|CONFIGURING|COMPLETING|REQUEUED|RESIZING|SUSPENDED)
+                [ "\$SECONDS" -ge "\$DEADLINE" ] && abandon "job \$JOB: not finished after params.cluster_max_hours (${params.cluster_max_hours} h)"
+                # in the background so a TERM or INT is served at once, not when the sleep returns
+                sleep "\$POLL" &
+                SLEEPER=\$!
+                wait "\$SLEEPER" || true
+                SLEEPER="" ;;
             *) break ;;
         esac
     done
@@ -117,7 +152,19 @@ process CLUSTER_ASK {
 
     rsync -a "\$HOST:\$FOLDER/\$ANSWERS" "\$HOST:\$FOLDER/\$ANSWERS.local-usage.json" "\$HOST:\$FOLDER/job.log" . || true
     if [ "\$STATE" != COMPLETED ]; then
+        # a state the poll does not wait on (PREEMPTED, say) may still be a live job
+        cancel
         [ -f job.log ] && { echo "--- last lines of job.log ---" >&2; tail -n 20 job.log >&2; }
+        # The job's own scripts (cluster-ask.sbatch, serve-and-ask.sh, chd-curator ask) exit 2 for an argument or a
+        # configuration they refuse (serve-and-ask.sh refusing the site's server_args, say), which sacct reports as the
+        # job's ExitCode 2:<signal>. That stops the run, as the task's own refusals do; every other end of the job is 75.
+        if [ "\$STATE" = FAILED ]; then
+            CODE="\$(ssh_ "sacct -j \$JOB -n -X -P -o ExitCode" | head -n 1)" || CODE=""
+            CODE="\${CODE%% *}"
+            case "\$CODE" in
+                2:*) fail "job \$JOB ended in state FAILED with exit code \$CODE: the job refused its configuration (see the last lines of job.log), so the run stops (folder \$HOST:\$FOLDER)" 2 ;;
+            esac
+        fi
         fail "job \$JOB ended in state \$STATE (folder \$HOST:\$FOLDER); answers fetched: \$(printf '%s ' *.answers.jsonl)"
     fi
     [ -s "\$ANSWERS" ] || fail "job \$JOB COMPLETED but \$ANSWERS did not come back from \$HOST:\$FOLDER"

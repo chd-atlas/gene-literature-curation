@@ -45,6 +45,36 @@ class GeneTrace(unittest.TestCase):
         self.assertEqual(run(HEAD + row("EXTRACT", "NKX2-5:01", "-"))[0], 3)
         self.assertEqual(run(None)[0], 3)
 
+    # The four shapes below are what curator v0.1.1 (3e9c7b9) `report._read_trace` (chd_curator/report.py:194-232) accepts
+    # for the rows it keeps: it reads the file with splitlines() (so a trailing \r is gone), resolves a column with
+    # header.index() (the first of a repeated name), refuses a row with fewer cells than the header, and strips cpus and
+    # realtime before parsing them. Outcomes are literals; bin/gene-trace must not exit 0 on a trace curator refuses, nor 3
+    # or 4 on one curator reads.
+    def test_a_trailing_carriage_return_on_every_line_is_stripped(self):
+        text = (HEAD + row("EXTRACT", "GATA4:01", "1.5s")).replace("\n", "\r\n")
+        code, _, out = run(text)
+        self.assertEqual(code, 0)
+        self.assertEqual(out, "task_id\tstatus\trealtime\tprocess\ttag\tcpus\n1\tCOMPLETED\t1.5s\tCHD:EXTRACT\tGATA4:01\t1\n")
+
+    def test_a_repeated_header_name_resolves_to_its_first_column(self):
+        head = "task_id\tstatus\trealtime\tprocess\ttag\tcpus\ttag\n"
+        code, _, out = run(head + row("EXTRACT", "GATA4:01", "1s").rstrip("\n") + "\tNKX2-5:01\n")
+        self.assertEqual(code, 0)
+        self.assertEqual(out.count("\n"), 2)
+        self.assertEqual(run(head + row("EXTRACT", "NKX2-5:01", "1s").rstrip("\n") + "\tGATA4:01\n")[0], 3)
+
+    def test_a_kept_row_with_fewer_cells_than_the_header_exits_4_and_writes_no_file(self):
+        code, err, out = run(HEAD + "1\tCOMPLETED\t1s\tCHD:EXTRACT\tGATA4:01\n")
+        self.assertEqual(code, 4)
+        self.assertIsNone(out)
+        self.assertIn("(GATA4:01)", err)
+        self.assertIn("fewer cells than the header", err)
+
+    def test_cpus_and_realtime_are_matched_after_stripping_spaces(self):
+        code, _, out = run(HEAD + row("EXTRACT", "GATA4:01", " 1m 2.5s ", cpus=" 2 "))
+        self.assertEqual(code, 0)
+        self.assertEqual(out.count("\n"), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

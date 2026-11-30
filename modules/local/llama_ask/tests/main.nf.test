@@ -59,7 +59,7 @@ nextflow_process {
         }
     }
 
-    test("a server that exits at once fails the task with exit 1 and names the server") {
+    test("a server that exits at once fails the task with exit 75 and names the server") {
         def dir = File.createTempDir()
         def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
         prep.waitFor()
@@ -82,7 +82,7 @@ nextflow_process {
         }
         then {
             assert process.failed
-            assert process.errorReport.contains('Command exit status:\n  1')
+            assert process.errorReport.contains('Command exit status:\n  75')
             assert process.errorReport.contains('the server process exited before it became healthy')
         }
     }
