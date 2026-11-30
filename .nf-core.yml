@@ -16,7 +16,8 @@ lint:
     - assets/email_template.txt
     - docs/README.md
     - .prettierignore
-    - .prettierignore
+    # "Run nf-test" is dropped from the workflows it listens to: nf-test.yml uploads no pr-comment artifact
+    - .github/workflows/pr-comment.yml
   nextflow_config:
     - manifest.name
     - manifest.homePage
@@ -32,7 +33,9 @@ lint:
   files_exist:
     - LICENSE
     - assets/multiqc_config.yml
-    - CITATIONS.md
+    # the template's nf-test composite actions: nf-test.yml runs the shards natively and uses neither
+    - .github/actions/nf-test/action.yml
+    - .github/actions/get-shards/action.yml
     - CODE_OF_CONDUCT.md
     - assets/nf-core-literature-pipeline_logo_light.png
     - docs/images/nf-core-literature-pipeline_logo_light.png

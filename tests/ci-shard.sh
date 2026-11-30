@@ -43,7 +43,7 @@ esac
 
 files="$(shard_files "$1" | tr ' ' '\n' | grep .)"
 for f in $files; do [ -f "$f" ] || { echo "ci-shard.sh: $f does not exist" >&2; exit 1; }; done
-declared="$(cat $files | grep -cE '^\s*test\(' || true)"
+declared="$(cat $files | grep -cE '^[[:space:]]*test\(' || true)"
 echo "ci-shard.sh: shard $1 runs $(echo "$files" | wc -l) files, $declared test declarations:"
 echo "$files" | sed 's/^/  /'
 log="$(mktemp)"; trap 'rm -f "$log"' EXIT
