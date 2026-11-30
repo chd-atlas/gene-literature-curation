@@ -198,41 +198,74 @@ def outsideAtlas(atlas, named) {
         return null
     }
     def remedy = inside.key.startsWith('-') ? "Give a ${inside.key} outside it" : 'Launch the run from a folder outside it'
-    return "${inside.key} ${inside.value} is inside --atlas ${atlas}: the pipeline never writes the atlas. ${remedy}".toString()
+    // a link or a dotted path hides where the place really is: say both when they differ
+    def real = resolvedPath(inside.value).toString()
+    def resolves = real == inside.value.toString() ? '' : " (${inside.key} resolves to ${real})"
+    return "${inside.key} ${inside.value} is inside --atlas ${atlas}${resolves}: the pipeline never writes the atlas. ${remedy}".toString()
 }
 
 def resolvedPath(path) {
-    return realUpTo(java.nio.file.Paths.get(path.toString()).toAbsolutePath().normalize())
+    return realUpTo(java.nio.file.Paths.get(path.toString()).toAbsolutePath().normalize(), 0)
 }
 
-// The longest existing ancestor with its links resolved, then the rest of the path beneath it
-def realUpTo(full) {
+// The longest existing ancestor with its links resolved, then the rest of the path beneath it. A link whose target does not
+// exist (Files.exists follows links, so it says no) is followed by hand, its target read against the folder that holds the
+// link: Nextflow would create that target on writing, wherever it points. A chain of links past 40 (a loop) is taken as the
+// link's own name.
+def realUpTo(full, depth) {
     if (java.nio.file.Files.exists(full)) {
         return full.toRealPath()
     }
     def parent = full.getParent()
-    return parent == null ? full : realUpTo(parent).resolve(full.getFileName())
+    if (parent != null && depth < 40 && java.nio.file.Files.isSymbolicLink(full)) {
+        return realUpTo(realUpTo(parent, 0).resolve(java.nio.file.Files.readSymbolicLink(full)).normalize(), depth + 1)
+    }
+    return parent == null ? full : realUpTo(parent, 0).resolve(full.getFileName())
 }
 
 //
-// A -resume reuses the tasks an earlier attempt cached. `earlier` is the text of `pipeline_info/curator_version.txt` in
-// this run's --outdir, or null when there is no such file; it names the curator of the last run whose start-up checks
-// passed in that --outdir. `current` is the text PREFLIGHT wrote this run. Returns null, or the refusal: for a resume
-// whose record names another curator, and for a resume that finds no record (into a new --outdir, say), which cannot
-// check which curator its cached tasks came from. Not a resume: nothing is reused. The texts are compared without
-// surrounding whitespace.
+// A -resume reuses the tasks an earlier attempt cached. `earlier` is what readCuratorRecord found of
+// `pipeline_info/curator_version.txt` in this run's --outdir: null when there is no such file, the file's text (possibly
+// empty), or the exception thrown by a file that exists but cannot be read. It names the curator of the last run whose start-up
+// checks passed in that --outdir. `current` is the text PREFLIGHT wrote this run. Returns null, or the refusal: for a resume
+// whose record names another curator, and for a resume that finds no usable record (none, an empty one or an unreadable one: a
+// new --outdir, an interrupted write, a permission), which cannot check which curator its cached tasks came from. Not a
+// resume: nothing is reused. The texts are compared without surrounding whitespace.
 //
 def checkCuratorVersion(earlier, current, resumed) {
     if (!resumed) {
         return null
     }
+    def tail = 'so it cannot check which curator its cached tasks came from. Resume with the --outdir of the run it resumes, or start a new run without -resume'
     if (earlier == null) {
-        return "this -resume finds no pipeline_info/curator_version.txt in its --outdir, so it cannot check which curator its cached tasks came from. Resume with the --outdir of the run it resumes, or start a new run without -resume".toString()
+        return "this -resume finds no pipeline_info/curator_version.txt in its --outdir, ${tail}".toString()
+    }
+    if (earlier instanceof Throwable) {
+        return "this -resume cannot read pipeline_info/curator_version.txt in its --outdir (${earlier.getClass().getName()}), ${tail}".toString()
+    }
+    if (earlier.toString().trim().isEmpty()) {
+        return "this -resume finds pipeline_info/curator_version.txt in its --outdir empty, ${tail}".toString()
     }
     if (earlier.toString().trim() == current.toString().trim()) {
         return null
     }
     return "this -resume runs ${current.toString().trim()} but the earlier attempt ran ${earlier.toString().trim()} (pipeline_info/curator_version.txt), and its cached tasks came from that curator. Resume with ${earlier.toString().trim()}, or start a new run with a new --outdir".toString()
+}
+
+//
+// The record of the last curator in this --outdir, read once and never thrown: null when the file does not exist, its text
+// when it does (an empty file gives ''), and the exception when it exists but cannot be read, so that checkCuratorVersion can
+// name it, for a resume, instead of the run stopping on a raw IOException (a run that is not a resume does not need it).
+//
+def readCuratorRecord(path) {
+    if (!path.exists()) {
+        return null
+    }
+    try {
+        return path.text
+    } catch (Exception e) {
+        return e
+    }
 }
 
 //
@@ -466,6 +499,8 @@ def secretDefined(name) {
 def selectorMatches(pattern, values) {
     def negated = pattern.startsWith('!')
     def regex   = negated ? pattern.substring(1) : pattern
+    // `any` over the simple and the qualified name together: for a `!` selector over both it errs towards refusing a claude_code
+    // role (the safe direction), never towards letting one through
     def hit     = values.any { x -> x ==~ regex }
     return negated ? !hit : hit
 }

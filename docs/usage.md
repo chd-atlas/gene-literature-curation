@@ -546,8 +546,9 @@ A `-resume` reuses the tasks an earlier attempt cached, so it is checked against
 `--outdir`, which names the curator of the last run whose start-up checks passed there. When the curator `PREFLIGHT` finds
 now is not the one in that file, the resume is refused at start, before the folder is moved, naming both versions; resume
 with the earlier curator, or start a new run with a new `--outdir`. A resume whose `--outdir` holds no such file (a new
-`--outdir`, say) is refused too, because it cannot check which curator its cached tasks came from: resume with the
-`--outdir` of the run it resumes, or start a new run without `-resume`. `tests/resume.nf.test` measures both refusals. The
+`--outdir`, say), or a file that is empty or cannot be read, is refused too, because it cannot check which curator its cached
+tasks came from: resume with the `--outdir` of the run it resumes, or start a new run without `-resume`. `tests/resume.nf.test`
+measures the refusals (another curator, no file, an empty file, an unreadable one). The
 file is rewritten only when the start-up checks pass, so a refused resume leaves it as the earlier attempt wrote it, and
 writes none into a new `--outdir`. The check reads the record in `--outdir`, not the session that `-resume` picks up: when
 runs of different genes share an `--outdir`, the record names the last of them to pass its start-up checks there, which
@@ -647,7 +648,10 @@ If `-profile` is not specified, the pipeline runs locally and expects `chd-curat
 ### `-resume`
 
 See [`-resume` and the answer cache](#-resume-and-the-answer-cache). You can also supply a run name to resume a specific
-run: `-resume [run-name]`; `nextflow log` lists previous run names.
+run: `-resume [run-name]`; `nextflow log` lists previous run names. A `-resume` is refused at start when `--outdir` holds no
+usable `pipeline_info/curator_version.txt` (absent, empty or unreadable). The file is written only once the start-up checks
+pass, so resuming a first attempt that was itself refused at start is refused, and so is a resume into a new `--outdir`: start
+those again without `-resume` (see [What `--outdir` already holds](#what---outdir-already-holds)).
 
 ### `-c`
 

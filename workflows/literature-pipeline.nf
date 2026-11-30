@@ -16,7 +16,7 @@ include { EXTRACT                } from '../modules/local/extract'
 include { BLIND_READ             } from '../modules/local/blind_read'
 include { JUDGE                  } from '../modules/local/judge'
 include { RUN_STATUS             } from '../modules/local/run_status'
-include { checkRows; checkSite; roleProcesses; simpleName; secretDefined; runId; atlasHead; sha256Hex; genesSummary; sharedBaseWarning; failedGenesWarning; checkOutdir; checkCuratorVersion } from '../subworkflows/local/utils_nfcore_literature-pipeline_pipeline'
+include { checkRows; checkSite; roleProcesses; simpleName; secretDefined; runId; atlasHead; sha256Hex; genesSummary; sharedBaseWarning; failedGenesWarning; checkOutdir; checkCuratorVersion; readCuratorRecord } from '../subworkflows/local/utils_nfcore_literature-pipeline_pipeline'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -45,7 +45,7 @@ workflow LITERATURE_PIPELINE {
     // The curator recorded in this --outdir by the last run whose start-up checks passed there (null when there is no
     // record), read before this run can write a new one
     def version_file = file("${outdir}/pipeline_info/curator_version.txt")
-    def earlier_curator = version_file.exists() ? version_file.text : null
+    def earlier_curator = readCuratorRecord(version_file)
     def run_id     = runId(params.run_id, workflow.sessionId)
     log.info "run id: ${run_id}"
 

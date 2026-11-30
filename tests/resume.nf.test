@@ -175,6 +175,21 @@ nextflow_pipeline {
             assert code3 != 0, out3
             assert out3.contains('this -resume runs chd-curator ') && out3.contains(' but the earlier attempt ran chd-curator 0.0.0 (pipeline_info/curator_version.txt)'), out3
             assert record.text == 'chd-curator 0.0.0\n'
+            // run 4: the record is there and empty (a write cut short, say): refused like a missing one, naming the file and saying
+            // it is empty; and run 5: it exists but cannot be read, refused naming the file with the exception's class, where it
+            // used to stop on a raw IOException. Both exit 1 (measured: the status a start-up refusal thrown from the workflow gives, not 2), and leave the record as it was.
+            record.text = ''
+            def (code4, out4) = resume([])
+            assert code4 == 1, out4
+            assert out4.contains('this -resume finds pipeline_info/curator_version.txt in its --outdir empty, so it cannot check which curator its cached tasks came from'), out4
+            assert record.text == ''
+            record.text = 'chd-curator 0.0.0\n'
+            record.setReadable(false, false)
+            def (code5, out5) = resume([])
+            record.setReadable(true, false)
+            assert code5 == 1, out5
+            assert out5.contains('this -resume cannot read pipeline_info/curator_version.txt in its --outdir (java.nio.file.AccessDeniedException), so it cannot check which curator its cached tasks came from'), out5
+            assert record.text == 'chd-curator 0.0.0\n'
             assert new File("$outputDir/NKX2-5/package.json").exists()
             assert !new File("$outputDir/superseded").exists()
         }
