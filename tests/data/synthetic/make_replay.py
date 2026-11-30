@@ -96,6 +96,18 @@ def main(dest: Path) -> None:
     _requests(dest / "requests" / "extract-refused.jsonl", [_batch_row("01", "refused")])
     # A request of a real batch whose key has no recorded answer: ask exits 1 for it.
     _requests(dest / "requests" / "extract-unanswered.jsonl", [_batch_row("01", "unrecorded")])
+    # The same two failures for the blind reader and the judge (each in its own replay folder: the replay backend looks a
+    # key up under the role's own folder).
+    refused = reader_answer("verify", "01")
+    refused["findings"][0]["count_unit"] = "not_a_unit"
+    _record(replay / "blind-read", "refused", refused)
+    _requests(dest / "requests" / "blind-read-refused.jsonl", [_batch_row("01", "refused")])
+    _requests(dest / "requests" / "blind-read-unanswered.jsonl", [_batch_row("01", "unrecorded")])
+    refused = judge_answer("01")
+    refused["findings"][0]["count_unit"] = "not_a_unit"
+    _record(replay / "judge", "refused", refused)
+    _requests(dest / "requests" / "judge-refused.jsonl", [_batch_row("01", "refused", judge=True)])
+    _requests(dest / "requests" / "judge-unanswered.jsonl", [_batch_row("01", "unrecorded", judge=True)])
 
     hits = [
         ("PMID:91000002", "included", "none", "A synthetic proband with a TBX5 variant."),
