@@ -3,8 +3,9 @@
 # variants, with assertions on what each run left. No Nextflow, no network, no model.
 # Usage: test-chain.sh <atlas> [work parent dir]     (chd-curator on PATH; CHD_ATLAS_CLI as run-chain.sh)
 # Measured on the workstation: 531 s with the seven runs at 08b917c (509 s with six at 422e107); 537 s with the same seven at
-# 11e930d; 700 s with the eighth run (the non-shadow GATA4 hybrid, 164 s) at the commit that added it. The script prints each
-# run's seconds; they are recorded nowhere else.
+# 11e930d (measured while small edits to other files were in progress, so about +-10 s); 700 s with the eighth run (the
+# non-shadow GATA4 hybrid, 164 s) at the commit that added it. The script prints each run's seconds; they are recorded
+# nowhere else.
 set -euo pipefail
 atlas="$(cd "$1" && pwd)"
 parent="${2:-$(mktemp -d)}"
@@ -52,7 +53,9 @@ P
 [ -f "$d/package/review.html" ] || fail "no review page in the GATA4 package"
 
 # The non-shadow hybrid (the flow the pipeline runs on these sites): no --shadow, so the check answers only the hits the combine
-# owes it (9 of GATA4's 18, the count docs/usage.md and this README state); the settled decisions and the package equal the shadow run's.
+# owes it (9 of GATA4's 18, the count docs/usage.md and this README state). Asserted: the last decisions file is not shadow, has
+# nothing awaiting or escalated and includes PMID:92000001-6; the check got exactly 9 requests and no second round; the package
+# has the shadow run's roles and the run's base. It is not compared with the shadow run.
 run GATA4 hybrid
 d="$parent/GATA4-hybrid"
 tool package "$spec" GATA4 "$d/package/package.json" "$head" triage-screen,triage-check,extract,blind-read,judge "$d/base.json" \
