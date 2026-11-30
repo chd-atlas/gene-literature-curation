@@ -9,10 +9,11 @@
                                                       included hits), batches (the spec's expected batches) and judges
                                                       (the batch ids that get a judge manifest); the pipeline's
                                                       tests read their PMID lists from here
-    spec_tool.py package <spec> <GENE> <package.json> <atlas commit> <roles>
+    spec_tool.py package <spec> <GENE> <package.json> <atlas commit> <roles> <base.json>
                                                       exit 1 unless package.json is the synthetic run's: symbol, run id,
-                                                      the atlas commit, the base's three files, and exactly these roles
-                                                      (comma separated), every one `test-backend`
+                                                      the atlas commit, the base's three files with the digests
+                                                      <base.json> (the run's own `chd-curator base` output) holds, and
+                                                      exactly these roles (comma separated), every one `test-backend`
 """
 
 from __future__ import annotations
@@ -90,6 +91,9 @@ def main(argv: list[str]) -> int:
             "curation/publications.yaml",
         ]:
             problems.append(f"base files {sorted(base)}")
+        want_base = json.loads(Path(argv[6]).read_text(encoding="utf-8")).get("digests")
+        if base != want_base:
+            problems.append(f"base digests {base}, base.json holds {want_base}")
         if got != roles:
             problems.append(f"model roles {got}, wanted {roles}")
         if any(m["verdict"] != "test-backend" for m in package["models"]):
