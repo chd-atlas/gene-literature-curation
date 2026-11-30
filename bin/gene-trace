@@ -10,7 +10,7 @@
 # not dropped with the rest kept: a partial sum is a guess, so the caller reports the wall time as not measured. Exit 4 too
 # for a kept row with fewer cells than the header (curator refuses it). Exit 2: usage.
 # It reads a trace as curator v0.1.1 `report._read_trace` does: a trailing \r on a line is dropped, a column name repeated in
-# the header means its first column, and cpus and realtime are matched after stripping the spaces around them.
+# the header means its first column, and the process and status cells, cpus and realtime are matched after stripping the spaces around them.
 #
 #   gene-trace <trace file> <gene> <out>
 set -euo pipefail
@@ -35,9 +35,9 @@ awk -F'\t' -v gene="$gene" -v out="$out" '
     header = $0; next
   }
   {
-    n = split($col["process"], parts, ":"); p = parts[n]
+    n = split(strip($col["process"]), parts, ":"); p = parts[n]
     t = $col["tag"]
-    if ($col["status"] == "COMPLETED" && (p == "TRIAGE_SCREEN" || p == "TRIAGE_CHECK" || p == "EXTRACT" || p == "BLIND_READ" || p == "JUDGE") \
+    if (strip($col["status"]) == "COMPLETED" && (p == "TRIAGE_SCREEN" || p == "TRIAGE_CHECK" || p == "EXTRACT" || p == "BLIND_READ" || p == "JUDGE") \
         && (t == gene || index(t, gene ":") == 1)) {
       bad = ""; cpus = strip($col["cpus"]); realtime = strip($col["realtime"])
       if (NF < nh) {

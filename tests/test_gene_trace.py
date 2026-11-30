@@ -45,7 +45,7 @@ class GeneTrace(unittest.TestCase):
         self.assertEqual(run(HEAD + row("EXTRACT", "NKX2-5:01", "-"))[0], 3)
         self.assertEqual(run(None)[0], 3)
 
-    # The four shapes below are what curator v0.1.1 (3e9c7b9) `report._read_trace` (chd_curator/report.py:194-232) accepts
+    # The four shapes below are what curator v0.1.1 (3e9c7b9) `report._read_trace` (chd_curator/report.py:194-234) accepts
     # for the rows it keeps: it reads the file with splitlines() (so a trailing \r is gone), resolves a column with
     # header.index() (the first of a repeated name), refuses a row with fewer cells than the header, and strips cpus and
     # realtime before parsing them. Outcomes are literals; bin/gene-trace must not exit 0 on a trace curator refuses, nor 3
@@ -55,6 +55,13 @@ class GeneTrace(unittest.TestCase):
         code, _, out = run(text)
         self.assertEqual(code, 0)
         self.assertEqual(out, "task_id\tstatus\trealtime\tprocess\ttag\tcpus\n1\tCOMPLETED\t1.5s\tCHD:EXTRACT\tGATA4:01\t1\n")
+
+    def test_the_process_and_status_cells_are_stripped_as_curator_strips_them(self):
+        # curator's _read_trace strips both cells before comparing (report.py:220 for the process, :218 for the status).
+        text = HEAD + "1\t COMPLETED \t1.5s\t CHD:EXTRACT \tGATA4:01\t1\n"
+        code, _, out = run(text)
+        self.assertEqual(code, 0)
+        self.assertEqual(out, text)
 
     def test_a_repeated_header_name_resolves_to_its_first_column(self):
         head = "task_id\tstatus\trealtime\tprocess\ttag\tcpus\ttag\n"
