@@ -396,16 +396,10 @@ nextflow_pipeline {
         config "./curator-double.config"
         when {
             def RULES = 'report NKX2-5 2 GATA4\n'
-            // a chd-curator double first on PATH (tests/curator-double.config): refuses the rules below, runs the real one otherwise. Its
-            // folder also holds a `python` script that runs the real curator's interpreter (a link to a venv's python loses the venv), because bin/curator-python finds the python of a
-            // #!/bin/sh launcher beside it.
-            def bin = new File("$launchDir/curator-double"); bin.deleteDir(); bin.mkdirs()
-            def real = ['bash', '-c', 'command -v chd-curator'].execute().text.trim()
-            def py = ["${projectDir}/bin/curator-python", real]*.toString().execute().text.trim()
-            new File(bin, 'python').text = "#!/bin/sh\nexec '${py}' \"\$@\"\n"; new File(bin, 'python').setExecutable(true)
-            new File(bin, 'chd-curator').bytes = new File("${projectDir}/tests/data/curator-double/chd-curator").bytes
-            new File(bin, 'chd-curator').setExecutable(true)
-            new File(bin, 'fail-rules.txt').text = RULES
+            // a chd-curator double first on PATH (tests/curator-double.config) that refuses the rules above and runs the real one otherwise
+            def made = ['bash', "${projectDir}/tests/data/curator-double/install.sh", "$launchDir/curator-double", RULES]*.toString().execute()
+            made.consumeProcessOutput(); made.waitFor()
+            assert made.exitValue() == 0
             def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene\nGATA4\nNKX2-5\n"
             params {
                 allow_multi_gene_runs = true
@@ -421,10 +415,12 @@ nextflow_pipeline {
             }
         }
         then {
-            assert workflow.failed   // the run stopped on REPORT's exit 2 (genes.tsv below), whatever status Nextflow reports for an aborted run
+            // the run stopped on REPORT's exit 2. The evidence of that exit 2 is NKX2-5's genes.tsv row below, not Nextflow's own exit
+            // status, which is not 2 for a run aborted this way (measured by Task 6)
+            assert workflow.failed
             def text = new File("${metaDir}/nextflow.log").text
             def summary = new File("$outputDir/pipeline_info/genes.tsv").readLines().drop(1).collect { it.split('\t', -1).toList() }
-            assert summary.findAll { it[0] == 'GATA4' }.every { it[1] == 'packaged' } && summary.any { it[0] == 'GATA4' }
+            assert summary.findAll { it[0] == 'GATA4' }.collect { it[0..4] } == [['GATA4', 'packaged', '-', '-', '-']]
             def b = summary.findAll { it[0] == 'NKX2-5' }
             assert b.size() == 1 && b[0][0..4] == ['NKX2-5', 'packaged', 'REPORT', 'infrastructure', '2']
             assert text.contains('2 genes were packaged (GATA4, NKX2-5) against one base.')
@@ -441,16 +437,10 @@ nextflow_pipeline {
         config "./curator-double.config"
         when {
             def RULES = 'ask triage-screen 1\nreport GATA4 1\n'
-            // a chd-curator double first on PATH (tests/curator-double.config): refuses the rules below, runs the real one otherwise. Its
-            // folder also holds a `python` script that runs the real curator's interpreter (a link to a venv's python loses the venv), because bin/curator-python finds the python of a
-            // #!/bin/sh launcher beside it.
-            def bin = new File("$launchDir/curator-double"); bin.deleteDir(); bin.mkdirs()
-            def real = ['bash', '-c', 'command -v chd-curator'].execute().text.trim()
-            def py = ["${projectDir}/bin/curator-python", real]*.toString().execute().text.trim()
-            new File(bin, 'python').text = "#!/bin/sh\nexec '${py}' \"\$@\"\n"; new File(bin, 'python').setExecutable(true)
-            new File(bin, 'chd-curator').bytes = new File("${projectDir}/tests/data/curator-double/chd-curator").bytes
-            new File(bin, 'chd-curator').setExecutable(true)
-            new File(bin, 'fail-rules.txt').text = RULES
+            // a chd-curator double first on PATH (tests/curator-double.config) that refuses the rules above and runs the real one otherwise
+            def made = ['bash', "${projectDir}/tests/data/curator-double/install.sh", "$launchDir/curator-double", RULES]*.toString().execute()
+            made.consumeProcessOutput(); made.waitFor()
+            assert made.exitValue() == 0
             def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene\nGATA4\n"
             params {
                 input           = sheet.toString()
@@ -484,16 +474,10 @@ nextflow_pipeline {
         config "./curator-double.config"
         when {
             def RULES = 'compare GATA4 1\n'
-            // a chd-curator double first on PATH (tests/curator-double.config): refuses the rules below, runs the real one otherwise. Its
-            // folder also holds a `python` script that runs the real curator's interpreter (a link to a venv's python loses the venv), because bin/curator-python finds the python of a
-            // #!/bin/sh launcher beside it.
-            def bin = new File("$launchDir/curator-double"); bin.deleteDir(); bin.mkdirs()
-            def real = ['bash', '-c', 'command -v chd-curator'].execute().text.trim()
-            def py = ["${projectDir}/bin/curator-python", real]*.toString().execute().text.trim()
-            new File(bin, 'python').text = "#!/bin/sh\nexec '${py}' \"\$@\"\n"; new File(bin, 'python').setExecutable(true)
-            new File(bin, 'chd-curator').bytes = new File("${projectDir}/tests/data/curator-double/chd-curator").bytes
-            new File(bin, 'chd-curator').setExecutable(true)
-            new File(bin, 'fail-rules.txt').text = RULES
+            // a chd-curator double first on PATH (tests/curator-double.config) that refuses the rules above and runs the real one otherwise
+            def made = ['bash', "${projectDir}/tests/data/curator-double/install.sh", "$launchDir/curator-double", RULES]*.toString().execute()
+            made.consumeProcessOutput(); made.waitFor()
+            assert made.exitValue() == 0
             def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene\nNKX2-5\nGATA4\n"
             params {
                 allow_multi_gene_runs = true
