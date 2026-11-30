@@ -7,10 +7,18 @@
 #   rsync_down_term   a copy FROM the cluster first sends TERM to the task's .command.sh (the outermost ancestor whose
 #                     command line names it, as the fake sacct's KILLTASK does: never run a test by hand from a shell
 #                     whose command line names .command.sh), then sleeps for the number of seconds in the file, then copies
+#   rsync_real_ssh   a copy runs the REAL rsync on the arguments as given, host and all, so rsync starts `ssh` itself (the fake
+#                    ssh, which runs the remote command locally) and the remote path is parsed as a real remote shell would
+#                    parse it; the server side it starts is this fake again, which hands `--server` straight to the real one
 set -u
 : "${FAKE_CLUSTER:?FAKE_CLUSTER: the folder standing in for the cluster}"
 dir="$FAKE_CLUSTER/.fake"
 mkdir -p "$dir"
+[[ "${1:-}" == --server ]] && exec /usr/bin/rsync "$@"
+if [[ -e "$dir/rsync_real_ssh" ]]; then
+  { printf 'rsync'; printf ' [%s]' "$@"; printf '\n'; } >> "$dir/argv.log"
+  exec /usr/bin/rsync "$@"
+fi
 { printf 'rsync'; printf ' [%s]' "$@"; printf '\n'; } >> "$dir/argv.log"
 args=()
 for a in "$@"; do

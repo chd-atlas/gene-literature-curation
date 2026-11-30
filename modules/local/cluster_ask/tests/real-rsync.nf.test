@@ -1,0 +1,55 @@
+// CLUSTER_ASK's rsync copies through the REAL rsync: the fake ssh (tests/data/fakes) runs the remote command in a local shell,
+// as a cluster would. Needs CHD_ATLAS_ROOT and the curator venv's bin on PATH.
+
+nextflow_process {
+
+    name "Test Process CLUSTER_ASK with the real rsync"
+    script "../main.nf"
+    process "CLUSTER_ASK"
+    config "./nextflow.config"
+    tag "modules"
+    tag "modules_local"
+    tag "cluster_ask"
+
+    // The space test in main.nf.test reads the fake rsync's argv, which a decorative quoting of the remote path would also satisfy. This one
+    // runs the REAL rsync (3.2.7 here) through the fake ssh, which runs the remote command in a local shell as a cluster would,
+    // into a folder whose name holds a space: the files must arrive. With the remote path quoted by the task's q() instead of
+    // sent under -s, rsync 3.2.7 escapes the quoted text a second time and the copy fails (`mkdir ".../rem\ dir/x" failed`,
+    // measured). Removing -s alone does not fail it on 3.2.7, which escapes the path itself; the test guards the quoting.
+    test("a space in cluster_dir with the real rsync through the fake ssh: the requests arrive and the task completes") {
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        new File(dir, 'model.gguf').text = ''
+        def cdir = "${dir}/rem dir"
+        new File(cdir, '.fake').mkdirs()
+        new File(cdir, '.fake/rsync_real_ssh').text = ''
+        when {
+            params {
+                cluster_host         = 'testcluster'
+                cluster_dir          = cdir
+                cluster_sbatch_args  = '--partition=p1 --cpus-per-task=2'
+                cluster_curator      = ['bash', '-c', 'command -v chd-curator'].execute().text.trim()
+                cluster_llama_server = "${projectDir}/tests/data/fakes/llama-server"
+                cluster_model_file   = "${dir}/model.gguf"
+                cluster_poll_seconds = 0.1
+            }
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/requests/triage-screen.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file("${projectDir}/tests/data/site/llama.yaml")
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.success
+            assert new File(process.out.answers[0][1]).readLines().size() == 3
+            // the requests really arrived in the folder with the space, and nothing landed in a folder with a backslash
+            assert new File(cdir, 'r1/TBX5').list().size() == 1
+            assert !new File(dir, 'rem\\ dir').exists()
+        }
+    }
+}
