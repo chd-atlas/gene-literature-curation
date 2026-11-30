@@ -131,6 +131,138 @@ the opposite case: every task that reaches PubMed runs without one (`bin/in-scra
 site's NCBI key is ignored. The run is refused before any gene is worked on when a key a role names is not a defined
 secret.
 
+## Running the pipeline
+
+The typical command for running the pipeline is as follows. It is for a site whose capable roles hold `pass` entries, which none
+does today (see the top of this page), and it was not run (no release to give to `-r`; the one container run measured stopped at `TRIAGE_APPLY`, as the same inputs do natively, see [Container profiles](#container-profiles)):
+
+```bash
+nextflow run chd-atlas/literature-pipeline -r <release> -profile singularity \
+   --input samplesheet.csv --atlas <atlas checkout> --site_config site.yaml \
+   --reviewer "<name>" --outdir <OUTDIR>
+```
+
+Note that the pipeline will create the following files in your working directory:
+
+```bash
+work                # Directory containing the nextflow working files
+<OUTDIR>            # Finished results in specified location (defined with --outdir)
+.nextflow.log       # Log file from Nextflow
+# Other nextflow hidden files, eg. history of pipeline runs and old logs.
+```
+
+If you wish to repeatedly use the same parameters for multiple runs, rather than specifying each flag in the command, you
+can specify these in a params file: `-params-file <file>`, in `yaml` or `json`.
+
+> [!WARNING]
+> Do not use `-c <file>` to specify parameters as this will result in errors. Custom config files specified with `-c` must only be used for [tuning process resource specifications](https://nf-co.re/docs/running/run-pipelines#configuring-pipelines), other infrastructural tweaks (such as output directories), or module arguments (args).
+
+```yaml title="params.yaml"
+input: "./samplesheet.csv"
+atlas: "<atlas checkout>"
+site_config: "<site.yaml>"
+reviewer: "<name>"
+outdir: "./results/"
+```
+
+### Updating the pipeline
+
+When you run the above command, Nextflow automatically pulls the pipeline code from GitHub and stores it as a cached version. When running the pipeline after this, it will always use the cached version if available - even if the pipeline has been updated since. To make sure that you're running the latest version of the pipeline, make sure that you regularly update the cached version of the pipeline:
+
+```bash
+nextflow pull chd-atlas/literature-pipeline
+```
+
+### Reproducibility
+
+Specify the pipeline version with `-r` (one hyphen), for example `-r <release>`, so that a specific version of the pipeline
+code is used. The [releases page](https://github.com/chd-atlas/literature-pipeline/releases) lists the versions. Do not put
+cluster-specific paths or institutional profiles in a parameter file you share.
+
+## Parameters a run needs
+
+`--input`, `--outdir`, `--atlas`, `--site_config` and `--reviewer` are required. `--atlas` is an atlas checkout; it is
+only read, made absolute once at launch, and bound read-only into containers. The pipeline never writes it: a run whose
+`--outdir`, `--answer_cache` (when given) or `-work-dir` lies inside it, or that is launched from a folder inside it, a
+symbolic link into it included, is refused first thing, before the pipeline writes or deletes anything (the earlier run's
+`genes.tsv` and `failed_tasks.tsv` in `--outdir` stay as they were, and the answer cache is not created).
+Nextflow itself still writes into such an `--outdir` as the refused run closes, after the refusal, at the paths
+`nextflow.config` gives under it: `<outdir>/pipeline_info/` with the execution report, timeline, trace and DAG
+(`execution_report_*.html`, `execution_timeline_*.html`, `execution_trace_*.txt`, `pipeline_dag_*.html`; measured on
+25.10.4 with `nextflow run`, where under nf-test the trace goes to nf-test's own file). For such a `-work-dir` it leaves an
+empty `work` folder (measured on 25.10.4). Remove them yourself.
+Nextflow itself also writes `.nextflow.log` and `.nextflow/` (its history and task cache) into the launch folder, so
+launch from a folder outside the atlas: a run launched from inside it is refused by the pipeline's first check, and still
+leaves those two there (measured on 25.10.4: `.nextflow/` held `cache`, `history` and `plr`). The atlas's CLI is
+`<atlas>/.venv/bin/chd-atlas` unless the environment variable `CHD_ATLAS_CLI` names another, and the atlas's Python code
+runs from `<atlas>/src`. `--reviewer` has no default: the page names who reviews it, never a guess. Give parameters on the
+command line or in a `-params-file`, never in a `-c` config file.
+
+### Input/output options
+
+| Parameter                 | Default                                                       | Description                                                                                                                                                                                                                                                                                                                                  |
+| ------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--input`                 | required                                                      | Path to the comma-separated samplesheet: one row per gene.                                                                                                                                                                                                                                                                                   |
+| `--outdir`                | required                                                      | The output directory. A local directory only: see [Failure records and `--outdir`](#failure-records-and---outdir).                                                                                                                                                                                                                           |
+| `--atlas`                 | required                                                      | The atlas checkout the pipeline reads (never written). Its code runs from here.                                                                                                                                                                                                                                                              |
+| `--site_config`           | required                                                      | The site config YAML that maps each model role to a backend.                                                                                                                                                                                                                                                                                 |
+| `--reviewer`              | required                                                      | The name the review page shows as its reviewer.                                                                                                                                                                                                                                                                                              |
+| `--answer_cache`          | `<outdir>/answer-cache`                                       | A directory of validated model answers, reused across runs.                                                                                                                                                                                                                                                                                  |
+| `--max_model_tasks`       | 4                                                             | `maxForks` of each model process: `TRIAGE_SCREEN`, `TRIAGE_CHECK` (twice: its first round and its follow-up are two processes), `EXTRACT`, `BLIND_READ`, `JUDGE`, and `LLAMA_ASK` and `CLUSTER_ASK` when used. Up to that many tasks of each run at once, so up to six times that many model tasks in all: a limit per process, not per run. |
+| `--run_id`                | `nf-` plus the first 12 hex digits of the Nextflow session id | The run id, one path component; `-resume` keeps the session id. A `start_at: batch` row needs the run id of its state's run folder.                                                                                                                                                                                                          |
+| `--triage_shadow`         | `auto`                                                        | `auto`: run the triage screen in shadow only when its model is not qualified; `always`: always shadow.                                                                                                                                                                                                                                       |
+| `--screen_route`          | `ask`                                                         | Where the triage screen runs: `ask` (the site's own backend), `llama` (a local server in the pipeline's llama container) or `cluster` (a job over ssh).                                                                                                                                                                                      |
+| `--allow_multi_gene_runs` | `false`                                                       | Allow a samplesheet of more than one gene (see [Samplesheet input](#samplesheet-input)).                                                                                                                                                                                                                                                     |
+| `--run_on`                | today                                                         | The date the search records, `YYYY-MM-DD`.                                                                                                                                                                                                                                                                                                   |
+| `--batch_budget_kb`       | curator's own default                                         | The text budget per reading batch, in kilobytes.                                                                                                                                                                                                                                                                                             |
+| `--http_cassette`         | none                                                          | Hidden, tests only: a folder of recorded HTTP answers curator replays instead of reaching the network.                                                                                                                                                                                                                                       |
+
+### Container options (hidden)
+
+| Parameter                   | Default                                                   | Description                                                                                                                 |
+| --------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `--curator_container`       | `ghcr.io/chd-atlas/curator@sha256:e0c74bec…923e80f`       | The curator image every process but `LLAMA_ASK`, `CLUSTER_ASK` and `RUN_STATUS` runs in, pinned by digest (curator v0.1.1). |
+| `--curator_llama_container` | `ghcr.io/chd-atlas/curator-llama@sha256:d6a3b51e…a622950` | The curator image with the llama.cpp server a local triage screen runs in, pinned by digest (curator v0.1.1).               |
+
+### Local model options (hidden)
+
+`--local_model_file` and the `--cluster_*` parameters; see [Local models](#local-models) for each.
+
+### Institutional config and generic options (hidden, except three)
+
+The nf-core template's parameters: `--custom_config_version`, `--custom_config_base`, `--config_profile_*`,
+`--publish_dir_mode` (default `copy`), `--monochrome_logs`, `--validate_params`, `--version`, `--help`, `--help_full` and
+`--show_hidden` (the last three are the ones the schema does not hide; measured on 25.10.4: `--help` prints exactly these three
+under "Generic options", and `--allow_multi_gene_runs` under "Input/output options", where the table above lists it).
+
+## The test profile
+
+`-profile test` runs GATA4 from search to a package with no model and no network request from any task: HTTP is answered from the recorded
+cassette in `tests/data/e2e/cassette`, every model role runs on the scripted fake backend of
+`tests/data/e2e/site/shadow.GATA4.yaml`, and the atlas is the checkout named by the environment variable `CHD_ATLAS_ROOT`
+(at the commit `tests/data/e2e/atlas-commit` pins). The data is synthetic. `chd-curator` must be on the `PATH`.
+
+```bash
+CHD_ATLAS_ROOT=<atlas> nextflow run . -profile test --reviewer <name> --outdir <OUTDIR>
+```
+
+Measured on the workstation, natively, with curator installed non-editable at 3e9c7b9 (its `src` equals the v0.1.1 tag 9f94a62's, per the controller's comparison, not re-checked here) and a scratch Nextflow home
+(`tests/with-test-home.sh`): the run (`nextflow run . -profile test`, from a checkout, at the revision this was written against) completed with 27 tasks
+succeeded in 2 m 5 s (Nextflow's own summary) and wrote the files listed in [the output](output.md). The remote form,
+`nextflow run chd-atlas/literature-pipeline -r <revision> -profile test`, was not run: it fetches a revision from GitHub, and
+`-profile test_full` is the same data under another name (not run). The launcher itself may fetch nf-core/configs and the
+nf-schema plugin unless `NXF_OFFLINE` is set and the plugin cached. The site names no `key_env`, so the run uses no secret: the scratch home of `tests/with-test-home.sh` defines dummy ones, and an earlier run against a home that defined none completed the same way (27 tasks succeeded, exit 0). **Without
+`CHD_ATLAS_ROOT`** the run stops at start, before any process, with `Missing required parameter(s): atlas`.
+
+A site holds the scripted answers of one gene, and `-profile test` uses the one-gene `shadow.GATA4` site, so the profile
+runs one gene. The `mixed`, `nothing` and `both` scenarios have one site that serves both genes; they are not run by the profile.
+`tests/data/e2e/README.md` lists the scenarios.
+
+The scripted fake backend counts as a qualified model in curator's register (a synthetic `reference` entry), so
+`--triage_shadow auto` does **not** shadow the screen here: the test profile and the whole-pipeline tests run the non-shadow
+triage, in which the check answers only the hits the combine owes it (9 of GATA4's 18 hits in the measured run). No real site
+runs that today (the screen is always shadowed there), so shadowed triage is not exercised by `-profile test`.
+
 ## An EBI gateway example
 
 A gateway that serves several models behind one endpoint and one token is an `openai_compat` backend with the token as
@@ -204,62 +336,6 @@ switched on or off are not recorded here: nothing in this repository measured th
 A `claude_code` role runs the Claude Code executable. The pipeline refuses, at start and naming the role, any site where a
 `claude_code` role would run in a container or under an executor other than `local`: Claude Code runs only under the local
 executor, outside containers, so a site that uses it runs without a container engine.
-
-## Parameters a run needs
-
-`--input`, `--outdir`, `--atlas`, `--site_config` and `--reviewer` are required. `--atlas` is an atlas checkout; it is
-only read, made absolute once at launch, and bound read-only into containers. The pipeline never writes it: a run whose
-`--outdir`, `--answer_cache` (when given) or `-work-dir` lies inside it, or that is launched from a folder inside it, a
-symbolic link into it included, is refused first thing, before the pipeline writes or deletes anything (the earlier run's
-`genes.tsv` and `failed_tasks.tsv` in `--outdir` stay as they were, and the answer cache is not created).
-Nextflow itself still writes into such an `--outdir` as the refused run closes, after the refusal, at the paths
-`nextflow.config` gives under it: `<outdir>/pipeline_info/` with the execution report, timeline, trace and DAG
-(`execution_report_*.html`, `execution_timeline_*.html`, `execution_trace_*.txt`, `pipeline_dag_*.html`; measured on
-25.10.4 with `nextflow run`, where under nf-test the trace goes to nf-test's own file). For such a `-work-dir` it leaves an
-empty `work` folder (measured on 25.10.4). Remove them yourself.
-Nextflow itself also writes `.nextflow.log` and `.nextflow/` (its history and task cache) into the launch folder, so
-launch from a folder outside the atlas: a run launched from inside it is refused by the pipeline's first check, and still
-leaves those two there (measured on 25.10.4: `.nextflow/` held `cache`, `history` and `plr`). The atlas's CLI is
-`<atlas>/.venv/bin/chd-atlas` unless the environment variable `CHD_ATLAS_CLI` names another, and the atlas's Python code
-runs from `<atlas>/src`. `--reviewer` has no default: the page names who reviews it, never a guess. Give parameters on the
-command line or in a `-params-file`, never in a `-c` config file.
-
-### Input/output options
-
-| Parameter                 | Default                                                       | Description                                                                                                                                                                                                                                                                                                                                  |
-| ------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--input`                 | required                                                      | Path to the comma-separated samplesheet: one row per gene.                                                                                                                                                                                                                                                                                   |
-| `--outdir`                | required                                                      | The output directory. A local directory only: see [Failure records and `--outdir`](#failure-records-and---outdir).                                                                                                                                                                                                                           |
-| `--atlas`                 | required                                                      | The atlas checkout the pipeline reads (never written). Its code runs from here.                                                                                                                                                                                                                                                              |
-| `--site_config`           | required                                                      | The site config YAML that maps each model role to a backend.                                                                                                                                                                                                                                                                                 |
-| `--reviewer`              | required                                                      | The name the review page shows as its reviewer.                                                                                                                                                                                                                                                                                              |
-| `--answer_cache`          | `<outdir>/answer-cache`                                       | A directory of validated model answers, reused across runs.                                                                                                                                                                                                                                                                                  |
-| `--max_model_tasks`       | 4                                                             | `maxForks` of each model process: `TRIAGE_SCREEN`, `TRIAGE_CHECK` (twice: its first round and its follow-up are two processes), `EXTRACT`, `BLIND_READ`, `JUDGE`, and `LLAMA_ASK` and `CLUSTER_ASK` when used. Up to that many tasks of each run at once, so up to six times that many model tasks in all: a limit per process, not per run. |
-| `--run_id`                | `nf-` plus the first 12 hex digits of the Nextflow session id | The run id, one path component; `-resume` keeps the session id. A `start_at: batch` row needs the run id of its state's run folder.                                                                                                                                                                                                          |
-| `--triage_shadow`         | `auto`                                                        | `auto`: run the triage screen in shadow only when its model is not qualified; `always`: always shadow.                                                                                                                                                                                                                                       |
-| `--screen_route`          | `ask`                                                         | Where the triage screen runs: `ask` (the site's own backend), `llama` (a local server in the pipeline's llama container) or `cluster` (a job over ssh).                                                                                                                                                                                      |
-| `--allow_multi_gene_runs` | `false`                                                       | Allow a samplesheet of more than one gene (see [Samplesheet input](#samplesheet-input)).                                                                                                                                                                                                                                                     |
-| `--run_on`                | today                                                         | The date the search records, `YYYY-MM-DD`.                                                                                                                                                                                                                                                                                                   |
-| `--batch_budget_kb`       | curator's own default                                         | The text budget per reading batch, in kilobytes.                                                                                                                                                                                                                                                                                             |
-| `--http_cassette`         | none                                                          | Hidden, tests only: a folder of recorded HTTP answers curator replays instead of reaching the network.                                                                                                                                                                                                                                       |
-
-### Container options (hidden)
-
-| Parameter                   | Default                                                   | Description                                                                                                                 |
-| --------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `--curator_container`       | `ghcr.io/chd-atlas/curator@sha256:e0c74bec…923e80f`       | The curator image every process but `LLAMA_ASK`, `CLUSTER_ASK` and `RUN_STATUS` runs in, pinned by digest (curator v0.1.1). |
-| `--curator_llama_container` | `ghcr.io/chd-atlas/curator-llama@sha256:d6a3b51e…a622950` | The curator image with the llama.cpp server a local triage screen runs in, pinned by digest (curator v0.1.1).               |
-
-### Local model options (hidden)
-
-`--local_model_file` and the `--cluster_*` parameters; see [Local models](#local-models) for each.
-
-### Institutional config and generic options (hidden, except three)
-
-The nf-core template's parameters: `--custom_config_version`, `--custom_config_base`, `--config_profile_*`,
-`--publish_dir_mode` (default `copy`), `--monochrome_logs`, `--validate_params`, `--version`, `--help`, `--help_full` and
-`--show_hidden` (the last three are the ones the schema does not hide; measured on 25.10.4: `--help` prints exactly these three
-under "Generic options", and `--allow_multi_gene_runs` under "Input/output options", where the table above lists it).
 
 ## Container profiles
 
@@ -397,34 +473,6 @@ For routes 2 and 3 the GGUF may sit on a network filesystem. The server is start
 whole model into memory before serving, because a model memory-mapped from a network filesystem was measured generating at
 0.08-0.9 tokens per second (curator's CPU benchmark). The task's memory must therefore hold the model file, which is why a
 site sets `memory` for `local_model_big` (route 2) and the job's memory in `cluster_sbatch_args` (route 3).
-
-## The test profile
-
-`-profile test` runs GATA4 from search to a package with no model and no network request from any task: HTTP is answered from the recorded
-cassette in `tests/data/e2e/cassette`, every model role runs on the scripted fake backend of
-`tests/data/e2e/site/shadow.GATA4.yaml`, and the atlas is the checkout named by the environment variable `CHD_ATLAS_ROOT`
-(at the commit `tests/data/e2e/atlas-commit` pins). The data is synthetic. `chd-curator` must be on the `PATH`.
-
-```bash
-CHD_ATLAS_ROOT=<atlas> nextflow run . -profile test --reviewer <name> --outdir <OUTDIR>
-```
-
-Measured on the workstation, natively, with curator installed non-editable at 3e9c7b9 (its `src` equals the v0.1.1 tag 9f94a62's, per the controller's comparison, not re-checked here) and a scratch Nextflow home
-(`tests/with-test-home.sh`): the run (`nextflow run . -profile test`, from a checkout, at the revision this was written against) completed with 27 tasks
-succeeded in 2 m 5 s (Nextflow's own summary) and wrote the files listed in [the output](output.md). The remote form,
-`nextflow run chd-atlas/literature-pipeline -r <revision> -profile test`, was not run: it fetches a revision from GitHub, and
-`-profile test_full` is the same data under another name (not run). The launcher itself may fetch nf-core/configs and the
-nf-schema plugin unless `NXF_OFFLINE` is set and the plugin cached. The site names no `key_env`, so the run uses no secret: the scratch home of `tests/with-test-home.sh` defines dummy ones, and an earlier run against a home that defined none completed the same way (27 tasks succeeded, exit 0). **Without
-`CHD_ATLAS_ROOT`** the run stops at start, before any process, with `Missing required parameter(s): atlas`.
-
-A site holds the scripted answers of one gene, and `-profile test` uses the one-gene `shadow.GATA4` site, so the profile
-runs one gene. The `mixed`, `nothing` and `both` scenarios have one site that serves both genes; they are not run by the profile.
-`tests/data/e2e/README.md` lists the scenarios.
-
-The scripted fake backend counts as a qualified model in curator's register (a synthetic `reference` entry), so
-`--triage_shadow auto` does **not** shadow the screen here: the test profile and the whole-pipeline tests run the non-shadow
-triage, in which the check answers only the hits the combine owes it (9 of GATA4's 18 hits in the measured run). No real site
-runs that today (the screen is always shadowed there), so shadowed triage is not exercised by `-profile test`.
 
 ## When a gene does not finish
 
@@ -582,54 +630,6 @@ an edit to them that is not committed reuses answers made under the old rules; c
 The model **answer cache** is separate from Nextflow's cache: validated answers are kept in `--answer_cache` (default
 `<outdir>/answer-cache`), keyed by input, and a later run, resumed or not, reuses them without calling the model. The
 `CLUSTER_ASK` route does not use it.
-
-## Running the pipeline
-
-The typical command for running the pipeline is as follows. It is for a site whose capable roles hold `pass` entries, which none
-does today (see the top of this page), and it was not run (no release to give to `-r`; the one container run measured stopped at `TRIAGE_APPLY`, as the same inputs do natively, see [Container profiles](#container-profiles)):
-
-```bash
-nextflow run chd-atlas/literature-pipeline -r <release> -profile singularity \
-   --input samplesheet.csv --atlas <atlas checkout> --site_config site.yaml \
-   --reviewer "<name>" --outdir <OUTDIR>
-```
-
-Note that the pipeline will create the following files in your working directory:
-
-```bash
-work                # Directory containing the nextflow working files
-<OUTDIR>            # Finished results in specified location (defined with --outdir)
-.nextflow.log       # Log file from Nextflow
-# Other nextflow hidden files, eg. history of pipeline runs and old logs.
-```
-
-If you wish to repeatedly use the same parameters for multiple runs, rather than specifying each flag in the command, you
-can specify these in a params file: `-params-file <file>`, in `yaml` or `json`.
-
-> [!WARNING]
-> Do not use `-c <file>` to specify parameters as this will result in errors. Custom config files specified with `-c` must only be used for [tuning process resource specifications](https://nf-co.re/docs/running/run-pipelines#configuring-pipelines), other infrastructural tweaks (such as output directories), or module arguments (args).
-
-```yaml title="params.yaml"
-input: "./samplesheet.csv"
-atlas: "<atlas checkout>"
-site_config: "<site.yaml>"
-reviewer: "<name>"
-outdir: "./results/"
-```
-
-### Updating the pipeline
-
-When you run the above command, Nextflow automatically pulls the pipeline code from GitHub and stores it as a cached version. When running the pipeline after this, it will always use the cached version if available - even if the pipeline has been updated since. To make sure that you're running the latest version of the pipeline, make sure that you regularly update the cached version of the pipeline:
-
-```bash
-nextflow pull chd-atlas/literature-pipeline
-```
-
-### Reproducibility
-
-Specify the pipeline version with `-r` (one hyphen), for example `-r <release>`, so that a specific version of the pipeline
-code is used. The [releases page](https://github.com/chd-atlas/literature-pipeline/releases) lists the versions. Do not put
-cluster-specific paths or institutional profiles in a parameter file you share.
 
 ## Core Nextflow arguments
 
