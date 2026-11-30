@@ -430,7 +430,7 @@ runs that today (the screen is always shadowed there), so shadowed triage is not
 The pipeline treats a task by its exit status alone, and `kind` in the summary follows that status (exit 1 is `content`,
 every other status `infrastructure`), **not the cause**:
 
-- **Exit 1 drops that gene.** Its tasks stop, the other genes go on, and the run finishes. The failure is appended to
+- **Exit 1 drops that gene** (a shadowed screen excepted: see the last bullet). Its tasks stop, the other genes go on, and the run finishes. The failure is appended to
   `<outdir>/pipeline_info/failed_tasks.tsv`, named in the log, and listed in `<outdir>/pipeline_info/genes.tsv` as `failed`
   with `kind` `content`. **Every exit 1 is classed `content`**, whatever its cause. Curator's own convention gives exit 1 to
   more than content: a PubMed or VariantValidator outage, an unreachable model gateway after its retries (not for the two triage roles: see the last bullet below), a file that cannot
@@ -441,7 +441,7 @@ every other status `infrastructure`), **not the cause**:
 - **Exit 75 is infrastructure, and treated like exit 1.** The task's gene is dropped, the run goes on, and the failure is
   recorded with `kind` `infrastructure` (the cluster, ssh, the job or the model server failed, which says nothing about the
   gene).
-  Every other exit that is not retried stops the run.
+  Every exit other than 1 and 75 that is not retried stops the run.
 - **Exit 2 stops the whole run**, whatever its cause, with the one exception below, and is recorded `infrastructure`. Curator
   uses exit 2 for usage and configuration problems (an unqualified model, a bad argument), but also for a content refusal in
   `merge` (an inconsistent batch) and in `assemble` (a judge finding with no publication, a blind-only finding with no
@@ -486,7 +486,7 @@ The cause is in the task's work folder, whose path `genes.tsv` gives: read its `
 - **Nothing to read: neither of the above.** A gene whose triaged hits are all excluded (or already cited) has no paper to
   read, and curator's `batch` says so with exit 2 and the line `error: <GENE>: no paper to read`; only the `BATCH`
   process recognises that line. The gene is finished as `nothing to read`: **nothing failed**, the run goes on and exits
-  0, and the gene's triage decisions are published under `<outdir>/<GENE>/` (with its `triage/` record). It gets **no package, no review page and no
+  0 unless another gene failed, and the gene's triage decisions are published under `<outdir>/<GENE>/` (with its `triage/` record). It gets **no package, no review page and no
   report**, because curator v0.1.1's `review-page` refuses a run that only triaged. The owner reads such a gene's triage
   decisions in the published `curation/literature/<GENE>.yaml`, and they reach no `chd-curator integrate`. Any other exit
   2 from `BATCH` still stops the run.
@@ -500,9 +500,11 @@ holds](#what---outdir-already-holds)).
 
 `genes.tsv` lists every gene of the samplesheet as `packaged`, `nothing to read` or `failed`, with the process that failed,
 whether it was `content` (exit 1) or `infrastructure`, and the task's work folder (see [the output](output.md)). A gene is
-`packaged` and `nothing to read` only when the run reaches its end (the lists are read when the last gene's `REPORT` and
-`BATCH` outputs have all come in), so any stop before then, including a stop during `PACKAGE` or `REPORT`, lists as `failed` a
-gene whose package was already published; a `-resume` runs the tasks that did not finish. A run deletes an earlier run's
+`packaged` once its `PACKAGE` has emitted, noted at that moment, so a stop during `REPORT` (or in another gene's `PACKAGE`) still lists the
+genes whose package was written as `packaged`; a gene whose `REPORT` then failed has a `packaged` row naming `REPORT`, and the run exits
+1 all the same (see [Exit status](#exit-status)). A gene is `nothing to read` only when the run reaches its end (that list is read when
+the last gene's `BATCH` output has come in), so a stop before then, an exit 2 or a Ctrl-C, lists as `failed` a gene that had nothing to read;
+a `-resume` runs the tasks that did not finish. A run deletes an earlier run's
 `pipeline_info/genes.tsv` and `pipeline_info/failed_tasks.tsv` when it starts, before the schemas are checked (a test
 covers it, on a samplesheet the schema refuses). So a run that a schema refuses writes no `genes.tsv`, and a run refused
 later by the start-up checks after `PREFLIGHT` (the samplesheet rows, the site, `--outdir`) writes `genes.tsv` with its header row
@@ -511,12 +513,12 @@ after that deletion, the `--outdir` refusal included, has therefore already dele
 cost of deleting them first. A run refused because a path, or its launch folder, lies inside `--atlas` is refused before
 the deletion and keeps them (tests plant both files for an `--outdir` inside the atlas, and `genes.tsv` alone for a
 launch folder inside it). `--help` deletes nothing.
-The stop cases above are not covered by a test.
+A test covers a stop during `REPORT` (exit 2) with two packaged genes (`tests/pipeline.nf.test`); the other stop cases above are not covered by a test.
 
 ### Exit status
 
 The run exits 0 when every samplesheet gene is `packaged` or `nothing to read` (a `packaged` gene with a recorded screen
-failure counts as packaged). When any gene ends `failed`, a last task, `RUN_STATUS`, fails the run with exit 1, and its
+failure counts as packaged). A gene whose `REPORT` failed (exit 1 or 75) is `packaged` in `genes.tsv` with a row naming `REPORT`, and the run still exits 1: `RUN_STATUS` counts a gene `failed` until its `REPORT` has finished (measured by `tests/pipeline.nf.test`, which fails the `REPORT` of a gene whose shadowed screen also failed). When any gene ends `failed`, a last task, `RUN_STATUS`, fails the run with exit 1, and its
 error is `<n> of <m> gene(s) failed: <GENE> (<PROCESS>, <kind>), ... -- see <outdir>/pipeline_info/genes.tsv` (`<n>`
 counts the failed genes, `<m>` every samplesheet gene): one item per failed row of `genes.tsv`, so a gene that failed in
 two processes is listed twice. `RUN_STATUS` runs only once every gene's path has ended, and under its own `errorStrategy

@@ -294,7 +294,7 @@ nextflow_function {
         }
     }
 
-    // A packaged gene can carry a failure only when its shadowed screen failed and was ignored (see genesSummary).
+    // A packaged gene carries a failure when its shadowed screen failed and was ignored, or its REPORT failed (see genesSummary).
     test("genesSummary lists a packaged gene's recorded failure under status packaged") {
         function "genesSummary"
         when {
@@ -313,6 +313,46 @@ nextflow_function {
                 [ 'gene', 'status', 'process', 'kind', 'exit', 'work_dir' ],
                 [ 'A', 'packaged', 'TRIAGE_SCREEN', 'infrastructure', '75', '/w/1' ],
             ]
+        }
+    }
+
+    // A gene fails once per failed process in the log: the warning names it once, with each process after it.
+    test("failedGenesWarning: each failed gene once, its failed processes after it, and none when nothing failed") {
+        function "failedGenesWarning"
+        when {
+            function {
+                """
+                input[0] = [
+                    [ 'gene', 'status', 'process', 'kind', 'exit', 'work_dir' ],
+                    [ 'AAA', 'packaged', '-', '-', '-', '-' ],
+                    [ 'BBB', 'failed', 'EXTRACT', 'content', '1', '/w/1' ],
+                    [ 'BBB', 'failed', 'BLIND_READ', 'infrastructure', '75', '/w/2' ],
+                    [ 'CCC', 'nothing to read', 'BATCH', '-', '-', '-' ],
+                    [ 'DDD', 'failed', '-', 'infrastructure', '-', '-' ],
+                ]
+                input[1] = '/out'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'genes failed: BBB (EXTRACT, content; BLIND_READ, infrastructure), DDD (-, infrastructure) -- see /out/pipeline_info/genes.tsv'
+        }
+    }
+
+    test("failedGenesWarning: no failed gene gives none") {
+        function "failedGenesWarning"
+        when {
+            function {
+                """
+                input[0] = [ [ 'gene', 'status', 'process', 'kind', 'exit', 'work_dir' ], [ 'AAA', 'packaged', '-', '-', '-', '-' ] ]
+                input[1] = '/out'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == null
         }
     }
 

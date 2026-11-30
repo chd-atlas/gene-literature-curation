@@ -604,16 +604,32 @@ def sharedBaseWarning(packaged) {
 }
 
 //
+// The end-of-run warning for the failed genes of genesSummary's rows: each gene once, with each of its failed processes after
+// it (a gene fails once per process in the failure log), or null when none failed.
+//
+def failedGenesWarning(rows, outdir) {
+    def failed = rows.findAll { x -> x[1] == 'failed' }
+    if (!failed) {
+        return null
+    }
+    def names = failed.collect { x -> x[0] }.unique()
+    return "genes failed: " + names.collect { gene ->
+        "${gene} (" + failed.findAll { x -> x[0] == gene }.collect { x -> "${x[2]}, ${x[3]}" }.join('; ') + ")"
+    }.join(', ') + " -- see ${outdir}/pipeline_info/genes.tsv"
+}
+
+//
 // The run summary, one header row and then one row per samplesheet gene (per failed process for a gene that failed):
 // gene, status (packaged | nothing to read | failed), process, kind (content | infrastructure), exit status, work folder. `failures` are
 // the lines base.config's error strategy appended while the run went: gene, process, exit, kind, work folder, tab
 // separated. A gene neither packaged nor named there was never finished (the run stopped, or was stopped, first): it
 // is failed with no process and kind infrastructure, never left out or called packaged. A gene in `nothing` (BATCH found
 // no paper to read) is `nothing to read`, process BATCH, with no kind: it was finished, and has no package.
-// A packaged gene with failures recorded is listed with one `packaged` row per failed process, naming it. The only
-// failure a gene survives is a shadowed TRIAGE_SCREEN's (exit 1 or 75, ignored): TRIAGE's join then lets the gene go on with
-// no screen answers, and the check decides every hit. Any other process's ignored failure ends its gene's channel there
-// (a join, or a groupTuple with `remainder: false`, never completes), so such a gene is never packaged.
+// `packaged` is the genes whose PACKAGE has emitted. A packaged gene with failures recorded is listed with one `packaged` row per
+// failed process, naming it. Two failures are survived: a shadowed TRIAGE_SCREEN's (exit 1 or 75, ignored: TRIAGE's join then
+// lets the gene go on with no screen answers, and the check decides every hit), and a REPORT's, which comes after the package.
+// Any other process's ignored failure ends its gene's channel there (a join, or a groupTuple with `remainder: false`, never
+// completes), so such a gene is never packaged.
 //
 def genesSummary(genes, packaged, failures, nothing = []) {
     def logged = failures.findAll { x -> x.trim() }.collect { x -> x.split('\t', -1) as List }
