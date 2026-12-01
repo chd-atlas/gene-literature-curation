@@ -40,7 +40,9 @@ process CLUSTER_ASK {
     time { "${Math.round(((clusterMaxHours(params) ?: 24) * 3600) + 3600)}s" }
 
     // No container: the task needs the host's ssh and rsync (and its ssh agent and config), and the
-    // site's ssh alias, so it runs outside one, with chd-curator on PATH.
+    // site's ssh alias, so it runs outside one. Under -profile conda its chd-curator is the pinned one, as every other curator
+    // module's is (the cluster's copy is compared with it below); ssh and rsync still come from the host's PATH.
+    conda "${moduleDir}/../../../assets/curator-environment.yml"
 
     input:
     tuple val(meta), path(requests)   // one row per hit: {key, gene, inputs: {gene, hit}}
@@ -95,9 +97,9 @@ process CLUSTER_ASK {
                 : siteMissing ? "echo 'CLUSTER_ASK: no sbatch request: set params.cluster_sbatch_args, or all of the site file cluster: partition, memory and max_hours (--cluster_partition, --cluster_memory, --cluster_job_hours); not set: ${siteMissing.collect { x -> 'params.' + x }.join(', ')}' >&2; exit 2"
                 : !explicitArgs && jobHours == null ? "echo 'CLUSTER_ASK: params.cluster_job_hours must be a positive number of hours (site file cluster.max_hours, or --cluster_job_hours)' >&2; exit 2"
                 : !hoursOk ? "echo 'CLUSTER_ASK: params.cluster_max_hours must be a positive number' >&2; exit 2"
-                : jobHours != null && jobHours > new BigDecimal(hours.toString()) ? "echo 'CLUSTER_ASK: the job asks for ${jobHours.stripTrailingZeros().toPlainString()} h (site file cluster.max_hours, or --cluster_job_hours), longer than the ${hours} h this task waits for a job (--cluster_max_hours): raise --cluster_max_hours or lower cluster.max_hours' >&2; exit 2"
                 : !pollsOk ? "echo 'CLUSTER_ASK: params.cluster_max_empty_polls must be a positive whole number' >&2; exit 2"
                 : maxSeconds <= 0 ? "echo \"CLUSTER_ASK: the task's time limit (${limitSeconds} s) is too short for a cluster job: it keeps ${keepSeconds} s for the copy back and the cancel, and params.cluster_max_hours is ${spanLabel(paramSeconds)}\" >&2; exit 2"
+                : jobHours != null && jobHours.multiply(3600) > maxSeconds ? "echo 'CLUSTER_ASK: the job asks for ${jobHours.stripTrailingZeros().toPlainString()} h (site file cluster.max_hours, or --cluster_job_hours), longer than the ${spanLabel(maxSeconds)} this task waits for a job (${capped ? 'the time limit of this task less ten minutes' : 'params.cluster_max_hours'}): ${capped ? "lower cluster.max_hours, or lift the process time limit that caps the wait" : "raise --cluster_max_hours or lower cluster.max_hours"}' >&2; exit 2"
                 : ''
     """
     ${refusal}
@@ -138,11 +140,12 @@ process CLUSTER_ASK {
     ${siteArgs}
     # The cluster's own \$WORK and \$HOME, read in one ssh: a path of the site file that begins with exactly \$WORK/ or ~/ is
     # expanded here, because rsync -s and the quoted ssh paths below let no shell on the cluster read it. Nothing else is
-    # expanded (\$WORKDIR/x, \${WORK}/x, ~user/x and a \$WORK in the middle stay as written).
+    # expanded, so a path that is not absolute after that (\$WORKDIR/x, \${WORK}/x, ~user/x, a bare name) or still holds a \$
+    # (a \$WORK in the middle) is refused: left as written it would name a folder literally called \$WORKDIR in the cluster's home.
     REMOTE_ENV="\$(ssh_ 'echo "WORK=\$WORK"; echo "HOME=\$HOME"')" || fail "ssh \$HOST: cannot read its WORK and HOME"
     RWORK="\$(printf '%s\\n' "\$REMOTE_ENV" | sed -n 's/^WORK=//p' | head -n 1)"
     RHOME="\$(printf '%s\\n' "\$REMOTE_ENV" | sed -n 's/^HOME=//p' | head -n 1)"
-    # expand VAR PARAM: VAR's value with a leading \$WORK/ or ~/ replaced by the cluster's
+    # expand VAR PARAM: VAR's value with a leading \$WORK/ or ~/ replaced by the cluster's; then it must be absolute and hold no \$
     expand() {
         local value="\${!1}" work_prefix='\$WORK/' home_prefix='~/'
         case "\$value" in
@@ -150,6 +153,13 @@ process CLUSTER_ASK {
                 value="\$RWORK/\${value#"\$work_prefix"}" ;;
             "\$home_prefix"*) [ -n "\$RHOME" ] || fail "\\\$HOME is not set on \$HOST, so params.\$2 (\$value) cannot be expanded there: give an absolute path" 2
                 value="\$RHOME/\${value#"\$home_prefix"}" ;;
+        esac
+        case "\$value" in
+            /*) ;;
+            *) fail "params.\$2 (\$value) is not an absolute path on \$HOST: write it in full, or start it with \\\$WORK/ or ~/ (the cluster's own \\\$WORK and \\\$HOME)" 2 ;;
+        esac
+        case "\$value" in
+            *'\$'*) fail "params.\$2 (\$value) holds a \\\$ that nothing on the cluster expands: only a leading \\\$WORK/ or ~/ is" 2 ;;
         esac
         printf -v "\$1" '%s' "\$value"
     }
@@ -184,13 +194,19 @@ process CLUSTER_ASK {
     # venv beside it names the version. A different version, or no venv there, is a configuration to fix (exit 2); ssh itself
     # failing (255) is an outage. Checked before anything is copied or submitted.
     REMOTE_PY="\$(dirname "\$REMOTE_CURATOR")/python"
-    if REMOTE_VERSION="\$(ssh_ "\$(q "\$REMOTE_PY") -c \$(q "\$VERCODE")")"; then :; else
+    # What puts the pinned curator where this task reads it: curator's own install command for that folder, with the pipeline's pin.
+    # chd-curator check-setup --fix builds the same venv only when this machine's curator was installed from the pinned tag
+    # with git (it names the folder after the commit it records), so the command is printed whole.
+    RVENV="\$(dirname "\$(dirname "\$REMOTE_CURATOR")")"
+    INSTALL="uv venv --clear --python 3.12 \$(q "\$RVENV") && uv pip install --python \$(q "\$RVENV/bin/python") 'git+https://github.com/chd-atlas/curator@${params.curator_commit}'"
+    FIX="Install it there by running this on the cluster: \$INSTALL (chd-curator check-setup --fix runs the same install only when this machine's curator was installed from the pinned tag with git)"
+    if REMOTE_VERSION="\$(ssh_ "\$(q "\$REMOTE_PY") -I -c \$(q "\$VERCODE")")"; then :; else
         [ "\$?" -ne 255 ] || fail "ssh \$HOST: cannot read the version of the cluster's chd-curator"
         REMOTE_VERSION=""
     fi
     REMOTE_VERSION="\$(printf '%s\\n' "\$REMOTE_VERSION" | tail -n 1)"
-    [ -n "\$REMOTE_VERSION" ] || fail "chd-curator is not installed at \$REMOTE_CURATOR on \$HOST (no python at \$REMOTE_PY answered); this task's is \$LOCAL_VERSION. Install it there with: chd-curator check-setup --fix" 2
-    [ "\$REMOTE_VERSION" = "\$LOCAL_VERSION" ] || fail "the cluster's chd-curator at \$REMOTE_CURATOR is \$REMOTE_VERSION, but this task's is \$LOCAL_VERSION. Install the same version there with: chd-curator check-setup --fix" 2
+    [ -n "\$REMOTE_VERSION" ] || fail "chd-curator is not installed at \$REMOTE_CURATOR on \$HOST (no python at \$REMOTE_PY answered); this task's is \$LOCAL_VERSION. \$FIX" 2
+    [ "\$REMOTE_VERSION" = "\$LOCAL_VERSION" ] || fail "the cluster's chd-curator at \$REMOTE_CURATOR is \$REMOTE_VERSION, but this task's is \$LOCAL_VERSION. \$FIX" 2
     # rsync -s (--protect-args; --secluded-args since 3.2.6) hands the remote path over without the cluster's shell reading
     # it, so a space in cluster_dir is one path; quoting it with q(), as the ssh paths are, arrives with a literal backslash
     # on an rsync that already escapes it (3.2.7, measured).
