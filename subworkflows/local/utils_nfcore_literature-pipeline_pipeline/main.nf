@@ -213,16 +213,17 @@ def resolvedPath(path) {
 // The longest existing ancestor with its links resolved, then the rest of the path beneath it. A link whose target does not
 // exist (Files.exists follows links, so it says no) is followed by hand, its target read against the folder that holds the
 // link: Nextflow would create that target on writing, wherever it points. A chain of links past 40 (a loop) is taken as the
-// link's own name.
+// link's own name. The count is carried into each parent's walk too: restarted at 0 there, two links that point into each
+// other's folders (`a -> b/x`, `b -> a/y`) never reached 40 and overflowed the stack.
 def realUpTo(full, depth) {
     if (java.nio.file.Files.exists(full)) {
         return full.toRealPath()
     }
     def parent = full.getParent()
     if (parent != null && depth < 40 && java.nio.file.Files.isSymbolicLink(full)) {
-        return realUpTo(realUpTo(parent, 0).resolve(java.nio.file.Files.readSymbolicLink(full)).normalize(), depth + 1)
+        return realUpTo(realUpTo(parent, depth).resolve(java.nio.file.Files.readSymbolicLink(full)).normalize(), depth + 1)
     }
-    return parent == null ? full : realUpTo(parent, 0).resolve(full.getFileName())
+    return parent == null ? full : realUpTo(parent, depth).resolve(full.getFileName())
 }
 
 //

@@ -456,6 +456,52 @@ nextflow_function {
         }
     }
 
+    // Two links that point at each other's folders (`a -> b/x`, `b -> a/y`) never resolve. The link count is carried through the
+    // recursion into each link's parent, so the loop ends after 40 links with the last link's own name; before, the count started
+    // again at 0 for every parent and the walk ran until the stack overflowed (measured: StackOverflowError). A loop beneath the
+    // atlas is refused, naming the atlas; a loop elsewhere is no business of the atlas check and is let through (null).
+    test("outsideAtlas: two links that point at each other end the walk, a loop inside the atlas is refused") {
+        tag "link-loop"
+        function "outsideAtlas"
+        when {
+            function {
+                """
+                def tmp = java.nio.file.Files.createTempDirectory('loop')
+                def atlas = java.nio.file.Files.createDirectories(tmp.resolve('atlas'))
+                java.nio.file.Files.createSymbolicLink(atlas.resolve('a'), java.nio.file.Paths.get('b/x'))
+                java.nio.file.Files.createSymbolicLink(atlas.resolve('b'), java.nio.file.Paths.get('a/y'))
+                input[0] = atlas.toString()
+                input[1] = [ '--outdir': atlas.resolve('a/out').toString() ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.toString().with { m -> m.startsWith('--outdir ') && m.contains(' is inside --atlas ') && m.endsWith(': the pipeline never writes the atlas. Give a --outdir outside it') }
+        }
+    }
+
+    test("outsideAtlas: a loop of links outside the atlas is not refused and does not overflow the stack") {
+        tag "link-loop"
+        function "outsideAtlas"
+        when {
+            function {
+                """
+                def tmp = java.nio.file.Files.createTempDirectory('loop')
+                def atlas = java.nio.file.Files.createDirectories(tmp.resolve('atlas'))
+                java.nio.file.Files.createSymbolicLink(tmp.resolve('c'), java.nio.file.Paths.get('d/x'))
+                java.nio.file.Files.createSymbolicLink(tmp.resolve('d'), java.nio.file.Paths.get('c/y'))
+                input[0] = atlas.toString()
+                input[1] = [ '--answer_cache': tmp.resolve('c/out').toString() ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+
     // A link (or a dotted path) hides where the path really is: the refusal prints both whenever they differ, and only the
     // given path when they do not.
     test("outsideAtlas: the refusal prints the resolved path beside the given one when they differ, and not otherwise") {
