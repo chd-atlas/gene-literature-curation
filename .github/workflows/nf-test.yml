@@ -22,7 +22,7 @@ permissions:
 env:
   NFT_VER: "0.9.4"
   NXF_ANSI_LOG: false
-  CHD_CURATOR_SITE: ""   # no default site file: a test reads only the site it names
+  CHD_CURATOR_SITE: "" # no default site file: a test reads only the site it names
 
 jobs:
   plan:

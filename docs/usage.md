@@ -211,7 +211,7 @@ command line or in a `-params-file`, never in a `-c` config file.
 
 | Parameter                 | Default                                                       | Description                                                                                                                                                                                                                                                                                                                                  |
 | ------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--gene`                  | none                                                          | One gene symbol, the same as a samplesheet with that one row. Exactly one of `--gene` and `--input` is required.                                                                                                                                                                                                                                                                                   |
+| `--gene`                  | none                                                          | One gene symbol, the same as a samplesheet with that one row. Exactly one of `--gene` and `--input` is required.                                                                                                                                                                                                                             |
 | `--input`                 | none: give this or `--gene`                                   | Path to the comma-separated samplesheet: one row per gene.                                                                                                                                                                                                                                                                                   |
 | `--outdir`                | required                                                      | The output directory. A local directory only: see [Failure records and `--outdir`](#failure-records-and---outdir).                                                                                                                                                                                                                           |
 | `--atlas`                 | required                                                      | The atlas checkout the pipeline reads (never written). Its code runs from here.                                                                                                                                                                                                                                                              |
@@ -231,7 +231,7 @@ command line or in a `-params-file`, never in a `-c` config file.
 
 | Parameter                   | Default                                                   | Description                                                                                                                 |
 | --------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `--curator_commit`          | `78632e1b…c70ef`                                     | The commit of curator's v0.1.3 tag: the one pin `-profile conda` installs curator from. |
+| `--curator_commit`          | `78632e1b…6e70ef`                                         | The commit of curator's v0.1.3 tag: the one pin `-profile conda` installs curator from.                                     |
 | `--curator_container`       | `ghcr.io/chd-atlas/curator@sha256:d249cda5…d976325`       | The curator image every process but `LLAMA_ASK`, `CLUSTER_ASK` and `RUN_STATUS` runs in, pinned by digest (curator v0.1.3). |
 | `--curator_llama_container` | `ghcr.io/chd-atlas/curator-llama@sha256:6a7bf61a…29d0865` | The curator image with the llama.cpp server a local triage screen runs in, pinned by digest (curator v0.1.3).               |
 
@@ -381,9 +381,11 @@ the atlas commit it pins, which the pipeline does not run, because it always run
 conda-forge, and curator installed with pip from the one pinned commit, `params.curator_commit` (the same sha as in
 `.github/actions/native-env/action.yml`; `tests/test_curator_pin.py` compares the three). `--screen_route llama` is refused at start
 under conda or mamba, because the llama.cpp server it runs ships only in the `curator-llama` image: use `-profile docker` or
-`singularity`, or another `--screen_route`. The conda profile has not been run end to end by this change (no conda was
-available where it was written): `nextflow run . -profile test,conda --outdir <OUTDIR>` is the run that measures it, and its first-run
-environment build time is not recorded here.
+`singularity`, or another `--screen_route`. One measured run (not a guarantee): `NXF_VER=25.10.4 nextflow run <repo> -profile test,conda` at commit 2ec035b on a workstation
+with a fresh Miniforge 26.9.4-2 (conda 26.9.4) built the environment in 27.8 s (`.nextflow.log`, "Creating env using conda" to
+"'conda' create complete"). The environment is 470 MB (`du -sh`) and holds chd-curator 0.1.3 at commit 78632e1 (its
+`direct_url.json`); the whole test run took 3 min 7 s, with 27 tasks succeeded. Nextflow keeps the environment under the work
+directory's `conda/` folder, so a run with a new `-w` builds it again.
 
 ## Local models
 

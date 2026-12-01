@@ -53,7 +53,7 @@ workflow PIPELINE_INITIALISATION {
         version,
         true,
         outdir,
-        workflow.profile.tokenize(',').intersect(['conda', 'mamba']).size() >= 1
+        false   // no conda channel check: the environment file names conda-forge only, so nf-core's conda-forge+bioconda check would warn falsely
     )
 
     //
