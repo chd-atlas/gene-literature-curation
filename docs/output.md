@@ -11,7 +11,10 @@ the atlas pinned in `tests/data/e2e/atlas-commit`:
   `tests/pipeline.nf.test`'s nothing-to-read test runs it (NKX2-5, a gene with nothing to read).
 
 Nothing is listed that those runs did not write, and nothing they wrote is left out, except that a run writes
-`pipeline_info/failed_tasks.tsv` only when a task failed (neither run had a failure).
+`pipeline_info/failed_tasks.tsv` only when a task failed (neither run had a failure), and that those runs predate the rename
+of the pipeline: they wrote `literature-pipeline_software_versions.yml`, where a run now writes
+`gene-literature-curation_software_versions.yml`. With `--gene` and no `--outdir` the `--outdir` of these listings is
+`<results>/<SYMBOL>`, the run folder of one gene.
 
 ## Pipeline overview
 
@@ -269,7 +272,7 @@ GATA4	packaged	-	-	-	-
 </details>
 
 Both runs wrote these nine files: the four Nextflow reports, `genes.tsv`, `preflight.json`, `curator_version.txt`, `params_*.json` and
-`gene-literature-curation_software_versions.yml`.
+the software versions file (named `literature-pipeline_software_versions.yml` then, `gene-literature-curation_software_versions.yml` now).
 
 [Nextflow](https://docs.seqera.io/platform-cloud/reports/overview) provides excellent functionality for generating various reports relevant to the running and execution of the pipeline. This will allow you to troubleshoot errors with the running of the pipeline, and also provide you with other information such as launch commands, run times and resource usage.
 

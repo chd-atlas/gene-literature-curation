@@ -117,7 +117,7 @@ The full reference is [docs/usage.md](docs/usage.md); the files a run writes are
 > 25.10.4, the version CI pins; no run of the pipeline was measured on another version. The code and the config are
 > clean under Nextflow's strict syntax (`nextflow lint .`: 0 errors, 0 warnings) and the config parses
 > (`nextflow config -o json .`), both measured on 25.10.4 and on 26.10.7 (the latest stable release when this was
-> written), and `nf-core pipelines lint` (nf-core tools 4.2.2) passes on both (288 passed, 30 warnings, 0 failed on each, measured 2026-12-01 on the tree of the commit that wrote this).
+> written), and `nf-core pipelines lint` (nf-core tools 4.2.2) passes on both (289 passed, 30 warnings, 0 failed on each, measured 2026-12-02 on the tree of the commit that wrote this).
 
 > [!IMPORTANT]
 > **What passes start-up today, for a site with real models: a native run under the local executor, with no container engine.** The register that
@@ -134,11 +134,14 @@ The full reference is [docs/usage.md](docs/usage.md); the files a run writes are
 Three steps: install the tools, write and check one private site file, run.
 
 1. **Install the tools.**
-   [Nextflow](https://www.nextflow.io/) 25.10.4 or later; conda (Miniforge or Miniconda), which `-profile conda` uses to build
+   [Nextflow](https://www.nextflow.io/) 25.10.4 (the version every run here used; none was measured on a later one); conda (Miniforge or Miniconda), which `-profile conda` uses to build
    the environment; [uv](https://docs.astral.sh/uv/), which step 2 uses; an atlas checkout with its `.venv` built (the pipeline
    reads it and never writes it); and [Claude Code](https://claude.com/claude-code), logged in once, if any role of your site
-   file maps to `claude_code`. A site with no such role needs no Claude Code: the run asks `claude --version` only when a
-   role maps to it, and stops with exit 2 when it does not answer.
+   file maps to `claude_code`. A site with no such role needs no Claude Code (a site written by `site-init` always maps four roles to
+   `claude_code`). The run asks `claude --version` only when a role maps to it and the tasks run natively on the local
+   executor (under a container engine or a scheduler the run is refused by name instead, because `claude_code` cannot run
+   there). When `claude` does not answer, the run stops: `PREFLIGHT` exits 2, `nextflow run` exits 1, and the message carries
+   the last line `claude` printed.
 2. **Write the site file and check it.** One private file holds who you are, where the atlas and the results are, and which
    model fills each role. Install curator at the tag the pipeline pins, ask for the file, then check it:
 
@@ -147,6 +150,9 @@ Three steps: install the tools, write and check one private site file, run.
    chd-curator site-init
    chd-curator check-setup --fix
    ```
+
+   On a machine with no cluster, run `chd-curator site-init --no-cluster`: without the flag `site-init` asks the cluster
+   questions (off a terminal it exits 2 with `--cluster-host is required`).
 
    `site-init` asks for what it needs and writes `~/.config/chd-curator/site.yaml` (mode 600; it never overwrites a file).
    `check-setup` checks the file, each role, `claude`, the atlas and the results folder, and, when the file has a `cluster:`
@@ -162,10 +168,18 @@ Three steps: install the tools, write and check one private site file, run.
    nextflow run chd-atlas/gene-literature-curation -r dev -profile conda --gene <SYMBOL>
    ```
 
+   A site file with a `cluster:` section runs the triage screen as a cluster job with this same command (`--screen_route`
+   defaults to `cluster` then, and to `ask` for a site with no `cluster:` section; a flag wins). Every screen entry curator
+   v0.1.3 offers is a local llama.cpp model with no `base_url`, so a site with no cluster needs a server it runs itself
+   (`settings.base_url` on its `triage-screen` role, which `site-init` does not write); without one the run is refused at
+   start, naming the fixes, instead of stopping at `TRIAGE_SCREEN` after the search.
+
    `-r dev` is the development branch; a tagged release will replace it once the first real run is done. The first run
    builds the curator environment (see [Conda](docs/usage.md#container-profiles)). The package lands in
-   `<results>/<SYMBOL>/`. This command was not run as written (see the note above: no capable role has run on a live model);
-   what was run is the test profile, `-profile test,conda` (step 5 below; [docs/usage.md](docs/usage.md#container-profiles) has the measurement).
+   `<results>/<SYMBOL>/<SYMBOL>/`, in a run folder of its own: `<results>/<SYMBOL>/` holds the run's records
+   (`pipeline_info/`, the answer cache) beside it, so a second gene never overwrites the first one's. This command was not
+   run as written (see the note above: no capable role has run on a live model); what was run is the test profile with conda,
+   `-profile test,conda` ([docs/usage.md](docs/usage.md#container-profiles) has the measurement; step 5 below is the same test without conda).
 
 #### The same run in its parts
 
@@ -224,7 +238,9 @@ replaces the samplesheet of step 1.
    ```
 
    Every flag after the profile is given in full here; the site file gives a default for `--atlas`, `--outdir`,
-   `--reviewer` and `--site_config`, so the Quick start's one command needs none of them.
+   `--reviewer` and `--screen_route` (and `--site_config` defaults to the site file's own path), so the Quick start's one
+   command needs none of them. A samplesheet run has no single gene to name its folder after, so it needs `--outdir`: the
+   run is refused at start without it.
 
    `-r <release>` pins the pipeline version (the manifest's `defaultBranch` is `dev`). `--reviewer` has no default of its own: it comes from the site file, and with neither the run is refused, because the review page names who reviews it, never a
    guess. Give parameters on the command line or in a `-params-file`, not in a `-c` config file. The one container run measured
@@ -236,6 +252,8 @@ replaces the samplesheet of step 1.
    `NXF_OFFLINE` is set and the plugin cached): HTTP is answered from a recorded cassette, and every model role runs on the scripted fake backend of
    `tests/data/e2e/site/shadow.GATA4.yaml`. It needs `chd-curator` on the `PATH` and `CHD_ATLAS_ROOT` naming an atlas
    checkout at the commit `tests/data/e2e/atlas-commit` pins. The site names no key, and a run with no Nextflow secret defined completed normally, so it needs no secret.
+   The profile never reads your own site file (`--reviewer` and `--outdir` are not taken from it, nor any cluster value): give
+   both flags, so a test run writes only where you say.
 
    ```bash
    # from a checkout of this repository (the measured form: 27 tasks, 2 m 5 s)
@@ -246,7 +264,7 @@ replaces the samplesheet of step 1.
    GitHub; it was not run.
    Without `CHD_ATLAS_ROOT` the run stops at start with `Missing required parameter(s): atlas`.
 
-What a run leaves for each gene is a proposal package under `<OUTDIR>/<GENE>/`. A gene whose every triaged hit is
+What a run leaves for each gene is a proposal package under `<OUTDIR>/<GENE>/` (with `--gene` and no `--outdir`, `<OUTDIR>` is `<results>/<SYMBOL>`). A gene whose every triaged hit is
 excluded (or whose included papers are all already cited) finishes as `nothing to read` instead: its triage decisions are published under `<OUTDIR>/<GENE>/`, and it
 gets no package and no review page (its `<GENE>/triage/` record is published). Its row in `<OUTDIR>/pipeline_info/genes.tsv` says so.
 

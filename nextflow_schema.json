@@ -32,7 +32,7 @@
                 "outdir": {
                     "type": "string",
                     "format": "directory-path",
-                    "description": "The output directory where the results will be saved. A local directory only: the failure record is written through java.io.File, so remote storage is not supported.",
+                    "description": "The output directory where the results will be saved. With --gene and no --outdir, the site file's results + /<SYMBOL>; a --input run has no default and is refused without it. A local directory only: the failure record is written through java.io.File, so remote storage is not supported.",
                     "fa_icon": "fas fa-folder-open"
                 },
                 "atlas": {
@@ -53,7 +53,7 @@
                 "reviewer": {
                     "type": "string",
                     "minLength": 1,
-                    "description": "The name the review page shows as its reviewer. Required, with no default: the page names who reviews it, never a guess.",
+                    "description": "The name the review page shows as its reviewer. Required; its default is the site file's reviewer, and with neither the run is refused: the page names who reviews it, never a guess.",
                     "fa_icon": "fas fa-user-check"
                 },
                 "answer_cache": {
@@ -92,7 +92,7 @@
                     "type": "string",
                     "enum": ["ask", "llama", "cluster"],
                     "default": "ask",
-                    "description": "Where the triage screen runs: ask (the site's own backend), llama (a local server in the pipeline's llama container) or cluster (a job over ssh).",
+                    "description": "Where the triage screen runs: ask (the site's own backend, which for an openai_compat entry needs a settings.base_url), llama (a local server in the pipeline's llama container) or cluster (a job over ssh). Not given: cluster when the site file has a cluster: section, else ask.",
                     "fa_icon": "fas fa-route"
                 },
                 "run_on": {
@@ -126,7 +126,7 @@
                     "type": "string",
                     "default": "78632e1ba598891f5ce7bdabd705f585c16e70ef",
                     "pattern": "^[0-9a-f]{40}$",
-                    "description": "The commit of the curator release tag the pipeline pins (v0.1.3): `-profile conda` installs curator from it.",
+                    "description": "The commit of the curator release tag the pipeline pins (v0.1.3): `-profile conda` installs curator from it. Not to be set: the conda environment carries its own copy of the sha, so another value only moves the cluster curator's path.",
                     "fa_icon": "fas fa-code-branch",
                     "hidden": true
                 },
@@ -179,7 +179,7 @@
                 },
                 "cluster_curator": {
                     "type": "string",
-                    "description": "Route 3: the chd-curator executable on the cluster. By default <cluster_dir>/curator-<12 hex of the pinned curator commit>/bin/chd-curator, where chd-curator check-setup --fix installs it.",
+                    "description": "Route 3: the chd-curator executable on the cluster, a venv's bin/chd-curator, as an absolute path or one starting $WORK/ or ~/. By default <cluster_dir>/curator-<12 hex of the pinned curator commit>/bin/chd-curator, where chd-curator check-setup --fix installs it when this machine's curator was installed from the pinned tag with git.",
                     "fa_icon": "fas fa-server",
                     "hidden": true
                 },
