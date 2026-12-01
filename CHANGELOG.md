@@ -1,11 +1,13 @@
-# chd-atlas/literature-pipeline: Changelog
+# chd-atlas/gene-literature-curation: Changelog
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## v0.1.0dev - [unreleased<!-- TODO nf-core: replace with date on release -->]
 
-Initial release of chd-atlas/literature-pipeline, created with the [nf-core](https://nf-co.re/) template.
+Initial release of chd-atlas/gene-literature-curation, created with the [nf-core](https://nf-co.re/) template.
+
+Renamed from `chd-atlas/literature-pipeline`.
 
 ### `Added`
 

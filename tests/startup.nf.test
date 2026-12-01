@@ -347,7 +347,7 @@ nextflow_pipeline {
     // Before the whole pipeline was wired, this config reached only the check (checkSite, which refused the run naming the
     // role). Nextflow now builds EXTRACT when the workflow is defined and rejects a dynamic executor itself, before PREFLIGHT
     // starts: still refused at start, by Nextflow's own message. checkSite's "cannot be decided" branch is covered by the
-    // executorOf unit test in subworkflows/local/utils_nfcore_literature-pipeline_pipeline/tests.
+    // executorOf unit test in subworkflows/local/utils_nfcore_gene-literature-curation_pipeline/tests.
     test("a dynamic executor on the model processes is refused at start, before any process runs") {
         config "./data/config/undecidable.config"
         when {
@@ -575,8 +575,8 @@ nextflow_pipeline {
             assert !text.contains("maps to claude_code")
             // the qualified prefix checkSite matches withName selectors against (a constant in the workflow) must be the real one:
             // read from the workflow's own call, so the test names no second copy of it
-            def qualified = (new File("${projectDir}/workflows/literature-pipeline.nf").text =~ /checkSite\([^\n]*, '([A-Z_:]+)', \{/)[0][1]
-            assert qualified.startsWith('CHDATLAS_LITERATURE_PIPELINE:')
+            def qualified = (new File("${projectDir}/workflows/gene-literature-curation.nf").text =~ /checkSite\([^\n]*, '([A-Z_:]+)', \{/)[0][1]
+            assert qualified.startsWith('CHDATLAS_GENE_LITERATURE_CURATION:')
             assert workflow.trace.tasks().any { it.name.startsWith("${qualified}:BASE (") }
         }
     }

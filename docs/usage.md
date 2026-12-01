@@ -1,4 +1,4 @@
-# chd-atlas/literature-pipeline: Usage
+# chd-atlas/gene-literature-curation: Usage
 
 > _The pipeline's parameters are defined by its schema (`nextflow_schema.json`), which is authoritative; the tables below
 > list the ones a run uses, in groups of their own, and leave out the schema's `--trace_report_suffix` and
@@ -139,7 +139,7 @@ The typical command for running the pipeline is as follows. It is for a site who
 does today (see the top of this page), and it was not run (no release to give to `-r`; the one container run measured stopped at `TRIAGE_APPLY`, as the same inputs do natively, see [Container profiles](#container-profiles)):
 
 ```bash
-nextflow run chd-atlas/literature-pipeline -r <release> -profile singularity \
+nextflow run chd-atlas/gene-literature-curation -r <release> -profile singularity \
    --input samplesheet.csv --atlas <atlas checkout> --site_config site.yaml \
    --reviewer "<name>" --outdir <OUTDIR>
 ```
@@ -172,13 +172,13 @@ outdir: "./results/"
 When you run the above command, Nextflow automatically pulls the pipeline code from GitHub and stores it as a cached version. When running the pipeline after this, it will always use the cached version if available - even if the pipeline has been updated since. To make sure that you're running the latest version of the pipeline, make sure that you regularly update the cached version of the pipeline:
 
 ```bash
-nextflow pull chd-atlas/literature-pipeline
+nextflow pull chd-atlas/gene-literature-curation
 ```
 
 ### Reproducibility
 
 Specify the pipeline version with `-r` (one hyphen), for example `-r <release>`, so that a specific version of the pipeline
-code is used. The [releases page](https://github.com/chd-atlas/literature-pipeline/releases) lists the versions. Do not put
+code is used. The [releases page](https://github.com/chd-atlas/gene-literature-curation/releases) lists the versions. Do not put
 cluster-specific paths or institutional profiles in a parameter file you share.
 
 ## Parameters a run needs
@@ -251,7 +251,7 @@ CHD_ATLAS_ROOT=<atlas> nextflow run . -profile test --reviewer <name> --outdir <
 Measured on the workstation, natively, with curator installed non-editable at 3e9c7b9 (its `src` equals the v0.1.1 tag 9f94a62's, compared once when this was written, not re-checked here) and a scratch Nextflow home
 (`tests/with-test-home.sh`): the run (`nextflow run . -profile test`, from a checkout, at the revision this was written against) completed with 27 tasks
 succeeded in 2 m 5 s (Nextflow's own summary) and wrote the files listed in [the output](output.md). The remote form,
-`nextflow run chd-atlas/literature-pipeline -r <revision> -profile test`, was not run: it fetches a revision from GitHub, and
+`nextflow run chd-atlas/gene-literature-curation -r <revision> -profile test`, was not run: it fetches a revision from GitHub, and
 `-profile test_full` is the same data under another name (not run). The launcher itself may fetch nf-core/configs and the
 nf-schema plugin unless `NXF_OFFLINE` is set and the plugin cached. The site names no `key_env`, so the run uses no secret: the scratch home of `tests/with-test-home.sh` defines dummy ones, and an earlier run against a home that defined none completed the same way (27 tasks succeeded, exit 0). **Without
 `CHD_ATLAS_ROOT`** the run stops at start, before any process, with `Missing required parameter(s): atlas`.
@@ -314,7 +314,7 @@ roles:
 
 ```bash
 nextflow secrets set LLM_KEY <the gateway token>
-nextflow run chd-atlas/literature-pipeline -r <release> -profile <your institution's nf-core profile>,singularity \
+nextflow run chd-atlas/gene-literature-curation -r <release> -profile <your institution's nf-core profile>,singularity \
    --input samplesheet.csv --atlas <atlas checkout> --site_config site.yaml \
    --reviewer "<name>" --outdir <OUTDIR>
 ```

@@ -1,4 +1,4 @@
-# chd-atlas/literature-pipeline: Citations
+# chd-atlas/gene-literature-curation: Citations
 
 ## Pipeline
 

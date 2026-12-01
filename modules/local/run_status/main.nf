@@ -2,7 +2,7 @@ include { sq } from '../shell_quote'
 
 process RUN_STATUS {
     tag "${message.toString().split(': ')[0]}"   // "<n> of <m> gene(s) failed"
-    // The run's exit status (workflows/literature-pipeline.nf): the workflow runs this task only when a samplesheet gene
+    // The run's exit status (workflows/gene-literature-curation.nf): the workflow runs this task only when a samplesheet gene
     // ended `failed`, once every gene's path has ended, and the task exits 1 with the message naming those genes. Its own
     // errorStrategy 'finish' outranks conf/base.config's, which ignores exit 1 (a process's directive outranks a process
     // setting with no selector), so the run fails; and under `finish` the files still being published are published in

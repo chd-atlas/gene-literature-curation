@@ -1,7 +1,7 @@
 {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "$id": "https://raw.githubusercontent.com/chd-atlas/literature-pipeline/dev/nextflow_schema.json",
-    "title": "chd-atlas/literature-pipeline pipeline parameters",
+    "$id": "https://raw.githubusercontent.com/chd-atlas/gene-literature-curation/dev/nextflow_schema.json",
+    "title": "chd-atlas/gene-literature-curation pipeline parameters",
     "description": "Takes a gene from PubMed search to a curation proposal for the CHD atlas",
     "type": "object",
     "$defs": {

@@ -1,9 +1,9 @@
 #!/usr/bin/env nextflow
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    chd-atlas/literature-pipeline
+    chd-atlas/gene-literature-curation
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    Github : https://github.com/chd-atlas/literature-pipeline
+    Github : https://github.com/chd-atlas/gene-literature-curation
 ----------------------------------------------------------------------------------------
 */
 
@@ -13,10 +13,10 @@
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
 
-include { LITERATURE_PIPELINE  } from './workflows/literature-pipeline'
-include { PIPELINE_INITIALISATION } from './subworkflows/local/utils_nfcore_literature-pipeline_pipeline'
-include { PIPELINE_COMPLETION     } from './subworkflows/local/utils_nfcore_literature-pipeline_pipeline'
-include { outsideAtlas            } from './subworkflows/local/utils_nfcore_literature-pipeline_pipeline'
+include { GENE_LITERATURE_CURATION  } from './workflows/gene-literature-curation'
+include { PIPELINE_INITIALISATION } from './subworkflows/local/utils_nfcore_gene-literature-curation_pipeline'
+include { PIPELINE_COMPLETION     } from './subworkflows/local/utils_nfcore_gene-literature-curation_pipeline'
+include { outsideAtlas            } from './subworkflows/local/utils_nfcore_gene-literature-curation_pipeline'
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     NAMED WORKFLOWS FOR PIPELINE
@@ -26,7 +26,7 @@ include { outsideAtlas            } from './subworkflows/local/utils_nfcore_lite
 //
 // WORKFLOW: Run main analysis pipeline depending on type of input
 //
-workflow CHDATLAS_LITERATURE_PIPELINE {
+workflow CHDATLAS_GENE_LITERATURE_CURATION {
 
     take:
     samplesheet // channel: samplesheet read in from --input
@@ -36,7 +36,7 @@ workflow CHDATLAS_LITERATURE_PIPELINE {
     //
     // WORKFLOW: Run pipeline
     //
-    LITERATURE_PIPELINE (
+    GENE_LITERATURE_CURATION (
         samplesheet,
         params.outdir,
     )
@@ -94,7 +94,7 @@ workflow {
     //
     // WORKFLOW: Run main workflow
     //
-    CHDATLAS_LITERATURE_PIPELINE (
+    CHDATLAS_GENE_LITERATURE_CURATION (
         PIPELINE_INITIALISATION.out.samplesheet
     )
     //

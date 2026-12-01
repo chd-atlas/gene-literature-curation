@@ -1,4 +1,4 @@
-# chd-atlas/literature-pipeline: Output
+# chd-atlas/gene-literature-curation: Output
 
 ## Introduction
 
@@ -264,12 +264,12 @@ GATA4	packaged	-	-	-	-
     be that of a session resumed by name (read from the code, not measured). On route 3 the screen runs the cluster's own
     `chd-curator`, whose version no output records.
   - `params_*.json`: the parameters used by the pipeline run.
-  - `literature-pipeline_software_versions.yml`: the pipeline and Nextflow versions.
+  - `gene-literature-curation_software_versions.yml`: the pipeline and Nextflow versions.
 
 </details>
 
 Both runs wrote these nine files: the four Nextflow reports, `genes.tsv`, `preflight.json`, `curator_version.txt`, `params_*.json` and
-`literature-pipeline_software_versions.yml`.
+`gene-literature-curation_software_versions.yml`.
 
 [Nextflow](https://docs.seqera.io/platform-cloud/reports/overview) provides excellent functionality for generating various reports relevant to the running and execution of the pipeline. This will allow you to troubleshoot errors with the running of the pipeline, and also provide you with other information such as launch commands, run times and resource usage.
 

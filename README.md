@@ -1,14 +1,14 @@
-# chd-atlas/literature-pipeline
+# chd-atlas/gene-literature-curation
 
-[![CI](https://github.com/chd-atlas/literature-pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/chd-atlas/literature-pipeline/actions/workflows/ci.yml)
-[![Run nf-test](https://github.com/chd-atlas/literature-pipeline/actions/workflows/nf-test.yml/badge.svg)](https://github.com/chd-atlas/literature-pipeline/actions/workflows/nf-test.yml)
-[![nf-core linting](https://github.com/chd-atlas/literature-pipeline/actions/workflows/linting.yml/badge.svg)](https://github.com/chd-atlas/literature-pipeline/actions/workflows/linting.yml)
+[![CI](https://github.com/chd-atlas/gene-literature-curation/actions/workflows/ci.yml/badge.svg)](https://github.com/chd-atlas/gene-literature-curation/actions/workflows/ci.yml)
+[![Run nf-test](https://github.com/chd-atlas/gene-literature-curation/actions/workflows/nf-test.yml/badge.svg)](https://github.com/chd-atlas/gene-literature-curation/actions/workflows/nf-test.yml)
+[![nf-core linting](https://github.com/chd-atlas/gene-literature-curation/actions/workflows/linting.yml/badge.svg)](https://github.com/chd-atlas/gene-literature-curation/actions/workflows/linting.yml)
 [![Nextflow](https://img.shields.io/badge/version-%E2%89%A525.10.4-green?style=flat&logo=nextflow&logoColor=white&color=%230DC09D&link=https%3A%2F%2Fnextflow.io)](https://www.nextflow.io/)
 [![nf-core template version](https://img.shields.io/badge/nf--core_template-4.2.2-green?style=flat&logo=nfcore&logoColor=white&color=%2324B064&link=https%3A%2F%2Fnf-co.re)](https://github.com/nf-core/tools/releases/tag/4.2.2)
 
 ## Introduction
 
-**chd-atlas/literature-pipeline** takes a gene from a PubMed search to a curation proposal for the
+**chd-atlas/gene-literature-curation** takes a gene from a PubMed search to a curation proposal for the
 [CHD atlas](https://github.com/chd-atlas/chd-atlas.github.io). For each gene of a samplesheet it searches PubMed,
 triages the hits, has two independent readers extract the findings of the included papers, compares the two readings,
 sends the findings the readers differ on, or that only one of them reported, to a judge, assembles the literature file,
@@ -170,7 +170,7 @@ The full reference is [docs/usage.md](docs/usage.md); the files a run writes are
    a native run, which is the form that passes start-up today.
 
    ```bash
-   nextflow run chd-atlas/literature-pipeline -r <release> \
+   nextflow run chd-atlas/gene-literature-curation -r <release> \
       -profile <singularity|apptainer|your institution's profile> \
       --input samplesheet.csv \
       --atlas <atlas checkout> \
@@ -195,7 +195,7 @@ The full reference is [docs/usage.md](docs/usage.md); the files a run writes are
    CHD_ATLAS_ROOT=<atlas checkout> nextflow run . -profile test --reviewer "<name>" --outdir <OUTDIR>
    ```
 
-   The remote form, `nextflow run chd-atlas/literature-pipeline -r <revision> -profile test ...`, fetches that revision from
+   The remote form, `nextflow run chd-atlas/gene-literature-curation -r <revision> -profile test ...`, fetches that revision from
    GitHub; it was not run.
    Without `CHD_ATLAS_ROOT` the run stops at start with `Missing required parameter(s): atlas`.
 
@@ -239,7 +239,7 @@ each answer maps to once the capable roles hold `pass` entries, which a model ea
 
 ## Credits
 
-chd-atlas/literature-pipeline was originally written by chd-atlas, the project's maintainers (the `manifest` of
+chd-atlas/gene-literature-curation was originally written by chd-atlas, the project's maintainers (the `manifest` of
 `nextflow.config` records no individual contributors), and is licensed under Apache-2.0 (see `LICENSE`).
 
 The layout of this documentation (README, `docs/usage.md`, `docs/output.md`) follows
@@ -252,7 +252,7 @@ pipeline.
 ## Contributions and support
 
 If you would like to contribute to this pipeline, please see the [contributing guidelines](docs/CONTRIBUTING.md). For a
-problem or a question, open an issue at <https://github.com/chd-atlas/literature-pipeline/issues>.
+problem or a question, open an issue at <https://github.com/chd-atlas/gene-literature-curation/issues>.
 
 ## Citations
 

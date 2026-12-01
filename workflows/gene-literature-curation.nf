@@ -16,7 +16,7 @@ include { EXTRACT                } from '../modules/local/extract'
 include { BLIND_READ             } from '../modules/local/blind_read'
 include { JUDGE                  } from '../modules/local/judge'
 include { RUN_STATUS             } from '../modules/local/run_status'
-include { checkRows; checkSite; roleProcesses; simpleName; secretDefined; runId; atlasHead; sha256Hex; genesSummary; sharedBaseWarning; failedGenesWarning; checkOutdir; checkCuratorVersion; readCuratorRecord } from '../subworkflows/local/utils_nfcore_literature-pipeline_pipeline'
+include { checkRows; checkSite; roleProcesses; simpleName; secretDefined; runId; atlasHead; sha256Hex; genesSummary; sharedBaseWarning; failedGenesWarning; checkOutdir; checkCuratorVersion; readCuratorRecord } from '../subworkflows/local/utils_nfcore_gene-literature-curation_pipeline'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -24,7 +24,7 @@ include { checkRows; checkSite; roleProcesses; simpleName; secretDefined; runId;
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
 
-workflow LITERATURE_PIPELINE {
+workflow GENE_LITERATURE_CURATION {
 
     take:
     ch_samplesheet // channel: [ meta, state ], one per gene
@@ -88,7 +88,7 @@ workflow LITERATURE_PIPELINE {
             }
             // after the rows: a claude_code role placed under a non-local executor or a container, or a
             // key that is not a defined secret, stops the run before any gene process (BASE) starts
-            def refusal = checkSite(preflight, modelLabels, nextflow.Global.session.config, 'CHDATLAS_LITERATURE_PIPELINE:LITERATURE_PIPELINE', { name -> secretDefined(name) }, System.getenv('NXF_EXECUTOR'))
+            def refusal = checkSite(preflight, modelLabels, nextflow.Global.session.config, 'CHDATLAS_GENE_LITERATURE_CURATION:GENE_LITERATURE_CURATION', { name -> secretDefined(name) }, System.getenv('NXF_EXECUTOR'))
             if (refusal) {
                 throw new nextflow.exception.AbortOperationException(refusal)
             }
@@ -227,7 +227,7 @@ workflow LITERATURE_PIPELINE {
         .mix(topic_versions_string)
         .collectFile(
             storeDir: "${outdir}/pipeline_info",
-            name:  'literature-pipeline_software_'  + 'versions.yml',
+            name:  'gene-literature-curation_software_'  + 'versions.yml',
             sort: true,
             newLine: true
         )

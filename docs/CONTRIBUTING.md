@@ -3,15 +3,15 @@ title: Contributing
 markdownPlugin: checklist
 ---
 
-# `chd-atlas/literature-pipeline`: Contributing guidelines
+# `chd-atlas/gene-literature-curation`: Contributing guidelines
 
 Hi there!
-Thanks for taking an interest in improving chd-atlas/literature-pipeline.
+Thanks for taking an interest in improving chd-atlas/gene-literature-curation.
 
-This page describes the recommended nf-core way to contribute to both chd-atlas/literature-pipeline and nf-core pipelines in general, including:
+This page describes the recommended nf-core way to contribute to both chd-atlas/gene-literature-curation and nf-core pipelines in general, including:
 
 - [General contribution guidelines](#general-contribution-guidelines): common procedures or guides across all nf-core pipelines.
-- [Pipeline-specific contribution guidelines](#pipeline-specific-contribution-guidelines): procedures or guides specific to the development conventions of chd-atlas/literature-pipeline.
+- [Pipeline-specific contribution guidelines](#pipeline-specific-contribution-guidelines): procedures or guides specific to the development conventions of chd-atlas/gene-literature-curation.
 
 ## General contribution guidelines
 
@@ -20,8 +20,8 @@ This page describes the recommended nf-core way to contribute to both chd-atlas/
 To contribute code to any nf-core pipeline:
 
 - [ ] Ensure you have Nextflow, nf-core tools, and nf-test installed. See the [nf-core/tools repository](https://github.com/nf-core/tools) for instructions.
-- [ ] Check whether a GitHub [issue](https://github.com/chd-atlas/literature-pipeline/issues) about your idea already exists. If an issue does not exist, create one so that others are aware you are working on it.
-- [ ] [Fork](https://help.github.com/en/github/getting-started-with-github/fork-a-repo) the [chd-atlas/literature-pipeline repository](https://github.com/chd-atlas/literature-pipeline) to your GitHub account.
+- [ ] Check whether a GitHub [issue](https://github.com/chd-atlas/gene-literature-curation/issues) about your idea already exists. If an issue does not exist, create one so that others are aware you are working on it.
+- [ ] [Fork](https://help.github.com/en/github/getting-started-with-github/fork-a-repo) the [chd-atlas/gene-literature-curation repository](https://github.com/chd-atlas/gene-literature-curation) to your GitHub account.
 - [ ] Create a branch on your forked repository and make your changes following [pipeline conventions](#pipeline-contribution-conventions) (if applicable).
 - [ ] To fix major bugs, name your branch `patch` and follow the [patch release](#patch-release) process.
 - [ ] Update relevant documentation within the `docs/` folder, use nf-core/tools to update `nextflow_schema.json`, and update `CITATIONS.md`.
@@ -83,7 +83,7 @@ CI runs them on Nextflow 25.10.4 only.
 
 ### Pipeline contribution conventions
 
-nf-core semi-standardises how you write code and other contributions to make the chd-atlas/literature-pipeline code and processing logic more understandable for new contributors and to ensure quality.
+nf-core semi-standardises how you write code and other contributions to make the chd-atlas/gene-literature-curation code and processing logic more understandable for new contributors and to ensure quality.
 
 #### Add a new pipeline step
 

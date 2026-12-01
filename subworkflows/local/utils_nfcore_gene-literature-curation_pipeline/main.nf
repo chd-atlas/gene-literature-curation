@@ -1,5 +1,5 @@
 //
-// Subworkflow with functionality specific to the chd-atlas/literature-pipeline pipeline
+// Subworkflow with functionality specific to the chd-atlas/gene-literature-curation pipeline
 //
 
 /*

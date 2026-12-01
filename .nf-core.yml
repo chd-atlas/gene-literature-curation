@@ -8,9 +8,9 @@ lint:
     - assets/sendmail_template.txt
     - docs/CONTRIBUTING.md
     - CODE_OF_CONDUCT.md
-    - assets/nf-core-literature-pipeline_logo_light.png
-    - docs/images/nf-core-literature-pipeline_logo_light.png
-    - docs/images/nf-core-literature-pipeline_logo_dark.png
+    - assets/nf-core-gene-literature-curation_logo_light.png
+    - docs/images/nf-core-gene-literature-curation_logo_light.png
+    - docs/images/nf-core-gene-literature-curation_logo_dark.png
     - .github/ISSUE_TEMPLATE/bug_report.yml
     - .github/PULL_REQUEST_TEMPLATE.md
     - assets/email_template.txt
@@ -37,9 +37,9 @@ lint:
     - .github/actions/nf-test/action.yml
     - .github/actions/get-shards/action.yml
     - CODE_OF_CONDUCT.md
-    - assets/nf-core-literature-pipeline_logo_light.png
-    - docs/images/nf-core-literature-pipeline_logo_light.png
-    - docs/images/nf-core-literature-pipeline_logo_dark.png
+    - assets/nf-core-gene-literature-curation_logo_light.png
+    - docs/images/nf-core-gene-literature-curation_logo_light.png
+    - docs/images/nf-core-gene-literature-curation_logo_dark.png
     - .github/ISSUE_TEMPLATE/config.yml
     - .github/workflows/awstest.yml
     - .github/workflows/awsfulltest.yml
@@ -51,7 +51,7 @@ lint:
 
 template:
   org: chd-atlas
-  name: literature-pipeline
+  name: gene-literature-curation
   description: Takes a gene from PubMed search to a curation proposal for the CHD
     atlas
   author: chd-atlas

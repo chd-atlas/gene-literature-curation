@@ -1,5 +1,5 @@
 name: Feature request
-description: Suggest an idea for the chd-atlas/literature-pipeline pipeline
+description: Suggest an idea for the chd-atlas/gene-literature-curation pipeline
 labels: enhancement
 body:
   - type: textarea

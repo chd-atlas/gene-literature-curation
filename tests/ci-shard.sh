@@ -17,7 +17,7 @@ shard_files() {
                    echo modules/local/{cluster_ask,llama_ask}/tests/main.nf.test
                    echo modules/local/{base,preflight}/tests/launcher.nf.test modules/local/cluster_ask/tests/real-rsync.nf.test ;;
     subworkflows)  echo subworkflows/local/{read,triage,judge}/tests/main.nf.test
-                   echo subworkflows/local/utils_nfcore_literature-pipeline_pipeline/tests/main.function.nf.test ;;
+                   echo subworkflows/local/utils_nfcore_gene-literature-curation_pipeline/tests/main.function.nf.test ;;
     startup)       echo tests/{startup,default,network}.nf.test ;;
     pipeline)      echo tests/pipeline.nf.test subworkflows/local/finish/tests/main.nf.test ;;
     resume)        echo tests/resume.nf.test ;;

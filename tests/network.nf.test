@@ -6,7 +6,7 @@
 nextflow_function {
 
     name "Network modules"
-    script "../subworkflows/local/utils_nfcore_literature-pipeline_pipeline/main.nf"
+    script "../subworkflows/local/utils_nfcore_gene-literature-curation_pipeline/main.nf"
     function "sha256Hex"
     tag "network"
 
