@@ -237,6 +237,46 @@ nextflow_process {
         }
     }
 
+    // The cap reaches the deadline, not only the printed line: the job never leaves PENDING, the wait ends at the cap (4 s here:
+    // 604 s less the ten minutes kept), the task says the cap is why, cancels once and exits 75.
+    test("a job still PENDING at the process time cap is abandoned there, naming the cap, with one scancel and exit 75") {
+        tag "capped-wait"
+        config "./deadline-time.config"
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path, 'replay'].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        new File(dir, 'model.gguf').text = ''
+        def fake = new File(dir, 'cluster/.fake'); fake.mkdirs()
+        new File(fake, 'states').text = 'PENDING\n'
+        when {
+            params {
+                cluster_host         = 'testcluster'
+                cluster_dir          = "${dir}/cluster"
+                cluster_sbatch_args  = '--partition=p1 --cpus-per-task=2'
+                cluster_curator      = ['bash', '-c', 'command -v chd-curator'].execute().text.trim()
+                cluster_llama_server = "${projectDir}/tests/data/fakes/llama-server"
+                cluster_model_file   = "${dir}/model.gguf"
+                cluster_poll_seconds = 0.1
+                cluster_max_hours    = 24
+            }
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/requests/triage-screen.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file("${projectDir}/tests/data/site/llama.yaml")
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.failed
+            assert process.errorReport.contains('Command exit status:\n  75')
+            assert process.errorReport.contains("not finished after the task's time limit less ten minutes (4 s)")
+            assert new File(dir, 'cluster/.fake/argv.log').readLines().count { it == 'scancel [7001]' } == 1
+        }
+    }
+
     test("a process time cap under ten minutes is refused with exit 2, naming both values, before anything reaches ssh") {
         config "./tiny-time.config"
         def dir = File.createTempDir()
