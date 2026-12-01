@@ -37,7 +37,7 @@ if [[ "$last" == . ]]; then
       # only Nextflow's task shell: `bash -C -e -u -o pipefail <absolute path>/.command.sh` (measured in a task's .command.run),
       # that is a shell, only these options, and an absolute path ending in /.command.sh; a shell that merely mentions the name
       # (a developer's `bash -c '... .command.sh ...'`) matches none of it
-      mapfile -d '' -t words < "/proc/$pid/cmdline" 2>/dev/null || words=()
+      { mapfile -d '' -t words < "/proc/$pid/cmdline"; } 2>/dev/null || words=()
       n=${#words[@]}
       if (( n >= 2 )) && [[ "${words[0]##*/}" == @(bash|sh) && "${words[n-1]}" == /*/.command.sh ]]; then
         ok=1

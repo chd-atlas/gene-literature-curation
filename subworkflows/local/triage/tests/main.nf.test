@@ -272,6 +272,7 @@ nextflow_workflow {
     // with exit 1 while the screen has already failed with 75: the gene has no answer from either role, so nothing decides its hits
     // and the gene is dropped, with one failure row for each of the two processes, in the order they failed.
     test("in shadow, a gene whose screen and check both failed is dropped: no decisions, and failed_tasks.tsv has a row for each") {
+        tag "double-install"
         config "./nextflow.double.config"
         def atlas = System.getenv('CHD_ATLAS_ROOT')
         def trace = { -> new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> def c = l.split('\t', -1); [name: c[3], status: c[4], exit: c[5] == '-' ? null : (c[5] as Integer)] } }
@@ -280,14 +281,10 @@ nextflow_workflow {
         new File(fake, 'ssh_fail').text = 'mkdir'
         def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
         when {
-            // the double's folder also holds a `python` script running the real one, because bin/curator-python finds the python of a #!/bin/sh launcher beside it
-            def bin = new File("$launchDir/curator-double"); bin.deleteDir(); bin.mkdirs()
-            def real = ['bash', '-c', 'command -v chd-curator'].execute().text.trim()
-            def py = ["${projectDir}/bin/curator-python", real]*.toString().execute().text.trim()
-            new File(bin, 'python').text = "#!/bin/sh\nexec '${py}' \"\$@\"\n"; new File(bin, 'python').setExecutable(true)
-            new File(bin, 'chd-curator').bytes = new File("${projectDir}/tests/data/curator-double/chd-curator").bytes
-            new File(bin, 'chd-curator').setExecutable(true)
-            new File(bin, 'fail-rules.txt').text = 'ask triage-check 1\n'
+            // laid out by install.sh, as the pipeline tests do: the double, its rules and the `python` script beside it that bin/curator-python finds
+            def made = ['bash', "${projectDir}/tests/data/curator-double/install.sh", "$launchDir/curator-double", 'ask triage-check 1\n']*.toString().execute()
+            made.consumeProcessOutput(); made.waitFor()
+            assert made.exitValue() == 0
             params {
                 screen_route         = 'cluster'
                 outdir               = "${dir}/out"
