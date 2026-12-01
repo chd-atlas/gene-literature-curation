@@ -505,13 +505,16 @@ nextflow_pipeline {
     }
 
     // And a task that exits 2 through the same strategy stops the whole run, not only its own gene: NKX2-5's COMPARE exits 2 (the
-    // double's rule, once GATA4's COMPARE has started), recorded as infrastructure, and GATA4, which had only just reached COMPARE,
-    // never gets a package. This rests on timing: GATA4 has several processes left (many seconds) when NKX2-5's COMPARE refuses, and the
-    // test assumes the stop lands first. With exit 2 ignored like exits 1 and 75 (measured: the mutant in conf/base.config) GATA4 would be packaged.
+    // double's rule), recorded as infrastructure, and GATA4 never gets a package. That does not rest on timing: FINISH groups every
+    // gene's answers with `groupTuple()` and no size (subworkflows/local/finish/main.nf), which emits only once its input channel has
+    // completed, so no gene is packaged while another gene's model task is unfinished, and a stop ends the run before then. With
+    // exit 2 ignored like exits 1 and 75 (measured: the mutant in conf/base.config) NKX2-5 would be dropped, the channel would
+    // complete and GATA4 would be packaged.
     test("a task that exits 2 stops the whole run: recorded as infrastructure, the other gene is not packaged") {
+        tag "compare-exit2"
         config "./curator-double.config"
         when {
-            def RULES = 'compare NKX2-5 2 GATA4\n'
+            def RULES = 'compare NKX2-5 2\n'
             // a chd-curator double first on PATH (tests/curator-double.config) that refuses the rules above and runs the real one otherwise
             def made = ['bash', "${projectDir}/tests/data/curator-double/install.sh", "$launchDir/curator-double", RULES]*.toString().execute()
             made.consumeProcessOutput(); made.waitFor()

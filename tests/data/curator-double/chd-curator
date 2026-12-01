@@ -3,9 +3,11 @@
 # The refusals are the lines of fail-rules.txt beside this file: `<command> <gene> <exit status> [<after gene>]`. A call is
 # refused when its first argument is the command and some argument is the gene or a path with the gene as one of its folders.
 # With the word `once` in place of <after gene>, only the first matching call is refused (a marker file beside this one records
-# it): a task retried after that call runs the real command. With <after gene>, the refusal waits (at most 120 s) until a call of the same command for that gene has been made, which
-# every call is logged to calls.log beside this file. The real chd-curator is the next one on PATH once this folder is left
-# out of it, so a call the real one makes is never refused.
+# it): a task retried after that call runs the real command. With <after gene>, the refusal waits (at most 120 s) until a call
+# of the same command has been made with a path that has <after gene> as one of its folders (`.../GATA4/...`), as `report` is
+# called; a call that names the gene bare, as `chd-curator compare GATA4` does, never ends the wait, so a rule for such a command
+# must not carry an <after gene>. Every call is logged to calls.log beside this file. The real chd-curator is the next one on PATH
+# once this folder is left out of it, so a call the real one makes is never refused.
 here=$(cd "$(dirname "$0")" && pwd)
 echo "$*" >> "$here/calls.log"
 if [ -f "$here/fail-rules.txt" ]; then

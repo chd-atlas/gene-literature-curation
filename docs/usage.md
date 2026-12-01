@@ -515,7 +515,7 @@ every other status `infrastructure`), **not the cause**:
   fails stops the run, unless it exits 1 or 75 (the gene is dropped). Any other exit stops the run. Measured by
   `tests/pipeline.nf.test`: a `REPORT` task that exits 143 once (a `chd-curator` double refuses its first call) is resubmitted
   once, the second attempt completes, the gene is `packaged` and `failed_tasks.tsv` records nothing; and a task that exits 2
-  (`COMPARE`, for one gene of two) stops the whole run, is recorded `infrastructure`, and a gene still in progress when the stop arrives is not packaged (timing: the test's second gene has several processes left). A
+  (`COMPARE`, for one gene of two) stops the whole run, is recorded `infrastructure`, and a gene still in progress when the stop arrives is not packaged (not a matter of timing: `PACKAGE` takes every gene's answers grouped, so no gene is packaged while another has a model task unfinished; see below). A
   retry that itself fails is **not measured** (read from the code); `CLUSTER_ASK`'s cancel test exits 143 under a test-only
   `terminate`, so it does not go through this strategy.
 - **A task that outlives its `time` stops the run.** On the local executor Nextflow kills it; the kill has no exit status
