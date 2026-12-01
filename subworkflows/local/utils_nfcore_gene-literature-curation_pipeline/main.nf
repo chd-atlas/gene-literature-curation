@@ -40,7 +40,7 @@ workflow PIPELINE_INITIALISATION {
 
     ch_versions = channel.empty()
 
-    // Refused first, before the version utility below runs `conda list`: a run that cannot work should not need conda to say so.
+    // Refused first, so that a run that cannot work stops before anything asks conda.
     // Route 2 runs llama.cpp's server, which only the curator-llama image ships: there is no conda environment for it.
     if (!help && !help_full && params.screen_route == 'llama' && workflow.profile.tokenize(',').intersect(['conda', 'mamba']).size() >= 1) {
         error "--screen_route llama needs the curator-llama container, and -profile conda or mamba runs none: use -profile docker or singularity, or a different --screen_route (ask or cluster)"
@@ -71,11 +71,16 @@ workflow PIPELINE_INITIALISATION {
     // default path, when that file exists.
     if (!help && !help_full) {
         if (!site_config) {
+            def named = System.getenv('CHD_CURATOR_SITE')
+            if (named) {
+                error "CHD_CURATOR_SITE names ${named}, which is not a file: fix the variable (or unset it), run `chd-curator site-init` to write a site file, or pass --site_config <site.yaml>"
+            }
             error "no site file: run `chd-curator site-init` to write one, or pass --site_config <site.yaml>"
         }
         def problem = siteFileProblem(site_config)
         if (problem) {
-            error "the site file ${site_config} ${problem}: run `chd-curator check-setup` to see what is wrong with it"
+            def fix = new File(site_config.toString()).isFile() ? "run `chd-curator check-setup --site ${site_config}` to see what is wrong with it" : "pass the path of an existing site file"
+            error "the site file ${site_config} ${problem}: ${fix}"
         }
         if (gene && input) {
             error "--gene and --input are exclusive: pass one"
@@ -83,9 +88,16 @@ workflow PIPELINE_INITIALISATION {
         if (!gene && !input) {
             error "neither --gene nor --input: pass --gene <SYMBOL> or --input <samplesheet.csv>"
         }
+        if (!outdir) {
+            // --gene puts the run in <results>/<SYMBOL> (nextflow.config), so a missing folder there is a site file without `results`;
+            // a samplesheet has no one gene to name a folder after, and runs of different genes must not share one
+            // (each clears and rewrites <outdir>/pipeline_info/)
+            error input ? "--input needs --outdir <folder>: a samplesheet run has no single gene to name its folder after (--gene alone writes to <results>/<SYMBOL>, with results from the site file)"
+                        : "no results folder: add `results: <folder>` to the site file ${site_config}, or pass --outdir <folder>"
+        }
     }
 
-    command = "nextflow run ${workflow.manifest.name} --gene <SYMBOL> --outdir <OUTDIR>   (the rest comes from the site file; or --input samplesheet.csv --atlas <atlas checkout> --site_config <site.yaml> --reviewer '<name>')"
+    command = "nextflow run ${workflow.manifest.name} -profile conda --gene <SYMBOL>   (the reviewer, atlas and results folder come from the site file, and the run lands in <results>/<SYMBOL>; or --input samplesheet.csv --outdir <OUTDIR> --atlas <atlas checkout> --site_config <site.yaml> --reviewer '<name>')"
 
     UTILS_NFSCHEMA_PLUGIN (
         workflow,
@@ -177,6 +189,9 @@ workflow PIPELINE_COMPLETION {
 // only: curator's own check-setup judges the values.
 //
 def siteFileProblem(path) {
+    if (!new File(path.toString()).isFile()) {
+        return "does not exist or cannot be read"
+    }
     def site
     try {
         site = new org.yaml.snakeyaml.Yaml().load(new File(path.toString()).text)

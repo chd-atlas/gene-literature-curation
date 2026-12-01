@@ -46,7 +46,8 @@ nextflow_process {
         then {
             assert process.failed
             assert process.errorReport.contains('terminated with an error exit status (2)')
-            assert process.errorReport.contains('claude does not run: install Claude Code and log in, or map no role to claude_code')
+            // claude's own last stderr line is in the refusal, so a missing claude, a failing one and a logged-out one read differently
+            assert process.errorReport.contains('claude does not run (its last line: fake claude: exit 1): install Claude Code and log in, or map no role to claude_code')
         }
     }
 
@@ -89,6 +90,71 @@ nextflow_process {
         }
         then {
             assert process.success
+        }
+    }
+
+    // The check is for a claude that can run in this task. Under a container engine or a non-local executor it cannot, and the
+    // start-up check (checkSite) refuses a claude_code role there by name, so PREFLIGHT must not pre-empt it with "install
+    // Claude Code". An engine is enabled with no image (the curator image is unset), so no engine runs; the fake claude fails
+    // first on PATH, so only a check that was skipped lets the task pass. (A non-local executor is not tested: it would
+    // submit the task to a scheduler.)
+    test("a failing claude is not asked when a container engine is enabled") {
+        config "./docker_off_image.config"
+        def dir = fakeClaude(1)
+        def site = claudeSite(projectDir.toString())
+        when {
+            params {
+                launcher_dir = dir.path
+            }
+            process {
+                """
+                input[0] = System.getenv('CHD_ATLAS_ROOT')
+                input[1] = file('${site}')
+                input[2] = ['MMP21']
+                input[3] = 'auto'
+                """
+            }
+        }
+        then {
+            assert process.success
+        }
+    }
+
+    // `timeout` is GNU coreutils; a stock macOS has none. The task's PATH is a folder of links to every tool the task's PATH
+    // offers except `timeout`, so the check names it instead of reporting a claude that "does not run".
+    test("a claude_code role on a machine with no timeout command is refused naming timeout") {
+        config "./no_timeout.config"
+        def dir = fakeClaude(0)
+        def farm = File.createTempDir()
+        (System.getenv('PATH').tokenize(':') + dir.path).each { d ->
+            new File(d).listFiles()?.each { f ->
+                def link = new File(farm, f.name)
+                if (f.name != 'timeout' && f.canExecute() && !f.isDirectory() && !link.exists()) {
+                    java.nio.file.Files.createSymbolicLink(link.toPath(), f.toPath())
+                }
+            }
+        }
+        def site = claudeSite(projectDir.toString())
+        when {
+            params {
+                launcher_dir = farm.path
+            }
+            process {
+                """
+                input[0] = System.getenv('CHD_ATLAS_ROOT')
+                input[1] = file('${site}')
+                input[2] = ['MMP21']
+                input[3] = 'auto'
+                """
+            }
+        }
+        then {
+            assert process.failed
+            assert process.errorReport.contains('terminated with an error exit status (2)')
+            // the report also prints the script, which holds both refusals' text: read only what the task wrote to stderr
+            def stderr = process.errorReport.substring(process.errorReport.indexOf('Command error:'))
+            assert stderr.contains('the claude check needs the timeout command (GNU coreutils), which is not on PATH')
+            assert !stderr.contains('claude does not run')
         }
     }
 }

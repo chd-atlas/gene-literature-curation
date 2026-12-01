@@ -108,6 +108,40 @@ class SiteDefaults(unittest.TestCase):
         p = self.params(site_env=str(self.d / "absent.yaml"))
         self.assertEqual((p["site_config"], p["reviewer"]), (None, None))
 
+    def test_the_screen_route_follows_the_site_unless_a_flag_gives_it(self):
+        # a site with a cluster: section runs the screen as a cluster job; any other asks the entry's own server
+        self.assertEqual(self.params()["screen_route"], "cluster")
+        (self.home / ".config" / "chd-curator" / "site.yaml").write_text("reviewer: R\nroles:\n  triage-screen: {use: x}\n")
+        self.assertEqual(self.params()["screen_route"], "ask")
+        self.assertEqual(self.params(site_env="")["screen_route"], "ask")
+        (self.home / ".config" / "chd-curator" / "site.yaml").write_text(SITE)
+        self.assertEqual(self.params("--screen_route", "ask")["screen_route"], "ask")
+        self.assertEqual(self.params("--screen_route", "llama")["screen_route"], "llama")
+
+    def test_a_gene_gets_its_own_run_folder_under_the_results_folder(self):
+        h = str(self.home)
+        self.assertEqual(self.params()["outdir"], f"{h}/runs")   # no --gene: the folder as the site names it (a samplesheet run is refused without --outdir)
+        self.assertEqual(self.params("--gene", "TBX20")["outdir"], f"{h}/runs/TBX20")
+        self.assertEqual(self.params("--gene", "TBX20", "--outdir", "/flag/out")["outdir"], "/flag/out")
+        # a value the samplesheet schema would refuse (and one that climbs out of the folder) is never put in a path
+        for bad in ("../x", "a/b", ".hidden", "a b"):
+            self.assertEqual(self.params("--gene", bad)["outdir"], f"{h}/runs", bad)
+        # no results in the site: no outdir, which the schema then refuses by name
+        (self.home / ".config" / "chd-curator" / "site.yaml").write_text("reviewer: R\n")
+        self.assertIsNone(self.params("--gene", "TBX20")["outdir"])
+
+    def test_the_test_profile_never_reads_the_users_site_file(self):
+        # the default file is a decoy that names everything a site can set; nothing of it may reach a test run
+        p = self.params("-profile", "test")
+        self.assertEqual(p["site_config"], f"{self.proj}/tests/data/e2e/site/shadow.GATA4.yaml")
+        for k in ("reviewer", "outdir", "cluster_host", "cluster_dir", "cluster_curator", "cluster_llama_server", "cluster_model_file",
+                  "cluster_modules", "cluster_partition", "cluster_memory", "cluster_job_hours"):
+            self.assertIsNone(p[k], k)
+        self.assertEqual(p["screen_route"], "ask")
+        # a flag still wins: the documented test command gives --reviewer and --outdir
+        p = self.params("-profile", "test", "--reviewer", "Flag", "--outdir", "/flag/out")
+        self.assertEqual((p["reviewer"], p["outdir"]), ("Flag", "/flag/out"))
+
     def test_tilde_paths_expand(self):
         p = self.params()
         self.assertTrue(p["atlas"].startswith(str(self.home) + "/") and "~" not in p["atlas"])

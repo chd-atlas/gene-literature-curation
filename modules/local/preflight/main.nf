@@ -60,12 +60,29 @@ process PREFLIGHT {
         SHADOW=true
     fi
 
+    # The screen must be reachable on the route the run takes: route `ask` posts to the entry's own server, and every
+    # openai_compat entry curator's register offers is a local llama.cpp model with no base_url, so a site written by
+    # `site-init` stops at TRIAGE_SCREEN after the search unless the screen runs as a cluster job. Refused here, naming the fixes.
+    if [ '${params.screen_route}' = ask ]; then
+        SCREEN_NO_URL="\$("\$PY" -c 'import sys; from pathlib import Path; from chd_curator.site import load_site; b = load_site(Path(sys.argv[1])).roles.get("triage-screen"); print(b is not None and b.kind == "openai_compat" and not b.settings.get("base_url"))' ${sq(site_config)})" || exit 2
+        if [ "\$SCREEN_NO_URL" = True ]; then
+            echo "role triage-screen is an openai_compat entry with no base_url, and --screen_route is ask: nothing answers it, so the run would stop at TRIAGE_SCREEN after the search. Fix one of: add a cluster: section to the site file (the screen then runs as a cluster job) or pass --screen_route cluster; pass --screen_route llama; or give the role settings.base_url, the address of a server that is running" >&2
+            exit 2
+        fi
+    fi
+
     # A role whose backend is the Claude Code executable needs it to run: a `claude` that is missing, hangs or exits
-    # non-zero is refused here, not found by the first batch. A site with no such role needs no claude.
+    # non-zero is refused here, not found by the first batch. A site with no such role needs no claude. Not checked where
+    # claude_code cannot run anyway (this task in a container, or on a scheduler): the start-up check refuses the role
+    # by name there, and this task's `claude` would be the container's or a node's, not the machine's the person logged in to.
+    CHECK_CLAUDE=${!workflow.containerEngine && (task.executor ?: 'local') == 'local' ? 'true' : 'false'}
     NEEDS_CLAUDE="\$("\$PY" -c 'import sys; from pathlib import Path; from chd_curator.site import load_site; print(any(b.kind == "claude_code" for b in load_site(Path(sys.argv[1])).roles.values()))' ${sq(site_config)})" || exit 2
-    if [ "\$NEEDS_CLAUDE" = True ] && ! timeout 30 claude --version >/dev/null 2>&1; then
-        echo "claude does not run: install Claude Code and log in, or map no role to claude_code" >&2
-        exit 2
+    if [ "\$NEEDS_CLAUDE" = True ] && [ "\$CHECK_CLAUDE" = true ]; then
+        command -v timeout > /dev/null 2>&1 || { echo "the claude check needs the timeout command (GNU coreutils), which is not on PATH: install it (on macOS, brew install coreutils and put its gnubin folder on PATH), or map no role to claude_code" >&2; exit 2; }
+        if ! CLAUDE_OUT="\$(timeout 30 claude --version 2>&1)"; then
+            echo "claude does not run (its last line: \$(printf '%s\\n' "\$CLAUDE_OUT" | tail -n 1)): install Claude Code and log in, or map no role to claude_code" >&2
+            exit 2
+        fi
     fi
 
     "\$PY" - "\$SHADOW" ${sq(site_config)} <<'PYEOF'
