@@ -40,6 +40,29 @@ jobs:
         run: python -m unittest -v tests/test_fake_rsync.py
       - name: Test bin/check-validate
         run: python -m unittest -v tests/test_check_validate.py
+      - name: Test the one curator pin (nextflow.config, the conda environment and the native-env action agree)
+        run: python -m unittest -v tests/test_curator_pin.py
+
+  site-defaults:
+    name: the site file fills the run's defaults (nextflow.config)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: nf-core/setup-nextflow@c66f1bfa2dc817ae23f4b34eaa26fa5f1453ca71 # v3.1.0
+        with:
+          version: "25.10.4"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - name: Test the site-file defaults (runs nextflow against a decoy home)
+        run: python -m unittest -v tests/test_site_defaults.py
 
   lint:
     name: nf-core pipelines lint (pushes)
