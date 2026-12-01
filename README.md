@@ -49,11 +49,11 @@ curator_version.txt once the checks pass; genes.tsv) beside Nextflow's reports.
 
 Every gene runs through this chain on its own, with one exception: PACKAGE waits until every gene of the run has finished
 all its model tasks (its answers are grouped across genes first), so no package appears before the run's last model task
-ends. By that grouping (read from `subworkflows/local/finish/main.nf`, not covered by a test), a run that stops before then
-publishes no package at all, and `-resume` recovers (see [docs/usage.md](docs/usage.md#when-a-gene-does-not-finish)). A gene whose task exits 1 or 75 is dropped and the run goes on with the
+ends. By that grouping (read from `subworkflows/local/finish/main.nf`; one case is measured, a `COMPARE` exit 2 that leaves neither gene packaged, and the rest are not covered by a test), a run that stops before then
+publishes no package at all, and `-resume` recovers (see [docs/usage.md](docs/usage.md#when-a-gene-does-not-finish)). A gene whose task exits 1 or 75 is dropped (a `REPORT` that fails after its gene was packaged excepted) and the run goes on with the
 others, and a run in which a gene failed then exits 1 (its last task, `RUN_STATUS`, fails it); a task that exits 2 stops
 the run (see [docs/usage.md](docs/usage.md#when-a-gene-does-not-finish) for what each status can mean: a curator-side
-outage (PubMed, VariantValidator, or an `ask` whose every failed request was an exhausted transient error) exits 75, as does a cluster or ssh failure or a local server that does not become healthy; and a content refusal in
+outage (PubMed, VariantValidator, or an `ask` run without `--allow-errors` (the readers and the judge) whose every failed request was an exhausted transient error) exits 75; a triage-check outage still ends as `TRIAGE_APPLY`'s exit 1, as does a cluster or ssh failure or a local server that does not become healthy; and a content refusal in
 `merge` or `assemble` 2).
 
 ## Steps

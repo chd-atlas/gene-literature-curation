@@ -423,7 +423,7 @@ in this repository.
    30 s poll, a TERM about a second into the sleep ended the task within the test's 10 s bound). Nextflow's own kill sends TERM to the task's
    launcher, which TERMs the script and then the poll's `sleep`; the cancel is sent also when that `sleep` has already exited
    by the time the script's handler runs (the module test makes that order certain). The task cancels the job too when it has
-   not finished `cluster_max_hours` after the submit, when it ends in a state the poll does not wait on (`PREEMPTED`, say), and
+   not finished after its wait limit (`cluster_max_hours`, or the task's time limit less ten minutes when that is shorter) from the submit, when it ends in a state the poll does not wait on (`PREEMPTED`, say), and
    when `sacct` fails five times in a row or returns no state `cluster_max_empty_polls` times in a row. A job killed outright (the Nextflow process or the machine dies without
    running its handlers) is not cancelled: check `squeue` on the cluster. Before it submits, the task removes any
    answers file, sidecar and `job.log` left in its remote folder by an earlier try, and after the fetch it fails (exit 75) unless the
@@ -482,10 +482,10 @@ site sets `memory` for `local_model_big` (route 2) and the job's memory in `clus
 The pipeline treats a task by its exit status alone, and `kind` in the summary follows that status (exit 1 is `content`,
 every other status `infrastructure`), **not the cause**:
 
-- **Exit 1 drops that gene** (a shadowed screen excepted: see the last bullet). Its tasks stop, the other genes go on, and the run finishes. The failure is appended to
+- **Exit 1 drops that gene** (a shadowed screen and a failed `REPORT` excepted: see the last bullet and the `packaged` rule below). Its tasks stop, the other genes go on, and the run finishes. The failure is appended to
   `<outdir>/pipeline_info/failed_tasks.tsv`, named in the log, and listed in `<outdir>/pipeline_info/genes.tsv` as `failed`
   with `kind` `content`. **Every exit 1 is classed `content`**, whatever its cause, and curator's exit 1 is still more than
-  content in two places: a request that has an error row for a reason other than an exhausted transient error (a refused
+  content in these places: a request that has an error row for a reason other than an exhausted transient error (a refused
   answer, a context overflow), and a file that cannot be read. A missing file under `set -e` exits 1 as well. `TRIAGE_APPLY`'s
   "N hit(s) still await the check" is exit 1 and so `content`: a hit is owed when the check was never run on it, was
   unreachable or returned an answer curator refused, and the row does not say which, so curator cannot tell an outage from
@@ -545,7 +545,7 @@ every other status `infrastructure`), **not the cause**:
     and `work_dir`, and the log warns `packaged without their screen's answers: ...`. The triage record has no screen answers
     file, so `qualify triage` has none to score. For a gene that kept its screen file, `chd-curator qualify triage <GENE>` takes
     `--screen` with that file, one `--check` for each check round the triage record holds, in order (`<GENE>.triage-check-1.answers.jsonl`,
-    then `<GENE>.triage-check-2.answers.jsonl` when a follow-up round ran; see [the output](output.md)), and `--run` with the run id. The pinned
+    then `<GENE>.triage-check-2.answers.jsonl` when a follow-up round ran; see [the output](output.md)), `--run` with the run id, `--site` with the site config (its `triage-screen` role) and `--gold-root <atlas>` (`--site` is required in v0.1.2, `--gold-root` defaults to `.`; read from its code, the command was not run). The pinned
     curator v0.1.2 takes `--check` more than once and merges the rounds as `triage-combine` does (read from the command's `--help`; the command was not run); v0.1.1 took one. Measured with the cluster fakes and an ssh that cannot make the
     remote folder (exit 75) on the shadow GATA4 site: the gene is packaged, the run exits 0, `genes.tsv` has the one
     `packaged` row, and the triage record has no screen answers file. What a `-resume` does with such a gene is not measured.
@@ -561,8 +561,7 @@ The cause is in the task's work folder, whose path `genes.tsv` gives: read its `
   2 from `BATCH` still stops the run.
 
 **No package appears until the run's last model task has finished.** `PACKAGE` takes each gene's model answers grouped across
-genes in one step (`subworkflows/local/finish/main.nf`), so it starts only when no gene has a model task left. By that code, read
-and not measured: a stop before then (one gene's exit 2, a Ctrl-C) publishes no package for any gene, `genes.tsv` lists the genes
+genes in one step (`subworkflows/local/finish/main.nf`), so it starts only when no gene has a model task left. By that code (measured for one case: `tests/pipeline.nf.test` stops the run at one gene's `COMPARE` exit 2 and asserts neither gene has a `package.json`; the Ctrl-C case is read, not measured): a stop before then (one gene's exit 2, a Ctrl-C) publishes no package for any gene, `genes.tsv` lists the genes
 that had finished as `failed` with kind `infrastructure`, and only `-resume` recovers them. A `-resume` first moves each gene's
 earlier folder in `--outdir` aside, to `<outdir>/superseded/<start>/<GENE>/` (see [What `--outdir` already
 holds](#what---outdir-already-holds)).
@@ -582,15 +581,15 @@ after that deletion, the `--outdir` refusal included, has therefore already dele
 cost of deleting them first. A run refused because a path, or its launch folder, lies inside `--atlas` is refused before
 the deletion and keeps them (tests plant both files for an `--outdir` inside the atlas, and `genes.tsv` alone for a
 launch folder inside it). `--help` deletes nothing.
-A test covers a stop during `REPORT` (exit 2) with two packaged genes (`tests/pipeline.nf.test`); the other stop cases above are not covered by a test.
+Tests cover a stop during `REPORT` (exit 2) with two packaged genes and a stop at one gene's `COMPARE` (exit 2, `tests/pipeline.nf.test`); the other stop cases above are not covered by a test.
 
 ### Exit status
 
-The run exits 0 when every samplesheet gene is `packaged` or `nothing to read` (a `packaged` gene with a recorded screen
+The run exits 0 when every samplesheet gene is `packaged` or `nothing to read` and no gene's `REPORT` failed (a `packaged` gene with a recorded screen
 failure counts as packaged). A gene whose `REPORT` failed (exit 1 or 75) is `packaged` in `genes.tsv` with a row naming `REPORT`, and the run still exits 1: `RUN_STATUS` counts a gene `failed` until its `REPORT` has finished (measured by `tests/pipeline.nf.test`, which fails the `REPORT` of a gene whose shadowed screen also failed). When any gene ends `failed`, a last task, `RUN_STATUS`, fails the run with exit 1, and its
 error is `<n> of <m> gene(s) failed: <GENE> (<PROCESS>, <kind>), ... -- see <outdir>/pipeline_info/genes.tsv` (`<n>`
-counts the failed genes, `<m>` every samplesheet gene): one item per failed row of `genes.tsv`, so a gene that failed in
-two processes is listed twice. `RUN_STATUS` runs only once every gene's path has ended, and under its own `errorStrategy
+counts the failed genes, `<m>` every samplesheet gene): one item per recorded failure of each gene `RUN_STATUS` counts as failed (a gene whose `REPORT` failed included, though `genes.tsv` lists it
+`packaged`), so a gene that failed in two processes is listed twice. `RUN_STATUS` runs only once every gene's path has ended, and under its own `errorStrategy
 'finish'`, which outranks `conf/base.config`'s (that one ignores exit 1), so the files still being published are published
 in full first (measured with a toy pipeline on 25.10.4: see `modules/local/run_status/main.nf`). The end of the run writes
 `genes.tsv` in this case too. `tests/pipeline.nf.test` measures a run of two genes in which one fails: the run exits 1 with
