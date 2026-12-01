@@ -34,9 +34,9 @@ Regenerate after any edit of `spec.yaml` or `generate.py`:
 
 The readers' and the judge's request keys are bare batch ids (`01`, `02`), which both genes share, and
 the `fake` backend answers by key. So a site holds the answers of one gene's readers and judge, and a run of two genes in
-one pipeline run needs the site chosen per gene. The exceptions are `mixed.yaml` and `nothing.yaml`, one site for both
+one pipeline run needs the site chosen per gene. The exceptions are `mixed.yaml`, `nothing.yaml` and `both.yaml`, one site for both
 genes: `mixed.yaml` holds both genes' triage answers (they are keyed by PMID and do not collide) and only GATA4's readers'
-and judge's answers, and `nothing.yaml` does the same with NKX2-5's triage answers replaced.
+and judge's answers, `nothing.yaml` does the same with NKX2-5's triage answers replaced, and `both.yaml` holds both genes' readers' and judge's answers too.
 
 ## Scenarios
 

@@ -2,7 +2,7 @@ name: "Native test environment"
 description: >-
   The environment the tests run in, with no container: the atlas at the commit tests/data/e2e/atlas-commit
   names (checked out to atlas/ and installed), and chd-curator installed non-editable on PATH.
-  The container images the pipeline pins are curator v0.1.2's (public since 2026-11-28; the one container run measured, of the v0.1.1 images, did not complete); the
+  The container images the pipeline pins are curator v0.1.2's (the packages are public since 2026-11-28; the one container run measured, of the v0.1.1 images, did not complete); the
   tests run natively on the same version, so a native test and a container run use one curator.
 runs:
   using: "composite"

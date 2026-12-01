@@ -573,7 +573,7 @@ nextflow_process {
     }
 
     // A space in cluster_dir. rsync's remote path is not interpreted by the cluster's shell when `-s` (--protect-args, a
-    // name since rsync 3.2.4: --secluded-args) is given, so the path reaches the remote side as one argument whatever
+    // name since rsync 3.2.6: --secluded-args) is given, so the path reaches the remote side as one argument whatever
     // rsync's version. (Backslash-quoting it, as the ssh commands' paths are, was measured with rsync 3.2.7 to arrive as
     // `a\\\ b`, a literal backslash: wrong on an rsync that already escapes the path itself.) The fake rsync receives the
     // remote path as one argument, as a real one does.

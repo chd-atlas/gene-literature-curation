@@ -38,6 +38,8 @@ gene
 GATA4
 ```
 
+The samplesheet takes only the columns in this table: any other column is refused at start with nf-schema's "Error for field '<column>' (<value>): False schema always fails" (measured 2026-12-01 on 25.10.4 with a `notes` column: `Entry 1: Error for field 'notes' (x): False schema always fails`).
+
 | Column     | Required               | Rule                                                                                                                                                                                                                                                                                                                                                                                                               |
 | ---------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `gene`     | yes                    | The gene symbol as typed (approved, alias or previous): letters, digits, `.`, `_` and `-`, starting with a letter or digit. The run is refused at start if the atlas does not resolve it, if the gene is not published in the atlas, or if two rows name one gene.                                                                                                                                                 |
@@ -254,7 +256,7 @@ succeeded in 2 m 5 s (Nextflow's own summary) and wrote the files listed in [the
 nf-schema plugin unless `NXF_OFFLINE` is set and the plugin cached. The site names no `key_env`, so the run uses no secret: the scratch home of `tests/with-test-home.sh` defines dummy ones, and an earlier run against a home that defined none completed the same way (27 tasks succeeded, exit 0). **Without
 `CHD_ATLAS_ROOT`** the run stops at start, before any process, with `Missing required parameter(s): atlas`.
 
-A site holds the scripted answers of one gene, and `-profile test` uses the one-gene `shadow.GATA4` site, so the profile
+Most sites hold the scripted answers of one gene, and `-profile test` uses the one-gene `shadow.GATA4` site, so the profile
 runs one gene. The `mixed`, `nothing` and `both` scenarios have one site that serves both genes; they are not run by the profile.
 `tests/data/e2e/README.md` lists the scenarios.
 
@@ -353,7 +355,7 @@ Without an engine profile the processes run natively and expect `chd-curator` on
 
 **State of the images, as measured.** At 2026-11-28T15:16:52Z, with no credentials, an anonymous token was granted for both
 GHCR packages (`curator` and `curator-llama`), and `GET /v2/chd-atlas/<image>/manifests/<tag>` answered HTTP 200 for the
-v0.1.1 tags with a `docker-content-digest` equal to the pins then; the release's controller measured the v0.1.2 digests now pinned to pull anonymously (2026-11-30): the packages are public. **Not measured: a
+v0.1.1 tags with a `docker-content-digest` equal to the pins then; the v0.1.2 manifests answered HTTP 200 by digest to an anonymous token (2026-11-30; a pull was not measured): the packages are public. **Not measured: a
 `singularity pull` or an `apptainer pull`, or a Singularity or Apptainer run of this pipeline.** The one container run measured
 (CI, Docker, at commit c0f551f, on GitHub's ubuntu runner, inside the nf-test test of `tests/default.nf.test` that runs
 `-profile test,docker`) used the test's own site, `tests/data/site/fake.yaml`, which scripts no answers. It ran PREFLIGHT
@@ -401,18 +403,18 @@ in this repository.
    real ssh server). `-s` needs the cluster's `rsync` to be 3.0 or later (the version that added it, from rsync's release
    notes, not measured on a cluster):
 
-   | param                     | what it is                                                                                                 |
-   | ------------------------- | ---------------------------------------------------------------------------------------------------------- |
-   | `cluster_host`            | an ssh alias (the pipeline uses `ssh -o BatchMode=yes`, so the login must not prompt)                      |
-   | `cluster_dir`             | the remote working folder; each task uses `<cluster_dir>/<run id>/<gene>/<task hash>/`                     |
-   | `cluster_sbatch_args`     | partition, account, cpus, memory and time, one string                                                      |
-   | `cluster_curator`         | the `chd-curator` executable on the cluster                                                                |
-   | `cluster_llama_server`    | the `llama-server` executable on the cluster                                                               |
-   | `cluster_model_file`      | the GGUF on the cluster                                                                                    |
-   | `cluster_modules`         | optional: space-separated modules the job loads first (no commas)                                          |
-   | `cluster_poll_seconds`    | seconds between `sacct` polls (default 120)                                                                |
-   | `cluster_max_empty_polls` | how many polls in a row may return no state before the job is cancelled and the task fails (default 30)    |
-   | `cluster_max_hours`       | the longest the task waits for the job after submitting it; then it cancels the job and fails (default 24) |
+   | param                     | what it is                                                                                                                                                                    |
+   | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | `cluster_host`            | an ssh alias (the pipeline uses `ssh -o BatchMode=yes`, so the login must not prompt)                                                                                         |
+   | `cluster_dir`             | the remote working folder; each task uses `<cluster_dir>/<run id>/<gene>/<task hash>/`                                                                                        |
+   | `cluster_sbatch_args`     | partition, account, cpus, memory and time, one string                                                                                                                         |
+   | `cluster_curator`         | the `chd-curator` executable on the cluster                                                                                                                                   |
+   | `cluster_llama_server`    | the `llama-server` executable on the cluster                                                                                                                                  |
+   | `cluster_model_file`      | the GGUF on the cluster                                                                                                                                                       |
+   | `cluster_modules`         | optional: space-separated modules the job loads first (no commas)                                                                                                             |
+   | `cluster_poll_seconds`    | seconds between `sacct` polls (default 120)                                                                                                                                   |
+   | `cluster_max_empty_polls` | how many polls in a row may return no state before the job is cancelled and the task fails (default 30)                                                                       |
+   | `cluster_max_hours`       | the longest the task waits for the job after submitting it, less if a `process.resourceLimits` time caps the task (see below); then it cancels the job and fails (default 24) |
 
    The cluster needs curator installed once, in a virtual environment the site keeps (`cluster_curator` is its
    `chd-curator`), and a built `llama-server`. It needs no atlas checkout: what `chd-curator ask` reads under

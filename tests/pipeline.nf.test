@@ -227,8 +227,7 @@ nextflow_pipeline {
             // the failed gene's triage was published when it finished, whatever came after
             assert new File("$outputDir/NKX2-5/triage/triage-requests.jsonl").isFile() && new File("$outputDir/NKX2-5/triage/NKX2-5.triage-screen.answers.jsonl").isFile()
             assert text.contains('genes failed: NKX2-5 (EXTRACT, content; BLIND_READ, content) -- see ') || text.contains('genes failed: NKX2-5 (BLIND_READ, content; EXTRACT, content) -- see ')
-            // one packaged gene shares its base with no other: no warning (the two-package warning is unit-tested on its own, since
-            // no fixture site answers two genes' readers)
+            // one packaged gene shares its base with no other: no warning (the two-package warning is tested on both.yaml below)
             assert !text.contains('against one base')
             // the failed extract never reached MERGE: one MERGE in the run, and it is GATA4's
             def names = new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> l.split('\t', -1)[3] }
@@ -416,7 +415,7 @@ nextflow_pipeline {
         }
         then {
             // the run stopped on REPORT's exit 2. The evidence of that exit 2 is NKX2-5's genes.tsv row below, not Nextflow's own exit
-            // status, which is not 2 for a run aborted this way (measured by Task 6)
+            // status, which is not 2 for a run aborted this way (measured while this test was written)
             assert workflow.failed
             def text = new File("${metaDir}/nextflow.log").text
             def summary = new File("$outputDir/pipeline_info/genes.tsv").readLines().drop(1).collect { it.split('\t', -1).toList() }

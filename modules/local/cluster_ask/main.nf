@@ -126,7 +126,7 @@ process CLUSTER_ASK {
     trap 'cancel; exit 130' INT
 
     ssh_ "mkdir -p -- \$(q "\$FOLDER")" || fail "ssh \$HOST: cannot create \$FOLDER"
-    # rsync -s (--protect-args; --secluded-args since 3.2.4) hands the remote path over without the cluster's shell reading
+    # rsync -s (--protect-args; --secluded-args since 3.2.6) hands the remote path over without the cluster's shell reading
     # it, so a space in cluster_dir is one path; quoting it with q(), as the ssh paths are, arrives with a literal backslash
     # on an rsync that already escapes it (3.2.7, measured).
     rsync -s -aL -- root ${sq(requests)} cluster-site.yaml "\$HOST:\$FOLDER/" || fail "rsync to \$HOST:\$FOLDER failed"

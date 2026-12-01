@@ -1,7 +1,8 @@
-// REPORT's handling of the run's trace (bin/gene-trace), with a stand-in `chd-curator` and planted traces: the first two tests pin
-// whether REPORT hands the report `--trace`, which the real report cannot show (it would refuse a trace row with no value, where REPORT
-// leaves the flag out). The last test runs curator's own report. Synthetic traces and answers only. The last test needs the real
-// chd-curator on PATH.
+// REPORT's handling of the run's trace (bin/gene-trace), with a stand-in `chd-curator` and planted traces, and then with curator's own
+// report. The first test records the exact flag a good trace gives (`--trace gene-trace.txt`); the last test runs the real report on
+// that same good trace and computes `wall_seconds` only when the flag was passed, so it shows the first test's ground as well. The
+// second test is the one the real report cannot show: a trace row with no value, which the real report would refuse and REPORT
+// answers by leaving the flag out. Synthetic traces and answers only. The last test needs the real chd-curator on PATH.
 
 nextflow_process {
 
@@ -55,7 +56,7 @@ nextflow_process {
     }
 
     // The two tests above run a stand-in report, which cannot refuse an input the real one refuses, nor compute what it computes.
-    // This one runs curator's own `report` on a one-row answers file per role (synthetic rows), a local-usage sidecar and the good
+    // This one runs curator's own `report` on a one-row screen file and a two-row extract file (one of them an error row; synthetic rows), a local-usage sidecar and the good
     // trace: the flags REPORT builds must be ones the real command accepts, and what it writes must be what the trace and the
     // answers say. The run folder holds no assemble.json, so no finding is counted (a warning says so).
     test("the real report reads the answers, the sidecar and the gene's trace rows, and counts what they say") {

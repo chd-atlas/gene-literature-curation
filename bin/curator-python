@@ -9,7 +9,7 @@
 #      `#!/usr/bin/env [options] NAME` with NAME found on PATH, executable and a file name starting with "python";
 #   2. otherwise the `python` beside the launcher once links are resolved (`readlink -f`, or the path as given when
 #      that fails), when executable. pip writes `#!/bin/sh` and an `'''exec' <python>` line when the install path is
-#      over 127 bytes, so line 1 names no python there, and a link to a launcher (uv tool) puts the right python
+#      over 127 bytes (or holds a space), so line 1 names no python there, and a link to a launcher (uv tool) puts the right python
 #      beside the target, not beside the link.
 # The same order as curator's serve-and-ask.sh.
 set -uo pipefail
