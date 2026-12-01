@@ -543,9 +543,10 @@ nextflow_pipeline {
 
     // A PubMed outage is infrastructure, not content (curator v0.1.2 exits 75 for it; v0.1.1 exited 1 and the gene read `content`).
     // The recorded answer to GATA4's search is replaced by HTTP 503 in a copy of the cassette (the cassette serves any status of 400
-    // or above as an HTTPError, which curator reads as PubMed unavailable): SEARCH exits 75, the gene is dropped with `kind`
-    // `infrastructure`, nothing after SEARCH runs for it, and the run exits 1 because its gene failed.
+    // or above as an HTTPError; curator reads a 503 as PubMed unavailable, a 400 would be a PubMedError and exit 1): SEARCH exits 75, the gene is dropped with `kind`
+    // `infrastructure`, TRIAGE_REQUESTS, TRIAGE_APPLY and TEXTS do not run, and the run exits 1 because its gene failed.
     test("a PubMed outage (HTTP 503) makes SEARCH exit 75 and genes.tsv reads infrastructure") {
+        tag "pubmed-503"
         when {
             def cassette = new File("$outputDir/cassette-503"); cassette.mkdirs()
             new File("${projectDir}/tests/data/e2e/cassette").listFiles().each { java.nio.file.Files.copy(it.toPath(), new File(cassette, it.name).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING) }
@@ -568,13 +569,13 @@ nextflow_pipeline {
             }
         }
         then {
-            assert workflow.failed
+            assert workflow.failed && workflow.exitStatus == 1
             def failed = new File("$outputDir/pipeline_info/failed_tasks.tsv").readLines().findAll { it.trim() }.collect { it.split('\t', -1).toList() }
             assert failed.collect { it[0..3] } == [['GATA4', 'SEARCH', '75', 'infrastructure']]
             def rows = new File("$outputDir/pipeline_info/genes.tsv").readLines()*.split('\t', -1)*.toList()
             assert rows.drop(1).collect { it[0..4] } == [['GATA4', 'failed', 'SEARCH', 'infrastructure', '75']]
             def ran = new File("${metaDir}/trace.csv").readLines().drop(1).collect { it.split('\t', -1)[3].replaceAll(/ \(.*/, '').tokenize(':')[-1] }
-            assert ran.contains('SEARCH') && !ran.contains('TEXTS') && !ran.contains('TRIAGE_APPLY')
+            assert ran.contains('SEARCH') && !ran.contains('TRIAGE_REQUESTS') && !ran.contains('TEXTS') && !ran.contains('TRIAGE_APPLY')
             assert !new File("$outputDir/GATA4/package.json").exists()
         }
     }
