@@ -31,7 +31,7 @@ nextflow_process {
         script(new File(dir, 'python'), "#!/bin/sh\necho 'the foreign python was used' >&2\nexit 97\n")
     }
     def pipLongPath = { File dir ->
-        // pip's form for an install path over 127 bytes (or holding a space): a /bin/sh shebang, then a line sh runs and python reads as a string
+        // pip's form for an install path over 127 bytes (or holding a space: read from distlib's scripts.py, not measured): a /bin/sh shebang, then a line sh runs and python reads as a string
         script(new File(dir, 'chd-curator'), "#!/bin/sh\n'''exec' '${realLauncher()}' \"\$@\"\n' '''\n")
     }
     def inputs = { File dir ->

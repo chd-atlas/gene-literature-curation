@@ -248,7 +248,7 @@ cassette in `tests/data/e2e/cassette`, every model role runs on the scripted fak
 CHD_ATLAS_ROOT=<atlas> nextflow run . -profile test --reviewer <name> --outdir <OUTDIR>
 ```
 
-Measured on the workstation, natively, with curator installed non-editable at 3e9c7b9 (its `src` equals the v0.1.1 tag 9f94a62's, per the controller's comparison, not re-checked here) and a scratch Nextflow home
+Measured on the workstation, natively, with curator installed non-editable at 3e9c7b9 (its `src` equals the v0.1.1 tag 9f94a62's, compared once when this was written, not re-checked here) and a scratch Nextflow home
 (`tests/with-test-home.sh`): the run (`nextflow run . -profile test`, from a checkout, at the revision this was written against) completed with 27 tasks
 succeeded in 2 m 5 s (Nextflow's own summary) and wrote the files listed in [the output](output.md). The remote form,
 `nextflow run chd-atlas/literature-pipeline -r <revision> -profile test`, was not run: it fetches a revision from GitHub, and
@@ -456,8 +456,8 @@ in this repository.
      infrastructure that stops the run). A `process.resourceLimits` `time` below `cluster_max_hours` plus one hour replaces
      the task's limit, and Nextflow kills the task at that cap, so the task then waits for the job at most the cap less ten
      minutes (kept for the copy back and the cancel): `min(cluster_max_hours, the task's time limit - 10 min)`. A wait capped this way
-     counts from the start of the task's script (the ssh round trips before the submit use it up), and the poll sleeps at most what is
-     left of the wait, so a `cluster_poll_seconds` longer than that does not carry the task past the cap (measured by the module's
+     counts from the start of the task's script (the ssh round trips before the submit use it up; the `cluster_max_hours` wait counts from
+     the submit), and in either wait the poll sleeps at most what is left of it, so a `cluster_poll_seconds` longer than that does not carry the task past its deadline (measured for the capped wait by the module's
      60 s poll test; a poll of 600 s or more against a cap is not run). Its
      `waits at most ... for job` line prints the wait it uses, and it exits 2 before anything reaches ssh when that is not
      positive (a cap of ten minutes or less), naming the cap and `cluster_max_hours`. `conf/test.config` sets such a cap
