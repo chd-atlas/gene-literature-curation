@@ -20,14 +20,19 @@ entries, and none does today. What has run: the [test profile](#the-test-profile
 What a run needs, in the order this page covers it:
 
 1. [a samplesheet](#samplesheet-input);
-2. [a site config](#the-site-config-and-its-backends) naming a backend for each of the five model roles;
+2. [a site file](#the-site-file), written once with `chd-curator site-init`, whose roles name a backend for each of the five
+   model roles ([the site config](#the-site-config-and-its-backends)); it also gives the reviewer, the atlas and the results
+   folder;
 3. [a Nextflow secret](#keys-and-secrets) for the key that config names, if it names one;
-4. an atlas checkout (`--atlas`, only read) and a reviewer name (`--reviewer`);
-5. [an engine and a scheduler](#container-profiles): none for a native run, `singularity` or `apptainer` for a container run.
+4. an atlas checkout (`--atlas`, only read) and a reviewer name (`--reviewer`), both from the site file unless you give them;
+5. [an engine and a scheduler](#container-profiles): none for a native run (`-profile conda` builds the curator environment,
+   which is not a container engine), `singularity` or `apptainer` for a container run.
 
 ## Samplesheet input
 
-One row per gene, comma-separated, with a header row (`assets/schema_input.json` is the definition). **One gene per run:** a
+One row per gene, comma-separated, with a header row (`assets/schema_input.json` is the definition). `--gene <SYMBOL>` is the
+same as a samplesheet with that one row (the pipeline writes it and reads it through the same schema, so the symbol rule below
+applies to it too). **One gene per run:** a
 sheet that lists more than one gene is refused at start (the run stops before any gene work; no exit status is promised or tested), saying how many it lists, that the
 packages of one run share one base so that, once the first is integrated and has changed the shared files (`curation/publications.yaml`, `curation/.id_registry.yaml`), `chd-curator integrate` refuses the others, and
 that each gene should be run separately. `--allow_multi_gene_runs` lifts the refusal; the run then goes ahead and, if it
@@ -80,9 +85,39 @@ check refuses a state for a gene the atlas holds, so this replay could not be re
 
 An [example samplesheet](../assets/samplesheet.csv) has been provided with the pipeline.
 
+## The site file
+
+One private YAML holds a person's setup: who reviews, where the atlas and the results are, which model fills each role and,
+for a cluster, how to reach it. `chd-curator site-init` writes it and `chd-curator check-setup` checks it. Curator's README
+([Site config](https://github.com/chd-atlas/curator/blob/v0.1.3/README.md#site-config)) defines the roles (`use: ENTRY` from
+its register, or a full backend), the other sections and every check, and is not repeated here.
+
+The pipeline reads the file at `--site_config`, else at `$CHD_CURATOR_SITE` (set empty, it means no file), else at
+`~/.config/chd-curator/site.yaml` when that exists, the order `chd-curator` uses. These values become the defaults of the
+parameters beside them, and a flag or `-params-file` value wins over each:
+
+| Site file              | Parameter                | Notes                                                                              |
+| ---------------------- | ------------------------ | ---------------------------------------------------------------------------------- |
+| `reviewer`             | `--reviewer`             | the name the review page shows                                                     |
+| `atlas`                | `--atlas`                | a leading `~/` is your home                                                        |
+| `results`              | `--outdir`               | a leading `~/` is your home; each gene lands in `<outdir>/<GENE>/`                 |
+| `cluster.host`         | `--cluster_host`         | the cluster section's values are used only by the cluster route                    |
+| `cluster.folder`       | `--cluster_dir`          |                                                                                    |
+| `cluster.partition`    | `--cluster_partition`    |                                                                                    |
+| `cluster.memory`       | `--cluster_memory`       |                                                                                    |
+| `cluster.max_hours`    | `--cluster_job_hours`    |                                                                                    |
+| `cluster.llama_server` | `--cluster_llama_server` |                                                                                    |
+| `cluster.model_file`   | `--cluster_model_file`   |                                                                                    |
+| `cluster.modules`      | `--cluster_modules`      | a list is joined with spaces; a string is passed on unchanged for curator to judge |
+
+Scalars are read as text (`memory: 200` is "200"). A file that is not valid YAML, is not a mapping, or has a section of the
+wrong shape is refused at start, naming the file; `chd-curator check-setup` says what is wrong with it. With no site file and no
+`--site_config` the run is refused, naming `chd-curator site-init`. The roles are read by
+`PREFLIGHT` ([below](#the-site-config-and-its-backends)).
+
 ## The site config and its backends
 
-`--site_config` is the YAML that maps each of the five model roles to a backend. Keep it outside every repository and
+`--site_config` is the YAML that maps each of the five model roles to a backend (its `roles:` section; the rest of the file is described above). Keep it outside every repository and
 never commit it: it holds no key, only `key_env`, the name of the environment variable a key arrives in. Curator's loader
 refuses the common shapes of a pasted secret, but cannot prove a file holds none. The roles, in run order, are
 `triage-screen`, `triage-check`, `extract`, `blind-read` and `judge`; `extract` and `blind-read` must be different models.
@@ -183,14 +218,11 @@ cluster-specific paths or institutional profiles in a parameter file you share.
 
 ## Parameters a run needs
 
-`--gene <SYMBOL>` or `--input <samplesheet>` (exactly one), `--outdir`, `--atlas`, `--site_config` and `--reviewer` are
-required, and all but the gene come from the site file when you do not give them: the pipeline reads the file at
-`$CHD_CURATOR_SITE` (set empty, no file), else `~/.config/chd-curator/site.yaml`, when it exists, as `chd-curator` does. From
-it, `reviewer`, `atlas`, `results` (as `--outdir`; each gene lands in `<outdir>/<GENE>/`) and the `cluster` section
-(`cluster_host`, `cluster_dir`, `cluster_partition`, `cluster_memory`, `cluster_job_hours`, `cluster_llama_server`,
-`cluster_model_file`, `cluster_modules`) fill the parameters you leave unset; a leading `~/` in `atlas` and `results` is your home.
-A flag or `-params-file` value always wins, and `--site_config` names the file the other defaults are read from. With no site
-file and no `--site_config` the run is refused, naming `chd-curator site-init`. A site file that is not valid YAML, is not a mapping, or has a section of the wrong shape is refused at start, naming the file; `chd-curator check-setup` says what is wrong with it. Scalars are read as text (`memory: 200` is "200"), and a `modules` that is a string is passed on unchanged for curator to judge. `--atlas` is an atlas checkout; it is
+`--gene <SYMBOL>` or `--input <samplesheet>` (exactly one) has no default. `--outdir`, `--atlas`, `--site_config` and
+`--reviewer` are required, and each takes its default from [the site file](#the-site-file) when you do not give it: a run
+with no value for one of them, because there is no site file and no flag, is refused at start, naming `chd-curator site-init`.
+A flag or `-params-file` value always wins.
+`--atlas` is an atlas checkout; it is
 only read, made absolute once at launch, and bound read-only into containers. The pipeline never writes it: a run whose
 `--outdir`, `--answer_cache` (when given) or `-work-dir` lies inside it, or that is launched from a folder inside it, a
 symbolic link into it included, is refused first thing, before the pipeline writes or deletes anything (the earlier run's
@@ -209,23 +241,23 @@ command line or in a `-params-file`, never in a `-c` config file.
 
 ### Input/output options
 
-| Parameter                 | Default                                                       | Description                                                                                                                                                                                                                                                                                                                                  |
-| ------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--gene`                  | none                                                          | One gene symbol, the same as a samplesheet with that one row. Exactly one of `--gene` and `--input` is required.                                                                                                                                                                                                                             |
-| `--input`                 | none: give this or `--gene`                                   | Path to the comma-separated samplesheet: one row per gene.                                                                                                                                                                                                                                                                                   |
-| `--outdir`                | required                                                      | The output directory. A local directory only: see [Failure records and `--outdir`](#failure-records-and---outdir).                                                                                                                                                                                                                           |
-| `--atlas`                 | required                                                      | The atlas checkout the pipeline reads (never written). Its code runs from here.                                                                                                                                                                                                                                                              |
-| `--site_config`           | required                                                      | The site config YAML that maps each model role to a backend.                                                                                                                                                                                                                                                                                 |
-| `--reviewer`              | required                                                      | The name the review page shows as its reviewer.                                                                                                                                                                                                                                                                                              |
-| `--answer_cache`          | `<outdir>/answer-cache`                                       | A directory of validated model answers, reused across runs.                                                                                                                                                                                                                                                                                  |
-| `--max_model_tasks`       | 4                                                             | `maxForks` of each model process: `TRIAGE_SCREEN`, `TRIAGE_CHECK` (twice: its first round and its follow-up are two processes), `EXTRACT`, `BLIND_READ`, `JUDGE`, and `LLAMA_ASK` and `CLUSTER_ASK` when used. Up to that many tasks of each run at once, so up to six times that many model tasks in all: a limit per process, not per run. |
-| `--run_id`                | `nf-` plus the first 12 hex digits of the Nextflow session id | The run id, one path component; `-resume` keeps the session id. A `start_at: batch` row needs the run id of its state's run folder.                                                                                                                                                                                                          |
-| `--triage_shadow`         | `auto`                                                        | `auto`: run the triage screen in shadow only when its model is not qualified; `always`: always shadow.                                                                                                                                                                                                                                       |
-| `--screen_route`          | `ask`                                                         | Where the triage screen runs: `ask` (the site's own backend), `llama` (a local server in the pipeline's llama container) or `cluster` (a job over ssh).                                                                                                                                                                                      |
-| `--allow_multi_gene_runs` | `false`                                                       | Allow a samplesheet of more than one gene (see [Samplesheet input](#samplesheet-input)).                                                                                                                                                                                                                                                     |
-| `--run_on`                | today                                                         | The date the search records, `YYYY-MM-DD`.                                                                                                                                                                                                                                                                                                   |
-| `--batch_budget_kb`       | curator's own default                                         | The text budget per reading batch, in kilobytes.                                                                                                                                                                                                                                                                                             |
-| `--http_cassette`         | none                                                          | Hidden, tests only: a folder of recorded HTTP answers curator replays instead of reaching the network.                                                                                                                                                                                                                                       |
+| Parameter                 | Default                                                                            | Description                                                                                                                                                                                                                                                                                                                                  |
+| ------------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--gene`                  | none                                                                               | One gene symbol, the same as a samplesheet with that one row. Exactly one of `--gene` and `--input` is required.                                                                                                                                                                                                                             |
+| `--input`                 | none: give this or `--gene`                                                        | Path to the comma-separated samplesheet: one row per gene.                                                                                                                                                                                                                                                                                   |
+| `--outdir`                | the site file's `results`                                                          | The output directory. A local directory only: see [Failure records and `--outdir`](#failure-records-and---outdir).                                                                                                                                                                                                                           |
+| `--atlas`                 | the site file's `atlas`                                                            | The atlas checkout the pipeline reads (never written). Its code runs from here.                                                                                                                                                                                                                                                              |
+| `--site_config`           | `$CHD_CURATOR_SITE`, else `~/.config/chd-curator/site.yaml`, when that file exists | The site config YAML that maps each model role to a backend.                                                                                                                                                                                                                                                                                 |
+| `--reviewer`              | the site file's `reviewer`                                                         | The name the review page shows as its reviewer.                                                                                                                                                                                                                                                                                              |
+| `--answer_cache`          | `<outdir>/answer-cache`                                                            | A directory of validated model answers, reused across runs.                                                                                                                                                                                                                                                                                  |
+| `--max_model_tasks`       | 4                                                                                  | `maxForks` of each model process: `TRIAGE_SCREEN`, `TRIAGE_CHECK` (twice: its first round and its follow-up are two processes), `EXTRACT`, `BLIND_READ`, `JUDGE`, and `LLAMA_ASK` and `CLUSTER_ASK` when used. Up to that many tasks of each run at once, so up to six times that many model tasks in all: a limit per process, not per run. |
+| `--run_id`                | `nf-` plus the first 12 hex digits of the Nextflow session id                      | The run id, one path component; `-resume` keeps the session id. A `start_at: batch` row needs the run id of its state's run folder.                                                                                                                                                                                                          |
+| `--triage_shadow`         | `auto`                                                                             | `auto`: run the triage screen in shadow only when its model is not qualified; `always`: always shadow.                                                                                                                                                                                                                                       |
+| `--screen_route`          | `ask`                                                                              | Where the triage screen runs: `ask` (the site's own backend), `llama` (a local server in the pipeline's llama container) or `cluster` (a job over ssh).                                                                                                                                                                                      |
+| `--allow_multi_gene_runs` | `false`                                                                            | Allow a samplesheet of more than one gene (see [Samplesheet input](#samplesheet-input)).                                                                                                                                                                                                                                                     |
+| `--run_on`                | today                                                                              | The date the search records, `YYYY-MM-DD`.                                                                                                                                                                                                                                                                                                   |
+| `--batch_budget_kb`       | curator's own default                                                              | The text budget per reading batch, in kilobytes.                                                                                                                                                                                                                                                                                             |
+| `--http_cassette`         | none                                                                               | Hidden, tests only: a folder of recorded HTTP answers curator replays instead of reaching the network.                                                                                                                                                                                                                                       |
 
 ### Container options (hidden)
 
@@ -346,7 +378,10 @@ switched on or off are not recorded here: nothing in this repository measured th
 
 A `claude_code` role runs the Claude Code executable. The pipeline refuses, at start and naming the role, any site where a
 `claude_code` role would run in a container or under an executor other than `local`: Claude Code runs only under the local
-executor, outside containers, so a site that uses it runs without a container engine.
+executor, outside containers, so a site that uses it runs without a container engine. When a role maps to `claude_code`,
+`PREFLIGHT` also runs `claude --version` (30 s at most) and stops the run with exit 2, `claude does not run: install Claude
+Code and log in, or map no role to claude_code`, when `claude` is missing, hangs or exits non-zero; a site with no such role
+is not asked. (`chd-curator check-setup` makes the same check in step 2 of the Quick start.)
 
 ## Container profiles
 
@@ -410,10 +445,13 @@ in this repository.
    `ssh <host> sbatch`, polls `sacct`, and copies the answers back. A job that ends in any state but `COMPLETED`
    is cancelled and fails the task with the job id and the state (exit 75, or exit 2 when the job refused its own
    configuration: see below), and the answers that came back stay in the task folder.
-   It needs these params, and refuses to start (exit 2, naming the missing one) without any of the required ones, which are
-   all but `cluster_modules`, `cluster_poll_seconds`, `cluster_max_empty_polls`, `cluster_max_hours` and `cluster_curator`
-   (which defaults from `cluster_dir`), and which need `cluster_sbatch_args` only when the site file's `cluster:` section does
-   not give the request (below). It also refuses a
+   A run on this route needs `cluster_host`, `cluster_dir`, `cluster_curator`, `cluster_llama_server` and
+   `cluster_model_file`, and refuses to start (exit 2, naming the missing one) without any of them. The site file's `cluster:`
+   section gives `cluster_host`, `cluster_dir`, `cluster_llama_server` and `cluster_model_file`, and `cluster_curator` defaults
+   to a path under `cluster_dir` (below), so it is missing only when there is no `cluster_dir` either. The sbatch request needs
+   `cluster_partition`, `cluster_memory` and `cluster_job_hours`, which the same section gives as `partition`, `memory` and
+   `max_hours`; `cluster_sbatch_args` is needed only when that section lacks one of the three. `cluster_modules`,
+   `cluster_poll_seconds`, `cluster_max_empty_polls` and `cluster_max_hours` are optional. The task also refuses a
    `cluster_max_hours` that is not a positive number (hours) or a `cluster_max_empty_polls` that is not a positive whole number
    (exit 2, naming it), and refuses a comma in any value except
    `cluster_sbatch_args` (the values travel in `sbatch --export`, a comma-separated list). A space in `cluster_dir` is not refused:
@@ -450,7 +488,7 @@ in this repository.
    own, or a cluster with none there, naming both and `chd-curator check-setup --fix`.
 
    The cluster needs curator installed once, in a virtual environment the site keeps (`cluster_curator` is its
-   `chd-curator`), and a built `llama-server`. It needs no atlas checkout: what `chd-curator ask` reads under
+   `chd-curator`; `chd-curator check-setup --fix` installs it at the default path), and a built `llama-server`. It needs no atlas checkout: what `chd-curator ask` reads under
    `--root` for this role is one file, `curator/curator-rules.md`, which the task copies from `--atlas` into a
    small root it ships with the requests (the answers' `rules_digest` is then the digest of the rules that ran).
    If the task is cancelled (Ctrl-C, a Nextflow shutdown) the pipeline asks the cluster to
@@ -510,7 +548,7 @@ run's except `package.json` (the screen's model and verdict), `report.json`, `re
 For routes 2 and 3 the GGUF may sit on a network filesystem. The server is started with `--load-mode none`, which reads the
 whole model into memory before serving, because a model memory-mapped from a network filesystem was measured generating at
 0.08-0.9 tokens per second (curator's CPU benchmark). The task's memory must therefore hold the model file, which is why a
-site sets `memory` for `local_model_big` (route 2) and the job's memory in `cluster_sbatch_args` (route 3).
+site sets `memory` for `local_model_big` (route 2) and the job's memory in the site file's `cluster.memory` (or `cluster_sbatch_args`) (route 3).
 
 ## When a gene does not finish
 
@@ -696,7 +734,8 @@ loaded in sequence, so later profiles overwrite earlier ones.
 
 If `-profile` is not specified, the pipeline runs locally and expects `chd-curator` on the `PATH`.
 
-- `test`: GATA4 from search to a package, with no network request from any task, on the synthetic data in `tests/data/e2e` (see [The test profile](#the-test-profile)). Needs `--reviewer`, `--outdir` and the environment variable `CHD_ATLAS_ROOT`.
+- `test`: GATA4 from search to a package, with no network request from any task, on the synthetic data in `tests/data/e2e` (see [The test profile](#the-test-profile)). Needs `--reviewer` and `--outdir` (each from the site file when not given) and the environment variable `CHD_ATLAS_ROOT`.
+- `conda`, `mamba`: build the curator environment from the pinned commit (see [Container profiles](#container-profiles), under Conda); no container engine, so a `claude_code` role is allowed.
 - `singularity`, `apptainer`: see [Container profiles](#container-profiles).
 - `podman`, `shifter`, `charliecloud`, `wave`: the template's generic profiles; not run with this pipeline. `docker` ran once, in CI (see [Container profiles](#container-profiles)).
 

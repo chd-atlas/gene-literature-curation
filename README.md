@@ -77,7 +77,7 @@ The check compares four columns, per process: **Process**, the class of **Tier**
 
 | Process           | Tier                                     | Tier label        | network | What it does                                                                                                                                                                       |
 | ----------------- | ---------------------------------------- | ----------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PREFLIGHT`       | Code                                     | -                 | no      | checks the site configuration and the genes against the atlas before anything starts; a refusal stops the run                                                                      |
+| `PREFLIGHT`       | Code                                     | -                 | no      | checks the site configuration, that `claude` runs when a role maps to it, and the genes against the atlas before anything starts; a refusal stops the run                          |
 | `BASE`            | Code                                     | -                 | no      | records the atlas's base digests, its commit and the texts digested                                                                                                                |
 | `SEARCH`          | Code + fetch (PubMed)                    | -                 | yes     | the gene's hits                                                                                                                                                                    |
 | `TRIAGE_REQUESTS` | Code + fetch (PubMed)                    | -                 | yes     | one request per pending hit, from PubMed's record of it                                                                                                                            |
@@ -117,7 +117,7 @@ The full reference is [docs/usage.md](docs/usage.md); the files a run writes are
 > 25.10.4, the version CI pins; no run of the pipeline was measured on another version. The code and the config are
 > clean under Nextflow's strict syntax (`nextflow lint .`: 0 errors, 0 warnings) and the config parses
 > (`nextflow config -o json .`), both measured on 25.10.4 and on 26.10.7 (the latest stable release when this was
-> written), and `nf-core pipelines lint` (nf-core tools 4.2.2) passes on both (281 passed, 30 warnings, 0 failed on each, measured 2026-12-01).
+> written), and `nf-core pipelines lint` (nf-core tools 4.2.2) passes on both (288 passed, 30 warnings, 0 failed on each, measured 2026-12-01 on the tree of the commit that wrote this).
 
 > [!IMPORTANT]
 > **What passes start-up today, for a site with real models: a native run under the local executor, with no container engine.** The register that
@@ -128,6 +128,49 @@ The full reference is [docs/usage.md](docs/usage.md); the files a run writes are
 > capable roles runs `claude_code` natively on one machine; **every container (`-profile singularity|apptainer`) and
 > scheduler (`slurm`, ...) command in these pages is for a site whose capable roles hold `pass` entries, and none does
 > today.** What has run: the test profile on synthetic data, a replay of a real gene from its recorded answers, and one cluster job in which a CPU model answered the shadowed triage screen (both are described in [docs/usage.md](docs/usage.md)). No capable role has run on a live model.
+
+### Quick start
+
+Three steps: install the tools, write and check one private site file, run.
+
+1. **Install the tools.**
+   [Nextflow](https://www.nextflow.io/) 25.10.4 or later; conda (Miniforge or Miniconda), which `-profile conda` uses to build
+   the environment; [uv](https://docs.astral.sh/uv/), which step 2 uses; an atlas checkout with its `.venv` built (the pipeline
+   reads it and never writes it); and [Claude Code](https://claude.com/claude-code), logged in once, if any role of your site
+   file maps to `claude_code`. A site with no such role needs no Claude Code: the run asks `claude --version` only when a
+   role maps to it, and stops with exit 2 when it does not answer.
+2. **Write the site file and check it.** One private file holds who you are, where the atlas and the results are, and which
+   model fills each role. Install curator at the tag the pipeline pins, ask for the file, then check it:
+
+   ```bash
+   uv tool install "git+https://github.com/chd-atlas/curator@v0.1.3"
+   chd-curator site-init
+   chd-curator check-setup --fix
+   ```
+
+   `site-init` asks for what it needs and writes `~/.config/chd-curator/site.yaml` (mode 600; it never overwrites a file).
+   `check-setup` checks the file, each role, `claude`, the atlas and the results folder, and, when the file has a `cluster:`
+   section, the cluster over ssh; `--fix` offers the one repair it can make, installing curator on the cluster. Keep the
+   laptop's curator at the tag the pipeline pins (`@v0.1.3` here): the run refuses a cluster whose curator differs. The
+   roles, and what the file may hold, are in
+   [curator's README](https://github.com/chd-atlas/curator/blob/v0.1.3/README.md#site-config).
+
+3. **Run one gene.** The gene must be published in the atlas; the reviewer, the atlas and the results folder come from the
+   site file:
+
+   ```bash
+   nextflow run chd-atlas/gene-literature-curation -r dev -profile conda --gene <SYMBOL>
+   ```
+
+   `-r dev` is the development branch; a tagged release will replace it once the first real run is done. The first run
+   builds the curator environment (see [Conda](docs/usage.md#container-profiles)). The package lands in
+   `<results>/<SYMBOL>/`. This command was not run as written (see the note above: no capable role has run on a live model);
+   what was run is the test profile, `-profile test,conda` (step 5 below; [docs/usage.md](docs/usage.md#container-profiles) has the measurement).
+
+#### The same run in its parts
+
+The rest of this section is the same run in its parts, for a reader who wants each one. To run one gene, `--gene <SYMBOL>`
+replaces the samplesheet of step 1.
 
 1. **Prepare a samplesheet** with one gene (more than one gene is refused at start unless `--allow_multi_gene_runs` is set:
    the packages of one run share one base, so once the first is integrated and has changed the shared files
@@ -150,8 +193,9 @@ The full reference is [docs/usage.md](docs/usage.md); the files a run writes are
 
 2. **Write a site config**, the YAML that says which backend answers each of the five model roles
    (`triage-screen`, `triage-check`, `extract`, `blind-read`, `judge`). Keep it outside every repository and never
-   commit it. It names, but never holds, the environment variable of a key (`key_env`). Pass it with
-   `--site_config`. See [docs/usage.md](docs/usage.md#the-site-config-and-its-backends).
+   commit it. It names, but never holds, the environment variable of a key (`key_env`). `chd-curator site-init` writes it
+   (see the Quick start), and the run reads it from `~/.config/chd-curator/site.yaml`, or from `$CHD_CURATOR_SITE`, or from
+   the file `--site_config` names. See [docs/usage.md](docs/usage.md#the-site-file).
 
 3. **Store the one secret the site's `key_env` names**, as a Nextflow secret, never in a file or a parameter. The
    pipeline accepts two names, `ANTHROPIC_API_KEY` and `LLM_KEY`:
@@ -179,7 +223,10 @@ The full reference is [docs/usage.md](docs/usage.md); the files a run writes are
       --outdir <OUTDIR>
    ```
 
-   `-r <release>` pins the pipeline version (the manifest's `defaultBranch` is `dev`). `--reviewer` has no default: the review page names who reviews it, never a
+   Every flag after the profile is given in full here; the site file gives a default for `--atlas`, `--outdir`,
+   `--reviewer` and `--site_config`, so the Quick start's one command needs none of them.
+
+   `-r <release>` pins the pipeline version (the manifest's `defaultBranch` is `dev`). `--reviewer` has no default of its own: it comes from the site file, and with neither the run is refused, because the review page names who reviews it, never a
    guess. Give parameters on the command line or in a `-params-file`, not in a `-c` config file. The one container run measured
    (Docker, in CI) stopped at `TRIAGE_APPLY`, as the same inputs do natively, and container runs are not supported; they
    need the two images to be pullable; see [Container profiles](docs/usage.md#container-profiles).
