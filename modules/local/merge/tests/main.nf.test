@@ -22,7 +22,7 @@ nextflow_process {
         when {
             process {
                 """
-                input[0] = [[gene: 'GATA4', run_id: '${spec.run}'], [file('${work}/state')]]
+                input[0] = [[gene: 'GATA4', run_id: '${spec.run}'], [file('${work}/state'), file('${work}/state')]]
                 input[1] = '${atlas}'
                 """
             }
@@ -30,6 +30,10 @@ nextflow_process {
         then {
             assert process.success
             def state = process.out.state[0][1].toString()
+            // two states of one name are staged under in-1/ and in-2/ (the same state twice, which scratch-root accepts as it holds no
+            // differing file): without stageAs both would stage as `state` and the process would not start
+            def script = new File(state).parentFile.toPath().resolve('.command.sh').toFile().text
+            assert script.contains("--state 'in-1/state' --state 'in-2/state'")
             def merge = new groovy.json.JsonSlurper().parseText(new File(state, "local/literature/runs/GATA4/${spec.run}/merge.json").text)
             assert merge.ids.size() > 0 && merge.ids.values().every { it ==~ /CHDA:LIT:\d{7}/ }
             def lit = new File(state, 'curation/literature/GATA4.yaml').text

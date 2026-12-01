@@ -32,6 +32,9 @@ nextflow_process {
             def (meta, state) = process.out.state[0]
             def rows = process.out.rows[0][1]
             assert rows instanceof List && rows.size() == spec.batches.size()
+            // the budget (params.batch_budget_kb = 1 in ./nextflow.config) reaches curator's batch: without it the three batches would be one
+            def script = new File(rows[0].toString()).parentFile.toPath().resolve('.command.sh').toFile().text
+            assert script.contains(' --budget-kb 1 ')
             def parsed = rows.collect { new groovy.json.JsonSlurper().parseText(new File(it.toString()).text) }
             assert parsed*.key == spec.batches.keySet().sort()
             assert parsed.every { it.gene == 'GATA4' && it.mode == 'new' }
