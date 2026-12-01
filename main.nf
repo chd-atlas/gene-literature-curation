@@ -86,6 +86,8 @@ workflow {
         args,
         params.outdir,
         params.input,
+        params.gene,
+        params.site_config,
         params.help,
         params.help_full,
         params.show_hidden

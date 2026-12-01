@@ -30,6 +30,8 @@ workflow PIPELINE_INITIALISATION {
     nextflow_cli_args //   array: List of positional nextflow CLI args
     outdir            //  string: The output directory where the results will be saved
     input             //  string: Path to input samplesheet
+    gene              //  string: One gene symbol, instead of the samplesheet
+    site_config       //  string: The site file (a default of the configuration, or --site_config), or null
     help              // boolean: Display help message and exit
     help_full         // boolean: Show the full help message
     show_hidden       // boolean: Show hidden parameters in the help message
@@ -58,7 +60,22 @@ workflow PIPELINE_INITIALISATION {
         before_text = before_text.replaceAll(/\033\[[0-9;]*m/, '')
     }
 
-    command = "nextflow run ${workflow.manifest.name} --input samplesheet.csv --atlas <atlas checkout> --site_config <site.yaml> --reviewer '<name>' --outdir <OUTDIR>"
+    // The run's own start-up refusals, before the schema's: each names the action that fixes it. Not for a help request.
+    // The site file is the one of the configuration (nextflow.config): --site_config, else $CHD_CURATOR_SITE, else curator's
+    // default path, when that file exists.
+    if (!help && !help_full) {
+        if (!site_config) {
+            error "no site file: run `chd-curator site-init` to write one, or pass --site_config <site.yaml>"
+        }
+        if (gene && input) {
+            error "--gene and --input are exclusive: pass one"
+        }
+        if (!gene && !input) {
+            error "neither --gene nor --input: pass --gene <SYMBOL> or --input <samplesheet.csv>"
+        }
+    }
+
+    command = "nextflow run ${workflow.manifest.name} --gene <SYMBOL> --outdir <OUTDIR>   (the rest comes from the site file; or --input samplesheet.csv --atlas <atlas checkout> --site_config <site.yaml> --reviewer '<name>')"
 
     UTILS_NFSCHEMA_PLUGIN (
         workflow,
@@ -88,8 +105,17 @@ workflow PIPELINE_INITIALISATION {
     // `fields` is always null from a samplesheet (the schema has no such column); BATCH reads meta.fields only for mode
     // backfill, which the sheet refuses, and its module tests set it directly.
     // Every rule the schema can express is refused here, before any process runs.
+    // --gene is a samplesheet of one row, written to a temporary file and read through the same schema, so the gene's
+    // pattern is the samplesheet's own and the row is built by the one code path below.
+    def sheet = input
+    if (gene) {
+        def tmp = File.createTempFile('gene-', '.csv')
+        tmp.deleteOnExit()
+        tmp.text = "gene\n\"${gene.toString().replace('"', '""')}\"\n"
+        sheet = tmp.toString()
+    }
     ch_samplesheet = channel
-        .fromList(samplesheetToList(input, "${projectDir}/assets/schema_input.json"))
+        .fromList(samplesheetToList(sheet, "${projectDir}/assets/schema_input.json"))
         .map { row ->
             def meta  = row[0]
             def state = row.size() > 1 && row[1] ? row[1] : null

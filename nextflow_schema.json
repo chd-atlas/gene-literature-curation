@@ -10,7 +10,7 @@
             "type": "object",
             "fa_icon": "fas fa-terminal",
             "description": "Define where the pipeline should find input data and save output data.",
-            "required": ["input", "outdir", "atlas", "site_config", "reviewer"],
+            "required": ["outdir", "atlas", "site_config", "reviewer"],
             "properties": {
                 "input": {
                     "type": "string",
@@ -22,6 +22,12 @@
                     "description": "Path to the comma-separated samplesheet: one row per gene.",
                     "help_text": "Columns: gene (required), mode (new only), start_at (search|batch), state (start_at batch only).",
                     "fa_icon": "fas fa-file-csv"
+                },
+                "gene": {
+                    "type": "string",
+                    "description": "One gene symbol to run, instead of --input: the same as a samplesheet with that one row. Give --gene or --input, not both.",
+                    "help_text": "The symbol is checked by the samplesheet's own gene pattern before anything runs.",
+                    "fa_icon": "fas fa-dna"
                 },
                 "outdir": {
                     "type": "string",
@@ -184,6 +190,25 @@
                 "cluster_modules": {
                     "type": "string",
                     "description": "Route 3: space-separated environment modules the job loads first (optional; no commas).",
+                    "fa_icon": "fas fa-server",
+                    "hidden": true
+                },
+                "cluster_partition": {
+                    "type": "string",
+                    "description": "Route 3: the Slurm partition (site file: cluster.partition).",
+                    "fa_icon": "fas fa-server",
+                    "hidden": true
+                },
+                "cluster_memory": {
+                    "type": "string",
+                    "description": "Route 3: the job's memory, a number with an optional K, M, G or T (site file: cluster.memory).",
+                    "fa_icon": "fas fa-server",
+                    "hidden": true
+                },
+                "cluster_job_hours": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "Route 3: the time, in hours, the cluster job asks for (site file: cluster.max_hours). Not cluster_max_hours, which is how long the task waits for the job.",
                     "fa_icon": "fas fa-server",
                     "hidden": true
                 },

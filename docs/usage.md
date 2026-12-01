@@ -183,7 +183,14 @@ cluster-specific paths or institutional profiles in a parameter file you share.
 
 ## Parameters a run needs
 
-`--input`, `--outdir`, `--atlas`, `--site_config` and `--reviewer` are required. `--atlas` is an atlas checkout; it is
+`--gene <SYMBOL>` or `--input <samplesheet>` (exactly one), `--outdir`, `--atlas`, `--site_config` and `--reviewer` are
+required, and all but the gene come from the site file when you do not give them: the pipeline reads the file at
+`$CHD_CURATOR_SITE` (set empty, no file), else `~/.config/chd-curator/site.yaml`, when it exists, as `chd-curator` does. From
+it, `reviewer`, `atlas`, `results` (as `--outdir`; each gene lands in `<outdir>/<GENE>/`) and the `cluster` section
+(`cluster_host`, `cluster_dir`, `cluster_partition`, `cluster_memory`, `cluster_job_hours`, `cluster_llama_server`,
+`cluster_model_file`, `cluster_modules`) fill the parameters you leave unset; a leading `~/` in `atlas` and `results` is your home.
+A flag or `-params-file` value always wins, and `--site_config` names the file the other defaults are read from. With no site
+file and no `--site_config` the run is refused, naming `chd-curator site-init`. `--atlas` is an atlas checkout; it is
 only read, made absolute once at launch, and bound read-only into containers. The pipeline never writes it: a run whose
 `--outdir`, `--answer_cache` (when given) or `-work-dir` lies inside it, or that is launched from a folder inside it, a
 symbolic link into it included, is refused first thing, before the pipeline writes or deletes anything (the earlier run's
@@ -204,7 +211,8 @@ command line or in a `-params-file`, never in a `-c` config file.
 
 | Parameter                 | Default                                                       | Description                                                                                                                                                                                                                                                                                                                                  |
 | ------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--input`                 | required                                                      | Path to the comma-separated samplesheet: one row per gene.                                                                                                                                                                                                                                                                                   |
+| `--gene`                  | none                                                          | One gene symbol, the same as a samplesheet with that one row. Exactly one of `--gene` and `--input` is required.                                                                                                                                                                                                                                                                                   |
+| `--input`                 | none: give this or `--gene`                                   | Path to the comma-separated samplesheet: one row per gene.                                                                                                                                                                                                                                                                                   |
 | `--outdir`                | required                                                      | The output directory. A local directory only: see [Failure records and `--outdir`](#failure-records-and---outdir).                                                                                                                                                                                                                           |
 | `--atlas`                 | required                                                      | The atlas checkout the pipeline reads (never written). Its code runs from here.                                                                                                                                                                                                                                                              |
 | `--site_config`           | required                                                      | The site config YAML that maps each model role to a backend.                                                                                                                                                                                                                                                                                 |

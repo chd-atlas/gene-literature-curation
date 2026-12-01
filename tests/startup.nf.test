@@ -1090,4 +1090,104 @@ nextflow_pipeline {
             assert text.contains("process EXTRACT would run under the slurm executor")
         }
     }
+
+    // The site-file defaults (tests/test_site_defaults.py) and --gene. Every run here has CHD_CURATOR_SITE exported empty
+    // (tests/ci-shard.sh), so no site file is a default and the one a test names is the only one read; the first assertion of
+    // each test says so, since a developer's own site file must never decide a result.
+    test("--gene runs as a one-row samplesheet") {
+        when {
+            params {
+                input       = null
+                gene        = 'MMP21'
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = "${projectDir}/tests/data/site/fake.yaml"
+                outdir      = "$outputDir"
+            }
+        }
+        then {
+            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert System.getenv('CHD_CURATOR_SITE') == ''
+            // the same run as a samplesheet naming MMP21: the gene is resolved by PREFLIGHT and SEARCH finds no recorded answer
+            assert workflow.failed
+            assert text.contains("1 of 1 gene(s) failed: MMP21 (SEARCH, content) -- see ${outputDir}/pipeline_info/genes.tsv")
+            assert ran == ['BASE', 'PREFLIGHT', 'RUN_STATUS', 'SEARCH']
+            assert new File("$outputDir/pipeline_info/genes.tsv").readLines().drop(1)*.split('\t', -1)*.getAt(0..4) == [['MMP21', 'failed', 'SEARCH', 'content', '1']]
+        }
+    }
+
+    test("--gene is checked by the samplesheet's own gene pattern") {
+        when {
+            params {
+                input       = null
+                gene        = '-bad gene'
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = "${projectDir}/tests/data/site/fake.yaml"
+                outdir      = "$outputDir"
+            }
+        }
+        then {
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert System.getenv('CHD_CURATOR_SITE') == ''
+            assert workflow.failed
+            assert workflow.trace.tasks().isEmpty()
+            assert text.contains('gene') && text.contains('-bad gene')
+        }
+    }
+
+    test("--gene with --input is refused, naming the fix") {
+        when {
+            params {
+                gene        = 'MMP21'
+                input       = "${projectDir}/assets/samplesheet.csv"
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = "${projectDir}/tests/data/site/fake.yaml"
+                outdir      = "$outputDir"
+            }
+        }
+        then {
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert System.getenv('CHD_CURATOR_SITE') == ''
+            assert workflow.failed
+            assert workflow.trace.tasks().isEmpty()
+            assert text.contains('--gene and --input are exclusive: pass one')
+        }
+    }
+
+    test("neither --gene nor --input is refused, naming the fix") {
+        when {
+            params {
+                input       = null
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = "${projectDir}/tests/data/site/fake.yaml"
+                outdir      = "$outputDir"
+            }
+        }
+        then {
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert System.getenv('CHD_CURATOR_SITE') == ''
+            assert workflow.failed
+            assert workflow.trace.tasks().isEmpty()
+            assert text.contains('neither --gene nor --input: pass --gene <SYMBOL> or --input <samplesheet.csv>')
+        }
+    }
+
+    test("no site file and no --site_config is refused, naming chd-curator site-init") {
+        when {
+            params {
+                gene        = 'MMP21'
+                input       = null
+                site_config = null
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                outdir      = "$outputDir"
+            }
+        }
+        then {
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert System.getenv('CHD_CURATOR_SITE') == ''
+            assert workflow.failed
+            assert workflow.trace.tasks().isEmpty()
+            assert text.contains('no site file: run `chd-curator site-init` to write one, or pass --site_config <site.yaml>')
+        }
+    }
 }

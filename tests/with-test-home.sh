@@ -14,6 +14,8 @@ for d in framework plugins; do
     [ -e "$real/$d" ] && ln -s "$real/$d" "$home/$d"
 done
 export NXF_HOME="$home"
+# No default site file: a developer's own site file must never decide a test (empty means none, as for chd-curator).
+export CHD_CURATOR_SITE=
 touch "$home/.test-home"
 nextflow secrets set ANTHROPIC_API_KEY dummy-not-a-key > /dev/null
 for r in TRIAGE_SCREEN TRIAGE_CHECK EXTRACT BLIND_READ JUDGE; do

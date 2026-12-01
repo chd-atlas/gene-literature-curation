@@ -47,6 +47,8 @@ for f in $files; do [ -f "$f" ] || { echo "ci-shard.sh: $f does not exist" >&2; 
 declared="$(cat $files | grep -cE '^[[:space:]]*test\(' || true)"
 echo "ci-shard.sh: shard $1 runs $(echo "$files" | wc -l) files, $declared test declarations:"
 echo "$files" | sed 's/^/  /'
+# No default site file: a developer's own ~/.config/chd-curator/site.yaml must never decide a test (curator's rule: empty = none).
+export CHD_CURATOR_SITE=
 log="$(mktemp)"; trap 'rm -f "$log"' EXIT
 status=0
 NFT_WORKDIR="${NFT_WORKDIR:-$PWD/.nf-test}" tests/with-test-home.sh nf-test test --ci $files 2>&1 | tee "$log" || status=$?
