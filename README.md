@@ -117,7 +117,7 @@ The full reference is [docs/usage.md](docs/usage.md); the files a run writes are
 > 25.10.4, the version CI pins; no run of the pipeline was measured on another version. The code and the config are
 > clean under Nextflow's strict syntax (`nextflow lint .`: 0 errors, 0 warnings) and the config parses
 > (`nextflow config -o json .`), both measured on 25.10.4 and on 26.10.7 (the latest stable release when this was
-> written), and `nf-core pipelines lint` (nf-core tools 4.2.2) passes on both (280 passed, 30 warnings, 0 failed on each, measured 2026-12-01).
+> written), and `nf-core pipelines lint` (nf-core tools 4.2.2) passes on both (281 passed, 30 warnings, 0 failed on each, measured 2026-12-01).
 
 > [!IMPORTANT]
 > **What passes start-up today, for a site with real models: a native run under the local executor, with no container engine.** The register that
