@@ -48,8 +48,7 @@ site="$here/site/$site_name.$gene.yaml"; [ "$scenario" = mixed ] && site="$here/
 [ ! -e "$work" ] || { echo "run-chain.sh: $work exists" >&2; exit 2; }
 
 CURATOR="$(command -v chd-curator)"
-set -- $(head -n 1 "$CURATOR" | sed 's/^#!//')
-case "$1" in */env) PY="$2" ;; *) PY="$1" ;; esac
+PY="$("$here/../../../bin/curator-python" "$CURATOR")" || { echo "run-chain.sh: cannot find the python of chd-curator's launcher" >&2; exit 1; }
 tool() { "$PY" "$here/spec_tool.py" "$@"; }
 
 mkdir -p "$work"

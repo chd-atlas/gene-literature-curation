@@ -7,12 +7,10 @@
 # With `replay` only site.yaml, replay/ and requests/ are made, which is all a test reads that takes no state
 # (the triage screen and check, LLAMA_ASK): the two state builds are skipped.
 set -euo pipefail
-atlas="$1"; dest="$2"; mode="${3:-}"   # read before `set --` below replaces the arguments
+atlas="$1"; dest="$2"; mode="${3:-}"
 here="$(cd "$(dirname "$0")" && pwd)"
 CURATOR="$(command -v chd-curator)"
-SHEBANG="$(head -n 1 "$CURATOR" | sed 's/^#!//')"
-set -- $SHEBANG
-case "$1" in */env) PY="$2" ;; *) PY="$1" ;; esac
+PY="$("$here/../../../bin/curator-python" "$CURATOR")" || { echo "prepare.sh: cannot find the python of chd-curator's launcher" >&2; exit 1; }
 mkdir -p "$dest"
 "$PY" "$here/make_replay.py" "$dest"
 [ "$mode" = replay ] && exit 0

@@ -4,7 +4,6 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 CURATOR="$(command -v chd-curator)"
-set -- $(head -n 1 "$CURATOR" | sed 's/^#!//') "$1"
-gene="$2"
-case "$1" in */env) PY="$2" ; gene="$3" ;; *) PY="$1" ;; esac
+PY="$("$here/../../../bin/curator-python" "$CURATOR")" || { echo "spec-json.sh: cannot find the python of chd-curator's launcher" >&2; exit 1; }
+gene="$1"
 "$PY" "$here/spec_tool.py" summary "$here/spec.yaml" "$gene"
