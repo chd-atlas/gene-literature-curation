@@ -15,7 +15,7 @@ shard_files() {
                    echo modules/local/{extract,blind_read}/tests/{main,secret}.nf.test ;;
     modules-model) echo modules/local/{base,judge,triage_check,preflight,triage_screen}/tests/{main,secret}.nf.test
                    echo modules/local/{cluster_ask,llama_ask}/tests/main.nf.test
-                   echo modules/local/{base,preflight}/tests/launcher.nf.test modules/local/cluster_ask/tests/real-rsync.nf.test ;;
+                   echo modules/local/{base,preflight}/tests/launcher.nf.test modules/local/preflight/tests/claude.nf.test modules/local/cluster_ask/tests/real-rsync.nf.test ;;
     subworkflows)  echo subworkflows/local/{read,triage,judge}/tests/main.nf.test
                    echo subworkflows/local/utils_nfcore_gene-literature-curation_pipeline/tests/main.function.nf.test ;;
     startup)       echo tests/{startup,default,network}.nf.test ;;

@@ -60,6 +60,14 @@ process PREFLIGHT {
         SHADOW=true
     fi
 
+    # A role whose backend is the Claude Code executable needs it to run: a `claude` that is missing, hangs or exits
+    # non-zero is refused here, not found by the first batch. A site with no such role needs no claude.
+    NEEDS_CLAUDE="\$("\$PY" -c 'import sys; from pathlib import Path; from chd_curator.site import load_site; print(any(b.kind == "claude_code" for b in load_site(Path(sys.argv[1])).roles.values()))' ${sq(site_config)})" || exit 2
+    if [ "\$NEEDS_CLAUDE" = True ] && ! timeout 30 claude --version >/dev/null 2>&1; then
+        echo "claude does not run: install Claude Code and log in, or map no role to claude_code" >&2
+        exit 2
+    fi
+
     "\$PY" - "\$SHADOW" ${sq(site_config)} <<'PYEOF'
     import json, sys
     from pathlib import Path
