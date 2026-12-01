@@ -190,7 +190,7 @@ it, `reviewer`, `atlas`, `results` (as `--outdir`; each gene lands in `<outdir>/
 (`cluster_host`, `cluster_dir`, `cluster_partition`, `cluster_memory`, `cluster_job_hours`, `cluster_llama_server`,
 `cluster_model_file`, `cluster_modules`) fill the parameters you leave unset; a leading `~/` in `atlas` and `results` is your home.
 A flag or `-params-file` value always wins, and `--site_config` names the file the other defaults are read from. With no site
-file and no `--site_config` the run is refused, naming `chd-curator site-init`. `--atlas` is an atlas checkout; it is
+file and no `--site_config` the run is refused, naming `chd-curator site-init`. A site file that is not valid YAML, is not a mapping, or has a section of the wrong shape is refused at start, naming the file; `chd-curator check-setup` says what is wrong with it. Scalars are read as text (`memory: 200` is "200"), and a `modules` that is a string is passed on unchanged for curator to judge. `--atlas` is an atlas checkout; it is
 only read, made absolute once at launch, and bound read-only into containers. The pipeline never writes it: a run whose
 `--outdir`, `--answer_cache` (when given) or `-work-dir` lies inside it, or that is launched from a folder inside it, a
 symbolic link into it included, is refused first thing, before the pipeline writes or deletes anything (the earlier run's

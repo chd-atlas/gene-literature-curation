@@ -108,6 +108,27 @@ class SiteDefaults(unittest.TestCase):
         p = self.params()
         self.assertEqual([p[k] for k in ("site_config", "reviewer", "outdir")], [None] * 3)
 
+    def test_a_site_file_of_the_wrong_shape_yields_no_defaults_not_a_config_error(self):
+        # the run is stopped later, by name, in PIPELINE_INITIALISATION (tests/startup.nf.test); the config must still load
+        keys = ("reviewer", "atlas", "outdir", "cluster_host", "cluster_modules", "cluster_job_hours")
+        site = self.home / ".config" / "chd-curator" / "site.yaml"
+        for text in ("reviewer: [unclosed\n", "- a\n- b\n", "just text\n"):
+            site.write_text(text)
+            p = self.params()
+            self.assertEqual([p[k] for k in keys], [None] * 6, text)
+            self.assertEqual(p["site_config"], str(site))
+        # a section of the wrong shape costs only that section
+        site.write_text("reviewer: Kept\ncluster: text\nroles: [a]\n")
+        p = self.params()
+        self.assertEqual((p["reviewer"], p["cluster_host"], p["cluster_modules"], p["cluster_memory"]), ("Kept", None, None, None))
+
+    def test_scalars_are_read_as_text_and_a_string_modules_is_kept(self):
+        (self.home / ".config" / "chd-curator" / "site.yaml").write_text(
+            "reviewer: 7\ncluster:\n  memory: 200\n  partition: 3\n  max_hours: 2\n  modules: a b\n")
+        p = self.params()
+        self.assertEqual((p["cluster_memory"], p["cluster_partition"], p["reviewer"]), ("200", "3", "7"))
+        self.assertEqual((p["cluster_modules"], p["cluster_job_hours"]), ("a b", 2))
+
 
 if __name__ == "__main__":
     unittest.main()

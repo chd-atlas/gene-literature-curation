@@ -67,6 +67,10 @@ workflow PIPELINE_INITIALISATION {
         if (!site_config) {
             error "no site file: run `chd-curator site-init` to write one, or pass --site_config <site.yaml>"
         }
+        def problem = siteFileProblem(site_config)
+        if (problem) {
+            error "the site file ${site_config} ${problem}: run `chd-curator check-setup` to see what is wrong with it"
+        }
         if (gene && input) {
             error "--gene and --input are exclusive: pass one"
         }
@@ -160,6 +164,29 @@ workflow PIPELINE_COMPLETION {
     FUNCTIONS
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
+
+//
+// What is wrong with the shape of the site file, or null. nextflow.config reads the file null-safely (a file of the wrong shape
+// yields no defaults rather than a Nextflow stack trace), so this is where the run stops, naming the file. It judges shape
+// only: curator's own check-setup judges the values.
+//
+def siteFileProblem(path) {
+    def site
+    try {
+        site = new org.yaml.snakeyaml.Yaml().load(new File(path.toString()).text)
+    } catch (Exception _e) {
+        return "is not valid YAML"
+    }
+    if (!(site instanceof Map)) {
+        return "is not a mapping of sections"
+    }
+    def wrong = [ 'roles', 'cluster' ].findAll { k -> site[k] != null && !(site[k] instanceof Map) }
+    wrong += [ 'reviewer', 'atlas', 'results' ].findAll { k -> site[k] instanceof Map || site[k] instanceof Collection }
+    if (site.cluster instanceof Map && site.cluster.modules instanceof Map) {
+        wrong << 'cluster.modules'
+    }
+    return wrong ? "has a section of the wrong shape (${wrong.join(', ')})" : null
+}
 
 //
 // The checks that need the atlas's own answer about each gene (PREFLIGHT's preflight.json).

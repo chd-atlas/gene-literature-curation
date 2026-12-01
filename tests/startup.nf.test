@@ -1190,4 +1190,28 @@ nextflow_pipeline {
             assert text.contains('no site file: run `chd-curator site-init` to write one, or pass --site_config <site.yaml>')
         }
     }
+
+    // A site file of the wrong shape is refused by name, with the fix, before any process; nextflow.config read it null-safely.
+    [ 'not valid YAML': ['reviewer: [unclosed\n', 'is not valid YAML'], 'not a mapping': ['- a\n- b\n', 'is not a mapping of sections'],
+      'a section of the wrong shape': ['cluster: text\n', 'has a section of the wrong shape (cluster)'] ].each { label, c ->
+        test("a site file that is ${label} is refused at start, naming the file and chd-curator check-setup") {
+            when {
+                def site = new File("$outputDir/site-bad.yaml"); site.parentFile.mkdirs(); site.text = c[0]
+                params {
+                    gene        = 'MMP21'
+                    input       = null
+                    atlas       = System.getenv('CHD_ATLAS_ROOT')
+                    site_config = site.toString()
+                    outdir      = "$outputDir"
+                }
+            }
+            then {
+                def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+                assert System.getenv('CHD_CURATOR_SITE') == ''
+                assert workflow.failed
+                assert workflow.trace.tasks().isEmpty()
+                assert text.contains("the site file ${outputDir}/site-bad.yaml ${c[1]}: run `chd-curator check-setup` to see what is wrong with it")
+            }
+        }
+    }
 }
