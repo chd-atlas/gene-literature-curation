@@ -159,6 +159,32 @@ nextflow_pipeline {
         }
     }
 
+    // The other half of the same rule: --show_hidden alone is an ordinary run, so main.nf deletes the earlier run's genes.tsv and
+    // failed_tasks.tsv for it as for any run (the run here is one a schema refuses, which comes after the deletion).
+    test("--show_hidden without --help is an ordinary run: it deletes an earlier run's genes.tsv and failed_tasks.tsv") {
+        tag "show-hidden-delete"
+        when {
+            def csv = new File("$outputDir/in.csv"); csv.parentFile.mkdirs(); csv.text = "gene,mode\nGATA4,backfill\n"
+            def planted = new File("$outputDir/pipeline_info"); planted.mkdirs()
+            new File(planted, 'genes.tsv').text = 'planted genes\n'
+            new File(planted, 'failed_tasks.tsv').text = 'planted failures\n'
+            params {
+                show_hidden = true
+                input       = csv.toString()
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = "${projectDir}/tests/data/site/fake.yaml"
+                outdir      = "$outputDir"
+            }
+        }
+        then {
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert workflow.failed
+            assert text.contains('Validation of pipeline parameters failed')
+            assert !new File("$outputDir/pipeline_info/genes.tsv").exists()
+            assert !new File("$outputDir/pipeline_info/failed_tasks.tsv").exists()
+        }
+    }
+
     test("claude code under slurm is refused at start: a label selector") {
         config "./data/config/claude_capable_slurm.config"
         when {
