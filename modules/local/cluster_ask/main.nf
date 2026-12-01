@@ -150,7 +150,9 @@ process CLUSTER_ASK {
     case "\$JOB" in ''|*[!0-9]*) fail "sbatch on \$HOST printed no job id (got: \$JOB)" ;; esac
     echo "CLUSTER_ASK: submitted job \$JOB on \$HOST, folder \$FOLDER" >&2
     echo "CLUSTER_ASK: waits at most ${spanLabel(maxSeconds)} for job \$JOB; task time limit ${task.time}" >&2
-    DEADLINE=\$((SECONDS + MAX_SECONDS))
+    # A wait capped by the task's time limit is anchored at the start of the script, as that limit is, so the ssh round trips
+    # before the submit count against it; the params.cluster_max_hours wait counts from the submit.
+    DEADLINE=${capped ? '$MAX_SECONDS' : '$((SECONDS + MAX_SECONDS))'}
 
     # Poll until the job reaches a state that is not waiting or running. sacct can fail (ssh down) or answer nothing
     # (the job is not in accounting): each is counted in a row and bounded.
@@ -166,7 +168,10 @@ process CLUSTER_ASK {
             ''|PENDING|RUNNING|CONFIGURING|COMPLETING|REQUEUED|RESIZING|SUSPENDED)
                 [ "\$SECONDS" -ge "\$DEADLINE" ] && abandon "job \$JOB: not finished after ${waitWhy} (${spanLabel(maxSeconds)})"
                 # in the background so a TERM or INT is served at once, not when the sleep returns
-                sleep "\$POLL" &
+                # at most what is left of the wait, so a poll interval longer than that cannot carry the task past its deadline
+                LEFT=\$((DEADLINE - SECONDS)); [ "\$LEFT" -ge 1 ] || LEFT=1
+                NAP="\$(awk -v p="\$POLL" -v l="\$LEFT" 'BEGIN { print (p + 0 < l) ? p : l }')"
+                sleep "\$NAP" &
                 SLEEPER=\$!
                 wait "\$SLEEPER" || true
                 SLEEPER="" ;;

@@ -453,7 +453,10 @@ in this repository.
      does not reach Nextflow's own kill (which has no exit status, 2147483647, and which `conf/base.config` treats as
      infrastructure that stops the run). A `process.resourceLimits` `time` below `cluster_max_hours` plus one hour replaces
      the task's limit, and Nextflow kills the task at that cap, so the task then waits for the job at most the cap less ten
-     minutes (kept for the copy back and the cancel): `min(cluster_max_hours, the task's time limit - 10 min)`. Its
+     minutes (kept for the copy back and the cancel): `min(cluster_max_hours, the task's time limit - 10 min)`. A wait capped this way
+     counts from the start of the task's script (the ssh round trips before the submit use it up), and the poll sleeps at most what is
+     left of the wait, so a `cluster_poll_seconds` longer than that does not carry the task past the cap (measured by the module's
+     60 s poll test; a poll of 600 s or more against a cap is not run). Its
      `waits at most ... for job` line prints the wait it uses, and it exits 2 before anything reaches ssh when that is not
      positive (a cap of ten minutes or less), naming the cap and `cluster_max_hours`. `conf/test.config` sets such a cap
      (`time: '1.h'`; under `-profile test` the task printed `task time limit 1h`), so a route-3 run under that profile has

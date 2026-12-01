@@ -277,6 +277,50 @@ nextflow_process {
         }
     }
 
+    // The wait ends at the cap, not at the first poll after it: with a poll interval far longer than the 4 s the cap leaves, the task
+    // sleeps what is left of the wait (min(poll, remaining)) instead of the whole interval. Before, it slept the full 60 s here, and with
+    // a poll of 600 s or more Nextflow's own kill at the task's limit landed first, which stops the run. The elapsed time is read from
+    // the task folder (.command.begin to .exitcode).
+    test("a poll interval longer than what the capped wait has left does not carry the task past the cap") {
+        tag "poll-cap"
+        config "./deadline-time.config"
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path, 'replay'].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        new File(dir, 'model.gguf').text = ''
+        def fake = new File(dir, 'cluster/.fake'); fake.mkdirs()
+        new File(fake, 'states').text = 'PENDING\n'
+        when {
+            params {
+                cluster_host         = 'testcluster'
+                cluster_dir          = "${dir}/cluster"
+                cluster_sbatch_args  = '--partition=p1 --cpus-per-task=2'
+                cluster_curator      = ['bash', '-c', 'command -v chd-curator'].execute().text.trim()
+                cluster_llama_server = "${projectDir}/tests/data/fakes/llama-server"
+                cluster_model_file   = "${dir}/model.gguf"
+                cluster_poll_seconds = 60
+                cluster_max_hours    = 24
+            }
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/requests/triage-screen.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file("${projectDir}/tests/data/site/llama.yaml")
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.failed
+            assert process.errorReport.contains('Command exit status:\n  75')
+            assert process.errorReport.contains("not finished after the task's time limit less ten minutes (4 s)")
+            def work = new File((process.errorReport =~ /Work dir:\s*(\S+)/)[0][1])
+            def seconds = (new File(work, '.exitcode').lastModified() - new File(work, '.command.begin').lastModified()) / 1000
+            assert seconds < 30
+        }
+    }
+
     test("a process time cap under ten minutes is refused with exit 2, naming both values, before anything reaches ssh") {
         config "./tiny-time.config"
         def dir = File.createTempDir()
