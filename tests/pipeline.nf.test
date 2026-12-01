@@ -261,9 +261,10 @@ nextflow_pipeline {
                 cluster_host         = 'testcluster'
                 cluster_dir          = "$outputDir/cluster"
                 cluster_sbatch_args  = '--partition=p1'
-                cluster_curator      = 'chd-curator'
-                cluster_llama_server = 'llama-server'
-                cluster_model_file   = 'model.gguf'
+                // absolute, as CLUSTER_ASK requires after expansion (the ssh fails at mkdir, before any is used)
+                cluster_curator      = "$outputDir/venv/bin/chd-curator"
+                cluster_llama_server = "$outputDir/llama-server"
+                cluster_model_file   = "$outputDir/model.gguf"
             }
         }
         then {
