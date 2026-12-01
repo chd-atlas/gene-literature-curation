@@ -16,7 +16,7 @@ include { EXTRACT                } from '../modules/local/extract'
 include { BLIND_READ             } from '../modules/local/blind_read'
 include { JUDGE                  } from '../modules/local/judge'
 include { RUN_STATUS             } from '../modules/local/run_status'
-include { checkRows; checkSite; roleProcesses; simpleName; secretDefined; runId; atlasHead; sha256Hex; genesSummary; sharedBaseWarning; checkOutdir; checkCuratorVersion } from '../subworkflows/local/utils_nfcore_literature-pipeline_pipeline'
+include { checkRows; checkSite; roleProcesses; simpleName; secretDefined; runId; atlasHead; sha256Hex; genesSummary; sharedBaseWarning; failedGenesWarning; checkOutdir; checkCuratorVersion; readCuratorRecord } from '../subworkflows/local/utils_nfcore_literature-pipeline_pipeline'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -34,7 +34,7 @@ workflow LITERATURE_PIPELINE {
 
     def ch_versions = channel.empty()
     def sheet_done = null       // set once by a subscribe below, read by onComplete
-    def packaged_done = null
+    def packaged_done = new java.util.concurrent.CopyOnWriteArrayList()   // each gene whose PACKAGE has emitted, as it does
     def nothing_done = null     // genes with no paper to read
     // (an earlier run's genes.tsv and failed_tasks.tsv are deleted in main.nf, before the schemas are checked)
 
@@ -45,7 +45,7 @@ workflow LITERATURE_PIPELINE {
     // The curator recorded in this --outdir by the last run whose start-up checks passed there (null when there is no
     // record), read before this run can write a new one
     def version_file = file("${outdir}/pipeline_info/curator_version.txt")
-    def earlier_curator = version_file.exists() ? version_file.text : null
+    def earlier_curator = readCuratorRecord(version_file)
     def run_id     = runId(params.run_id, workflow.sessionId)
     log.info "run id: ${run_id}"
 
@@ -150,9 +150,11 @@ workflow LITERATURE_PIPELINE {
     // was the gene's content (curator exit 1: the gene is dropped, the run goes on) or the infrastructure.
     // base.config's error strategy appends each failure to pipeline_info/failed_tasks.tsv as it happens.
     //
-    // packaged: the package is written and its report is too
+    // packaged (genes.tsv and the end-of-run warnings): the gene's PACKAGE has emitted, noted at that moment and not when a
+    // channel completes, so a run that stops during REPORT, or in another gene's PACKAGE, still lists the packages written.
+    // done (the exit status below): its REPORT has finished too, so a gene whose REPORT failed still fails the run.
+    FINISH.out.bundle.subscribe { meta, _bundle -> packaged_done << meta.gene }
     def packaged_genes = FINISH.out.report.map { meta, _json, _md -> meta.gene }
-    packaged_genes.collect().subscribe { done -> packaged_done = done }
     READ.out.nothing.map { meta, _files -> meta.gene }.collect().subscribe { done -> nothing_done = done }
     ch_checked.map { meta, _state -> meta.gene }.collect().subscribe { genes -> sheet_done = genes }
     //
@@ -174,25 +176,30 @@ workflow LITERATURE_PIPELINE {
     RUN_STATUS(run_failed)
     workflow.onComplete {
         def failures = file("${outdir}/pipeline_info/failed_tasks.tsv")
-        def rows = genesSummary(sheet_done ?: [], packaged_done ?: [], failures.exists() ? failures.readLines() : [], nothing_done ?: [])
+        def rows = genesSummary(sheet_done ?: [], packaged_done as List, failures.exists() ? failures.readLines() : [], nothing_done ?: [])
         file("${outdir}/pipeline_info").mkdirs()
         file("${outdir}/pipeline_info/genes.tsv").text = rows.collect { x -> x.join('\t') }.join('\n') + '\n'
         def nothing = rows.findAll { x -> x[1] == 'nothing to read' }
         if (nothing) {
             log.info "genes with no paper to read (triage decisions published, no package): " + nothing.collect { x -> x[0] }.join(', ') + " -- see ${outdir}/pipeline_info/genes.tsv"
         }
-        def shared = sharedBaseWarning(packaged_done ?: [])
+        def shared = sharedBaseWarning(packaged_done as List)
         if (shared) {
             log.warn shared
         }
         // a packaged gene's recorded failure: its shadowed screen failed, and the check decided every hit (see genesSummary)
-        def screenless = rows.findAll { x -> x[1] == 'packaged' && x[2] != '-' }
+        def screenless = rows.findAll { x -> x[1] == 'packaged' && x[2] == 'TRIAGE_SCREEN' }
         if (screenless) {
             log.warn "packaged without their screen's answers: " + screenless.collect { x -> "${x[0]} (${x[2]}, ${x[3]}, exit ${x[4]})" }.join(', ') + ": the check decided every hit, and qualify triage has no screen answers to score for them -- see ${outdir}/pipeline_info/genes.tsv"
         }
-        def failed = rows.findAll { x -> x[1] == 'failed' }
+        // a package was written and a later task of the gene failed (its REPORT, in practice)
+        def late = rows.findAll { x -> x[1] == 'packaged' && !(x[2] in ['-', 'TRIAGE_SCREEN']) }
+        if (late) {
+            log.warn "packaged, then a task failed: " + late.collect { x -> "${x[0]} (${x[2]}, ${x[3]}, exit ${x[4]})" }.join(', ') + " -- see ${outdir}/pipeline_info/genes.tsv"
+        }
+        def failed = failedGenesWarning(rows, outdir)
         if (failed) {
-            log.warn "genes not packaged: " + failed.collect { x -> "${x[0]} (${x[2]}, ${x[3]})" }.join(', ') + " -- see ${outdir}/pipeline_info/genes.tsv"
+            log.warn failed
         }
     }
 

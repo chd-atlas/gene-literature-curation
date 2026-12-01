@@ -40,7 +40,8 @@ export CHD_ATLAS_CLI="${CHD_ATLAS_CLI:-$atlas/.venv/bin/chd-atlas}"
 if [ -n "$network" ]; then unset NCBI_API_KEY CHD_CURATOR_HTTP_RECORD; fi
 if [ -n "$cassette" ]; then export CHD_CURATOR_HTTP_CASSETTE="$cassette"; fi
 
-chd-curator scratch-root --atlas "$atlas" --dest root --gene "$gene" "${states[@]}"
+# `${states[@]+...}`: an empty array under `set -u` is an unbound variable on bash before 4.4 (macOS ships 3.2).
+chd-curator scratch-root --atlas "$atlas" --dest root --gene "$gene" ${states[@]+"${states[@]}"}
 
 cmd=()
 for arg in "$@" "::"; do

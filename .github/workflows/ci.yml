@@ -4,7 +4,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [dev, "feat/**"]
+    branches: [dev]
   workflow_dispatch:
 
 concurrency:
@@ -18,6 +18,7 @@ jobs:
   step-table:
     name: README step table matches the process labels
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -31,6 +32,12 @@ jobs:
         run: python -m unittest -v tests/test_check_step_table.py
       - name: Test bin/gene-trace
         run: python -m unittest -v tests/test_gene_trace.py
+      - name: Test bin/in-scratch-root
+        run: python -m unittest -v tests/test_in_scratch_root.py
+      - name: Test bin/curator-python
+        run: python -m unittest -v tests/test_curator_python.py
+      - name: Test the fake rsync's TERM walk
+        run: python -m unittest -v tests/test_fake_rsync.py
       - name: Test bin/check-validate
         run: python -m unittest -v tests/test_check_validate.py
 
@@ -38,6 +45,7 @@ jobs:
     name: nf-core pipelines lint (pushes)
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -65,5 +73,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/native-env
+      - name: Test spec_tool.py's package check (curator's interpreter, which holds ruamel)
+        run: |
+          # a skipped test is a failure here: the module skips itself when ruamel.yaml is missing, and a step that ran no test must not pass
+          out="$("$(dirname "$(command -v chd-curator)")/python" -m unittest -v tests/test_spec_tool.py 2>&1)" || { echo "$out"; exit 1; }
+          echo "$out"
+          if echo "$out" | grep -qi 'skipped'; then echo "tests/test_spec_tool.py skipped tests" >&2; exit 1; fi
       - name: Run test-chain.sh (the drift check, then both genes and the variants)
         run: tests/data/e2e/test-chain.sh "$CHD_ATLAS_ROOT" "$RUNNER_TEMP/e2e"

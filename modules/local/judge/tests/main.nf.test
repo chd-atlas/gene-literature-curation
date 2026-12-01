@@ -58,4 +58,56 @@ nextflow_process {
             assert ['git', '-C', atlas, 'status', '--porcelain', '--ignored'].execute().text == before
         }
     }
+
+    // ask exits 1; the contract files that were never accepted must not exist, and nothing is exported.
+    test("an answer the atlas refuses fails the process with ask's exit code and exports nothing") {
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        when {
+            process {
+                """
+                input[0] = [[gene: 'TBX5', run_id: 'r1', shadow: false], '01', file('${dir}/judge-state'), file('${dir}/requests/judge-refused.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file('${dir}/site.yaml')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.failed
+            assert process.errorReport.contains('terminated with an error exit status (1)')
+            def work = new File((process.errorReport =~ /Work dir:\s+(\S+)/)[0][1])
+            assert !new File(work, 'state_out').exists()
+            // the cause is the atlas's refusal at check-batch, not a failure earlier in ask
+            def row = new groovy.json.JsonSlurper().parseText(new File(work, 'TBX5.judge.answers.jsonl').readLines()[0])
+            assert row.error.contains('the answer was refused after 3 attempts')
+            assert row.error.contains('count_unit')
+        }
+    }
+
+    test("a request with no recorded answer fails the process with exit 1 and exports nothing") {
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        when {
+            process {
+                """
+                input[0] = [[gene: 'TBX5', run_id: 'r1', shadow: false], '01', file('${dir}/judge-state'), file('${dir}/requests/judge-unanswered.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file('${dir}/site.yaml')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.failed
+            assert process.errorReport.contains('terminated with an error exit status (1)')
+            def work = new File((process.errorReport =~ /Work dir:\s+(\S+)/)[0][1])
+            assert !new File(work, 'state_out').exists()
+            assert new File(work, 'TBX5.judge.answers.jsonl').text.contains('no recorded answer')
+        }
+    }
 }

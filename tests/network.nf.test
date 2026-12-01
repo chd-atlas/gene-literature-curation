@@ -25,8 +25,13 @@ nextflow_function {
             labelled.each { name ->
                 def script = new File("${projectDir}/modules/local/${name}/main.nf").text
                 assert script.contains('in-scratch-root'), name
-                // the flag is an argument of the helper, in the command that calls it
-                assert script =~ /in-scratch-root[^"]*--network/, name
+                // the flag is an argument of the helper, in each command that calls it: the helper's own arguments end at
+                // the ` -- ` that starts the curator commands, so a `--network` after it (an option of a curator command) does not count
+                def calls = script.split(/in-scratch-root/).drop(1)
+                assert calls, name
+                calls.eachWithIndex { call, i ->
+                    assert call.split(/\s--\s/)[0] =~ /\s--network\b/, "${name}, call ${i + 1}"
+                }
             }
         }
     }

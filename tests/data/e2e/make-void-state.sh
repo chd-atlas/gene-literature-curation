@@ -23,7 +23,6 @@ if [ "$extra" = extra ]; then
   sed -i '0,/^    publication: PMID:92000002$/s//    publication: PMID:92999999/' "$file"
 fi
 CURATOR="$(command -v chd-curator)"
-set -- $(head -n 1 "$CURATOR" | sed 's/^#!//')
-case "$1" in */env) PY="$2" ;; *) PY="$1" ;; esac
+PY="$("$here/../../../bin/curator-python" "$CURATOR")" || { echo "make-void-state.sh: cannot find the python of chd-curator's launcher" >&2; exit 1; }
 run="$("$PY" "$here/spec_tool.py" get "$here/spec.yaml" run)"
 chd-curator export-state --root "$root" --gene "$gene" --run "$run" --dest "$work/state" >>"$work.log" 2>&1

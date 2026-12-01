@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
-# The offline end-to-end test: the drift check, then run-chain.sh for both genes and the two
-# variants, with assertions on what each run left. No Nextflow, no network, no model.
+# The offline end-to-end test: the drift check, then run-chain.sh in eight runs (both genes,
+# six scenarios), with assertions on what each run left. No Nextflow, no network, no model.
 # Usage: test-chain.sh <atlas> [work parent dir]     (chd-curator on PATH; CHD_ATLAS_CLI as run-chain.sh)
-# Measured on the workstation at commit 08b917c, with the seven runs it makes: 531 s in all (509 s with six runs at 422e107);
-# not re-measured since. The script prints each run's seconds; they are recorded nowhere else.
+# Measured on the workstation: 531 s with the seven runs at 08b917c (509 s with six at 422e107); 537 s with the same seven at
+# 11e930d (measured while small edits to other files were in progress, so its error was not measured); 700 s with the eighth run (the
+# non-shadow GATA4 hybrid, 164 s) at the commit that added it. The script prints each run's seconds; they are recorded
+# nowhere else.
 set -euo pipefail
 atlas="$(cd "$1" && pwd)"
 parent="${2:-$(mktemp -d)}"
 here="$(cd "$(dirname "$0")" && pwd)"
 spec="$here/spec.yaml"
 CURATOR="$(command -v chd-curator)"
-set -- $(head -n 1 "$CURATOR" | sed 's/^#!//')
-case "$1" in */env) PY="$2" ;; *) PY="$1" ;; esac
+PY="$("$here/../../../bin/curator-python" "$CURATOR")" || { echo "test-chain.sh: cannot find the python of chd-curator's launcher" >&2; exit 1; }
 tool() { "$PY" "$here/spec_tool.py" "$@"; }
 fail() { echo "test-chain.sh: FAIL: $*" >&2; exit 1; }
 timed() { local s=$SECONDS; "$@"; echo "   ($((SECONDS - s)) s)"; }
@@ -31,7 +32,7 @@ run() {  # run <gene> <scenario>
 # GATA4: both readers, a differing pair and a blind-only finding, so two judge manifests.
 run GATA4 shadow
 d="$parent/GATA4-shadow"
-tool package "$spec" GATA4 "$d/package/package.json" "$head" triage-screen,triage-check,extract,blind-read,judge \
+tool package "$spec" GATA4 "$d/package/package.json" "$head" triage-screen,triage-check,extract,blind-read,judge "$d/base.json" \
   || fail "GATA4 package.json"
 "$PY" - "$d/root/local/literature/runs/GATA4/r1/comparison.json" <<'P' || fail "GATA4 comparison.json"
 import json, sys
@@ -50,10 +51,30 @@ assert included == [f"PMID:9200000{n}" for n in range(1, 7)], included
 P
 [ -f "$d/package/review.html" ] || fail "no review page in the GATA4 package"
 
+# The non-shadow hybrid (the flow the pipeline runs on these sites): no --shadow, so the check answers only the hits the combine
+# owes it (9 of GATA4's 18, the count docs/usage.md and tests/data/e2e/README.md state). Asserted: the last decisions file is not shadow, has
+# nothing awaiting or escalated and includes PMID:92000001-6; the check got exactly 9 requests and no second round; the package
+# has the expected roles and the run's base. It is not compared with the shadow run.
+run GATA4 hybrid
+d="$parent/GATA4-hybrid"
+tool package "$spec" GATA4 "$d/package/package.json" "$head" triage-screen,triage-check,extract,blind-read,judge "$d/base.json" \
+  || fail "GATA4 hybrid package.json"
+"$PY" - "$d/answers" <<'P' || fail "GATA4 hybrid triage"
+import json, sys
+from pathlib import Path
+a = Path(sys.argv[1])
+d = json.load(open(a / "decisions-1.json"))
+assert d["shadow"] is False and d["awaiting_check"] == [] and d["escalated"] == [], d
+included = sorted(k for k, v in d["decisions"].items() if v["decision"] == "included")
+assert included == [f"PMID:9200000{n}" for n in range(1, 7)], included
+assert sum(1 for _ in open(a / "check-requests-1.jsonl")) == 9, "the check was not asked exactly the 9 hits the combine owes it"
+assert not list(a.glob("check-answers-2.jsonl")) and open(a / "check-requests-2.jsonl").read() == "", "a second check round ran"
+P
+
 # NKX2-5: readers agree on everything, so no judge manifest and no judge.
 run NKX2-5 shadow
 d="$parent/NKX2-5-shadow"
-tool package "$spec" NKX2-5 "$d/package/package.json" "$head" triage-screen,triage-check,extract,blind-read \
+tool package "$spec" NKX2-5 "$d/package/package.json" "$head" triage-screen,triage-check,extract,blind-read "$d/base.json" \
   || fail "NKX2-5 package.json"
 [ ! -e "$d/answers/judge-requests.jsonl" ] || fail "NKX2-5 asked a judge"
 "$PY" - "$d/root/local/literature/runs/NKX2-5/r1" <<'P' || fail "NKX2-5 comparison"
@@ -109,7 +130,7 @@ P
 # The mixed site: GATA4 runs the whole chain on the site both genes share; NKX2-5's readers are given
 # GATA4's answer and check-batch refuses it (run-chain.sh pins the refusal's text and the summary line).
 run GATA4 mixed
-tool package "$spec" GATA4 "$parent/GATA4-mixed/package/package.json" "$head" triage-screen,triage-check,extract,blind-read,judge \
+tool package "$spec" GATA4 "$parent/GATA4-mixed/package/package.json" "$head" triage-screen,triage-check,extract,blind-read,judge "$parent/GATA4-mixed/base.json" \
   || fail "GATA4 mixed package.json"
 run NKX2-5 mixed
 d="$parent/NKX2-5-mixed"

@@ -20,7 +20,7 @@
 # search, decisions (every triage-combine round done, nothing applied), triage (after triage-apply), texts,
 # batch, read (both readers answered, nothing merged), merge, compare. The atlas checks at the end are skipped.
 #
-# Needs on PATH: chd-curator (v0.1.1). `CHD_ATLAS_CLI` names the atlas's chd-atlas executable
+# Needs on PATH: chd-curator (v0.1.2). `CHD_ATLAS_CLI` names the atlas's chd-atlas executable
 # (default <atlas>/.venv/bin/chd-atlas). The atlas code runs from <atlas>/src.
 # Exit: 0 when every step exited as the scenario requires; otherwise the failing step's exit code
 # (or 3 for a failed check of this script's own).
@@ -48,8 +48,7 @@ site="$here/site/$site_name.$gene.yaml"; [ "$scenario" = mixed ] && site="$here/
 [ ! -e "$work" ] || { echo "run-chain.sh: $work exists" >&2; exit 2; }
 
 CURATOR="$(command -v chd-curator)"
-set -- $(head -n 1 "$CURATOR" | sed 's/^#!//')
-case "$1" in */env) PY="$2" ;; *) PY="$1" ;; esac
+PY="$("$here/../../../bin/curator-python" "$CURATOR")" || { echo "run-chain.sh: cannot find the python of chd-curator's launcher" >&2; exit 1; }
 tool() { "$PY" "$here/spec_tool.py" "$@"; }
 
 mkdir -p "$work"

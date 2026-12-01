@@ -17,7 +17,14 @@ named `Process`, `Tier`, `Tier label` and `network` are compared, per process, w
 Usage: check_step_table.py [--root DIR]     (DIR holds README.md and modules/; default: this repository)
 Exit: 0 the table matches; 1 it differs (every differing row is named); 2 the input cannot be read
 (no markers, no table, an unparseable row, no module found). Never 0 on an empty table or no module.
-Standard library only; written for Python 3.9 or later; only the versions CI and the workstation have were run.
+
+What the module parser reads, and what it does not: it drops everything after a `//` on a line, then takes the lines that
+start with `process NAME {` and `label '<literal>'`. So a `/* ... */` comment is read as code (a `label` or `process` line
+inside one counts), a second label on the same line as another (`label 'a'; label 'b'`) is not seen, and a label that is not a
+quoted literal (`label params.x`) is not seen. A `//` inside a string cuts that line short. No process or label line does any of these today.
+
+Standard library only. Run once under Python 3.9.25 (`uvx --python 3.9`, 2026-11-30): the check exited 0 ("24 processes,
+README table and modules agree") and tests/test_check_step_table.py ran 6 tests, OK. CI runs 3.12.
 """
 import argparse
 import re

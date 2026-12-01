@@ -74,7 +74,7 @@ nextflow_process {
             assert log.findAll { it.startsWith('sacct') }.every { it.contains('[-n]') && it.contains('[-X]') && it.contains('[-P]') && it.contains('[State]') }
             assert log.count { it.startsWith('rsync') } == 2
             // the requests are staged as a link: rsync must send what it points at, not the link
-            assert log.find { it.startsWith('rsync') }.startsWith('rsync [-aL]')
+            assert log.find { it.startsWith('rsync') }.startsWith('rsync [-s] [-aL]')
             // nothing names a host or a path of this repository; only the params' values and the one host
             assert new File(p.cluster_dir, '.fake/hosts.log').readLines().toSet() == ['host=testcluster'] as Set
             assert !log.any { it.contains("${projectDir}/modules") || it.contains("${projectDir}/conf") }
@@ -200,6 +200,162 @@ nextflow_process {
         }
     }
 
+    // A `process.resourceLimits` time (conf/test.config caps it at 1 h) replaces the task's own limit, and Nextflow kills the
+    // task at that limit. The task keeps ten minutes of it for the copy back and the cancel, so it waits for the job at most
+    // min(cluster_max_hours, the task's limit - 10 min): here min(24 h, 1 h - 10 min) = 50 min.
+    test("a process time cap of 1 h shortens the wait to 50 minutes and the task prints the limit it uses") {
+        config "./short-time.config"
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        new File(dir, 'model.gguf').text = ''
+        when {
+            params {
+                cluster_host         = 'testcluster'
+                cluster_dir          = "${dir}/cluster"
+                cluster_sbatch_args  = '--partition=p1 --cpus-per-task=2'
+                cluster_curator      = ['bash', '-c', 'command -v chd-curator'].execute().text.trim()
+                cluster_llama_server = "${projectDir}/tests/data/fakes/llama-server"
+                cluster_model_file   = "${dir}/model.gguf"
+                cluster_poll_seconds = 0.1
+                cluster_max_hours    = 24
+            }
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/requests/triage-screen.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file("${projectDir}/tests/data/site/llama.yaml")
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.success
+            def err = new File(new File(process.out.answers[0][1]).parentFile, '.command.err').text
+            assert err.contains('CLUSTER_ASK: waits at most 50 min for job 7001; task time limit 1h')
+        }
+    }
+
+    // The cap reaches the deadline, not only the printed line: the job never leaves PENDING, the wait ends at the cap (4 s here:
+    // 604 s less the ten minutes kept), the task says the cap is why, cancels once and exits 75.
+    test("a job still PENDING at the process time cap is abandoned there, naming the cap, with one scancel and exit 75") {
+        tag "capped-wait"
+        config "./deadline-time.config"
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path, 'replay'].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        new File(dir, 'model.gguf').text = ''
+        def fake = new File(dir, 'cluster/.fake'); fake.mkdirs()
+        new File(fake, 'states').text = 'PENDING\n'
+        when {
+            params {
+                cluster_host         = 'testcluster'
+                cluster_dir          = "${dir}/cluster"
+                cluster_sbatch_args  = '--partition=p1 --cpus-per-task=2'
+                cluster_curator      = ['bash', '-c', 'command -v chd-curator'].execute().text.trim()
+                cluster_llama_server = "${projectDir}/tests/data/fakes/llama-server"
+                cluster_model_file   = "${dir}/model.gguf"
+                cluster_poll_seconds = 0.1
+                cluster_max_hours    = 24
+            }
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/requests/triage-screen.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file("${projectDir}/tests/data/site/llama.yaml")
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.failed
+            assert process.errorReport.contains('Command exit status:\n  75')
+            assert process.errorReport.contains("not finished after the task's time limit less ten minutes (4 s)")
+            assert new File(dir, 'cluster/.fake/argv.log').readLines().count { it == 'scancel [7001]' } == 1
+        }
+    }
+
+    // The wait ends at the cap, not at the first poll after it: with a poll interval far longer than the 4 s the cap leaves, the task
+    // sleeps what is left of the wait (min(poll, remaining)) instead of the whole interval. Before, it slept the full 60 s here, and with
+    // a poll of 600 s or more Nextflow's own kill at the task's limit landed first, which stops the run. The elapsed time is read from
+    // the task folder (.command.begin to .exitcode).
+    test("a poll interval longer than what the capped wait has left does not carry the task past the cap") {
+        tag "poll-cap"
+        config "./deadline-time.config"
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path, 'replay'].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        new File(dir, 'model.gguf').text = ''
+        def fake = new File(dir, 'cluster/.fake'); fake.mkdirs()
+        new File(fake, 'states').text = 'PENDING\n'
+        when {
+            params {
+                cluster_host         = 'testcluster'
+                cluster_dir          = "${dir}/cluster"
+                cluster_sbatch_args  = '--partition=p1 --cpus-per-task=2'
+                cluster_curator      = ['bash', '-c', 'command -v chd-curator'].execute().text.trim()
+                cluster_llama_server = "${projectDir}/tests/data/fakes/llama-server"
+                cluster_model_file   = "${dir}/model.gguf"
+                cluster_poll_seconds = 60
+                cluster_max_hours    = 24
+            }
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/requests/triage-screen.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file("${projectDir}/tests/data/site/llama.yaml")
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.failed
+            assert process.errorReport.contains('Command exit status:\n  75')
+            assert process.errorReport.contains("not finished after the task's time limit less ten minutes (4 s)")
+            def work = new File((process.errorReport =~ /Work dir:\s*(\S+)/)[0][1])
+            def seconds = (new File(work, '.exitcode').lastModified() - new File(work, '.command.begin').lastModified()) / 1000
+            assert seconds < 30
+        }
+    }
+
+    test("a process time cap under ten minutes is refused with exit 2, naming both values, before anything reaches ssh") {
+        config "./tiny-time.config"
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        new File(dir, 'model.gguf').text = ''
+        when {
+            params {
+                cluster_host         = 'testcluster'
+                cluster_dir          = "${dir}/cluster"
+                cluster_sbatch_args  = '--partition=p1 --cpus-per-task=2'
+                cluster_curator      = ['bash', '-c', 'command -v chd-curator'].execute().text.trim()
+                cluster_llama_server = "${projectDir}/tests/data/fakes/llama-server"
+                cluster_model_file   = "${dir}/model.gguf"
+                cluster_poll_seconds = 0.1
+                cluster_max_hours    = 24
+            }
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/requests/triage-screen.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file("${projectDir}/tests/data/site/llama.yaml")
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.failed
+            assert process.errorReport.contains('Command exit status:\n  2')
+            assert process.errorReport.contains("the task's time limit (300 s) is too short for a cluster job: it keeps 600 s for the copy back and the cancel, and params.cluster_max_hours is 24 h")
+            assert !new File(dir, 'cluster/.fake/argv.log').exists()
+        }
+    }
+
     // Every guard of the task, each by one scripted failure of a fake (tests/data/fakes: the files named in
     // `files` go in <cluster_dir>/.fake/). Each case asserts the exit status and the message naming its cause.
     def answersName = 'TBX5.triage-screen.answers.jsonl'
@@ -212,7 +368,7 @@ nextflow_process {
          msgs: ["job 7001 COMPLETED but ${answersName}.local-usage.json did not come back"]],
         [name: 'an answers file with fewer rows than requests', files: ['after-run': 'head -n 2 "$ANS" > "$ANS.t"; mv "$ANS.t" "$ANS"'], exit: 75,
          msgs: ["job 7001: ${answersName} has 2 rows for 3 requests"]],
-        [name: 'answers fetched back that the job did not write (a stale file from an earlier try)', exit: 75,
+        [name: 'a stale answers file from an earlier try, fetched back though the job wrote none', exit: 75,
          files: ['sbatch_noop': '', 'states': 'COMPLETED\n',
                  'after-rsync-up': """printf '{"key":"a"}\\n{"key":"b"}\\n{"key":"c"}\\n' > "\$DEST/${answersName}"; echo '{"cpus":1,"seconds":1,"job_id":null}' > "\$DEST/${answersName}.local-usage.json" """],
          msgs: ["job 7001 COMPLETED but ${answersName} did not come back"]],
@@ -225,16 +381,23 @@ nextflow_process {
          msgs: ['job 7001: sacct on testcluster failed 5 times in a row'], has: ['scancel [7001]'], sacct: 5],
         [name: 'a sacct that returns no state, bounded by params.cluster_max_empty_polls', files: ['states': 'EMPTY\n'], exit: 75, maxEmpty: 3,
          msgs: ['job 7001: sacct on testcluster returned no state 3 times in a row'], has: ['scancel [7001]'], sacct: 3],
-        [name: 'a task cancelled while the job runs asks the cluster to scancel it', files: ['states': 'KILLTASK\nCOMPLETED\n'], exit: 143,
+        [name: 'a task cancelled while its job runs (it asks the cluster to scancel the job)', files: ['states': 'KILLTASK\nCOMPLETED\n'], exit: 143,
          msgs: ['asked testcluster to cancel job 7001'], has: ['scancel [7001]']],
-        [name: 'a job PREEMPTED (a state the poll does not wait on) is cancelled before the task', files: ['states': 'PREEMPTED\n'], exit: 75,
+        [name: 'a job that ends PREEMPTED, a state the poll does not wait on (it is cancelled first)', files: ['states': 'PREEMPTED\n'], exit: 75,
          msgs: ['job 7001 ended in state PREEMPTED'], has: ['scancel [7001]']],
-        [name: 'a job not finished after params.cluster_max_hours is cancelled', files: ['states': 'PENDING\n'], exit: 75, maxHours: 0.001,
+        [name: 'a job still running after params.cluster_max_hours (it is cancelled first)', files: ['states': 'PENDING\n'], exit: 75, maxHours: 0.001,
          msgs: ['not finished after params.cluster_max_hours'], has: ['scancel [7001]']],
         [name: 'a job that ends FAILED with exit code 1:0 (only a 2 is a refusal)', files: ['states': 'FAILED\n', 'exitcode': '1:0\n'], exit: 75,
          msgs: ['job 7001 ended in state FAILED (folder testcluster:'], has: ['scancel [7001]', 'sacct [-j] [7001] [-n] [-X] [-P] [-o] [ExitCode]']],
-        [name: 'a stale job.log from an earlier try is removed before the submit (the clearing rm names it)', files: ['sbatch_exit': '3'], exit: 75,
+        // curator's own outage status (75, since v0.1.2) reaching sacct as the job's ExitCode: only a 2 is a refusal, so it is 75 again
+        [name: 'a job that ends FAILED with exit code 75:0 (curator\'s outage status inside the job)', files: ['states': 'FAILED\n', 'exitcode': '75:0\n'], exit: 75,
+         msgs: ['job 7001 ended in state FAILED (folder testcluster:'], has: ['scancel [7001]', 'sacct [-j] [7001] [-n] [-X] [-P] [-o] [ExitCode]']],
+        [name: 'a failing sbatch, after the clearing rm named a stale job.log from an earlier try', files: ['sbatch_exit': '3'], exit: 75,
          msgs: ['sbatch on testcluster failed'], rmNames: 'job.log'],
+        // `shopt -s nullglob`: with no answers file fetched, `*.answers.jsonl` expands to nothing; without it the message would
+        // name the pattern itself as a file that came back
+        [name: 'a job that ends TIMEOUT with no answers file fetched back', files: ['sbatch_noop': '', 'states': 'TIMEOUT\n'], exit: 75,
+         msgs: ['job 7001 ended in state TIMEOUT (folder testcluster:'], nothingFetched: true],
         [name: 'a failed rsync to the cluster', files: ['rsync_fail': ''], exit: 75, msgs: ['rsync to testcluster:'], lacks: ['sbatch', 'scancel']],
         [name: 'an ssh that cannot create the remote folder', files: ['ssh_fail': 'mkdir'], exit: 75, msgs: ['cannot create'], lacks: ['rsync', 'sbatch']],
         [name: 'an ssh that cannot clear earlier answers', files: ['ssh_fail': 'rm'], exit: 75, msgs: ['cannot clear earlier answers'], lacks: ['sbatch']],
@@ -277,6 +440,8 @@ nextflow_process {
                 (c.has ?: []).each { h -> assert log.any { it.contains(h) } }
                 (c.lacks ?: []).each { l -> assert !log.any { it.startsWith(l) } }
                 if (c.rmNames) assert log.any { it.startsWith('ssh') && it.contains('rm -f --') && it.contains(c.rmNames) }
+                // the task's own stderr is the last section of the report (the script above it names the pattern)
+                if (c.nothingFetched) assert process.errorReport.substring(process.errorReport.indexOf('Command error:')).readLines().find { it.contains('answers fetched:') } =~ /answers fetched:\s*$/
                 if (c.sacct) assert log.count { it.startsWith('sacct') } == c.sacct
             }
         }
@@ -363,6 +528,88 @@ nextflow_process {
             assert !alive()
             assert new File(dir, 'cluster/.fake/paused').text == 'sleep gone\n'
             assert new File(dir, 'cluster/.fake/argv.log').readLines().contains('scancel [7001]')
+        }
+    }
+
+    // A TERM that arrives while the answers are being copied back, after the poll saw the job end FAILED: the job is still to
+    // be cancelled (a state the poll does not wait on may be a live job), so the trap must outlive the poll. The fake sacct
+    // reports FAILED; the fake rsync (rsync_down_term) TERMs the script, then sleeps 2 s, so the TERM lands inside the copy.
+    test("a TERM during the copy back of a job that ended FAILED still cancels the job, once") {
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        new File(dir, 'model.gguf').text = ''
+        def fake = new File(dir, 'cluster/.fake'); fake.mkdirs()
+        new File(fake, 'states').text = 'FAILED\n'
+        new File(fake, 'exitcode').text = '1:0\n'
+        new File(fake, 'rsync_down_term').text = '2\n'
+        when {
+            params {
+                cluster_host         = 'testcluster'
+                cluster_dir          = "${dir}/cluster"
+                cluster_sbatch_args  = '--partition=p1 --cpus-per-task=2'
+                cluster_curator      = ['bash', '-c', 'command -v chd-curator'].execute().text.trim()
+                cluster_llama_server = "${projectDir}/tests/data/fakes/llama-server"
+                cluster_model_file   = "${dir}/model.gguf"
+                cluster_poll_seconds = 0.1
+            }
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/requests/triage-screen.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file("${projectDir}/tests/data/site/llama.yaml")
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.failed
+            assert process.errorReport.contains('Command exit status:\n  143')
+            // the TERM was served by the trap (one scancel), not by the failed-job branch after the copy (which would be a second)
+            assert new File(dir, 'cluster/.fake/argv.log').readLines().count { it == 'scancel [7001]' } == 1
+            assert !process.errorReport.substring(process.errorReport.indexOf('Command error:')).contains('ended in state FAILED')
+        }
+    }
+
+    // A space in cluster_dir. rsync's remote path is not interpreted by the cluster's shell when `-s` (--protect-args, a
+    // name since rsync 3.2.6: --secluded-args) is given, so the path reaches the remote side as one argument whatever
+    // rsync's version. (Backslash-quoting it, as the ssh commands' paths are, was measured with rsync 3.2.7 to arrive as
+    // `a\\\ b`, a literal backslash: wrong on an rsync that already escapes the path itself.) The fake rsync receives the
+    // remote path as one argument, as a real one does.
+    test("a space in cluster_dir reaches both rsync copies as one argument, with -s, and the task completes") {
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        new File(dir, 'model.gguf').text = ''
+        def cdir = "${dir}/a cluster"
+        when {
+            params {
+                cluster_host         = 'testcluster'
+                cluster_dir          = cdir
+                cluster_sbatch_args  = '--partition=p1 --cpus-per-task=2'
+                cluster_curator      = ['bash', '-c', 'command -v chd-curator'].execute().text.trim()
+                cluster_llama_server = "${projectDir}/tests/data/fakes/llama-server"
+                cluster_model_file   = "${dir}/model.gguf"
+                cluster_poll_seconds = 0.1
+            }
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/requests/triage-screen.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file("${projectDir}/tests/data/site/llama.yaml")
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.success
+            assert new File(process.out.answers[0][1]).readLines().size() == 3
+            def rsyncs = new File(cdir, '.fake/argv.log').readLines().findAll { it.startsWith('rsync') }
+            assert rsyncs.size() == 2
+            assert rsyncs.every { it.startsWith('rsync [-s] [-a') }
+            assert rsyncs.every { it.contains("[testcluster:${cdir}/r1/TBX5/") }
         }
     }
 

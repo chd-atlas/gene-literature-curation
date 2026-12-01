@@ -118,14 +118,14 @@
             "properties": {
                 "curator_container": {
                     "type": "string",
-                    "default": "ghcr.io/chd-atlas/curator@sha256:e0c74bec2c219c08745818843f5bde05b1bcde45bf4edc39306c11436923e80f",
+                    "default": "ghcr.io/chd-atlas/curator@sha256:91527e53029cc60ec085d47892156fc13efc8e2dadb1e2d21fcdee793aeeaee4",
                     "description": "The curator image every process but LLAMA_ASK, CLUSTER_ASK and RUN_STATUS runs in, pinned by digest.",
                     "fa_icon": "fas fa-box",
                     "hidden": true
                 },
                 "curator_llama_container": {
                     "type": "string",
-                    "default": "ghcr.io/chd-atlas/curator-llama@sha256:d6a3b51e6314a924bd3f16fc685a8e512dcdeba3fd97919ba659b0a05a622950",
+                    "default": "ghcr.io/chd-atlas/curator-llama@sha256:f39ca9a068bc48c148800b5861fd24e1677d16d48aeefdc3df561aa3b59eb111",
                     "description": "The curator image with the llama.cpp server a local triage screen runs in, pinned by digest.",
                     "fa_icon": "fas fa-box",
                     "hidden": true
@@ -207,7 +207,7 @@
                     "type": "number",
                     "exclusiveMinimum": 0,
                     "default": 24,
-                    "description": "Route 3: the longest, in hours, the task waits for the job after submitting it; after that it cancels the job and fails. The task's own time limit is this plus one hour.",
+                    "description": "Route 3: the longest, in hours, the task waits for the job after submitting it; after that it cancels the job and fails. The task's own time limit is this plus one hour, unless process.resourceLimits caps it lower; the task then waits at most that cap less ten minutes.",
                     "fa_icon": "fas fa-server",
                     "hidden": true
                 }

@@ -18,14 +18,8 @@
                 "type": "string",
                 "enum": ["new"],
                 "default": "new",
-                "errorMessage": "column 'mode' must be 'new': 'backfill' is not available (assemble needs --verifier for a backfill, because its blind pass records no extracted_by, and the pipeline has no source for that name yet) and 'reread' is not available (curator v0.1.1's batch cannot plan a reread yet)",
+                "errorMessage": "column 'mode' must be 'new': 'backfill' is not available (assemble needs --verifier for a backfill, because its blind pass records no extracted_by, and the pipeline has no source for that name yet) and 'reread' is not available (curator v0.1.2's batch cannot plan a reread yet)",
                 "meta": ["mode"]
-            },
-            "fields": {
-                "type": "string",
-                "pattern": "^[A-Za-z0-9_]+(,[A-Za-z0-9_]+)*$",
-                "errorMessage": "column 'fields' must be comma-separated Finding field names",
-                "meta": ["fields"]
             },
             "start_at": {
                 "type": "string",
@@ -42,23 +36,8 @@
             }
         },
         "required": ["gene"],
+        "additionalProperties": false,
         "allOf": [
-            {
-                "if": {
-                    "properties": {
-                        "mode": {
-                            "const": "backfill"
-                        }
-                    },
-                    "required": ["mode"]
-                },
-                "else": {
-                    "not": {
-                        "required": ["fields"]
-                    },
-                    "errorMessage": "column 'fields' is allowed only when mode is 'backfill'"
-                }
-            },
             {
                 "if": {
                     "properties": {

@@ -5,8 +5,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 CURATOR="$(command -v chd-curator)"
-set -- $(head -n 1 "$CURATOR" | sed 's/^#!//')
-case "$1" in */env) PY="$2" ;; *) PY="$1" ;; esac
+PY="$("$here/../../../bin/curator-python" "$CURATOR")" || { echo "check-drift.sh: cannot find the python of chd-curator's launcher" >&2; exit 1; }
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 "$PY" "$here/generate.py" "$here/spec.yaml" "$tmp"

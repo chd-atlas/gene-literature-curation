@@ -9,7 +9,6 @@ here="$(cd "$(dirname "$0")" && pwd)"
 RUN_CHAIN_STOP_AFTER="$stage" "$here/run-chain.sh" "$atlas" "$work" "$gene" "$scenario" >"$work.log" 2>&1 \
   || { tail -n 20 "$work.log" >&2; echo "make-state.sh: run-chain.sh failed" >&2; exit 1; }
 CURATOR="$(command -v chd-curator)"
-set -- $(head -n 1 "$CURATOR" | sed 's/^#!//')
-case "$1" in */env) PY="$2" ;; *) PY="$1" ;; esac
+PY="$("$here/../../../bin/curator-python" "$CURATOR")" || { echo "make-state.sh: cannot find the python of chd-curator's launcher" >&2; exit 1; }
 run="$("$PY" "$here/spec_tool.py" get "$here/spec.yaml" run)"
 chd-curator export-state --root "$work/root" --gene "$gene" --run "$run" --dest "$work/state" >>"$work.log" 2>&1

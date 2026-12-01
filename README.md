@@ -49,11 +49,11 @@ curator_version.txt once the checks pass; genes.tsv) beside Nextflow's reports.
 
 Every gene runs through this chain on its own, with one exception: PACKAGE waits until every gene of the run has finished
 all its model tasks (its answers are grouped across genes first), so no package appears before the run's last model task
-ends. By that grouping (read from `subworkflows/local/finish/main.nf`, not covered by a test), a run that stops before then
-publishes no package at all, and `-resume` recovers (see [docs/usage.md](docs/usage.md#when-a-gene-does-not-finish)). A gene whose task exits 1 or 75 is dropped and the run goes on with the
+ends. By that grouping (read from `subworkflows/local/finish/main.nf`; one case is measured, a `COMPARE` exit 2 that leaves neither gene packaged, and the rest are not covered by a test), a run that stops before then
+publishes no package at all, and `-resume` recovers (see [docs/usage.md](docs/usage.md#when-a-gene-does-not-finish)). A gene whose task exits 1 or 75 is dropped (a `REPORT` that fails after its gene was packaged excepted) and the run goes on with the
 others, and a run in which a gene failed then exits 1 (its last task, `RUN_STATUS`, fails it); a task that exits 2 stops
 the run (see [docs/usage.md](docs/usage.md#when-a-gene-does-not-finish) for what each status can mean: a curator-side
-outage exits 1; a cluster or ssh failure, or a local server that does not become healthy, 75; and a content refusal in
+outage (PubMed, VariantValidator, or an `ask` run without `--allow-errors` (the readers and the judge) whose every failed request was an exhausted transient error) exits 75, as does a cluster or ssh failure or a local server that does not become healthy; a triage-check outage still ends as `TRIAGE_APPLY`'s exit 1; and a content refusal in
 `merge` or `assemble` 2).
 
 ## Steps
@@ -117,11 +117,11 @@ The full reference is [docs/usage.md](docs/usage.md); the files a run writes are
 > 25.10.4, the version CI pins; no run of the pipeline was measured on another version. The code and the config are
 > clean under Nextflow's strict syntax (`nextflow lint .`: 0 errors, 0 warnings) and the config parses
 > (`nextflow config -o json .`), both measured on 25.10.4 and on 26.10.7 (the latest stable release when this was
-> written), and `nf-core pipelines lint` (nf-core tools 4.2.2) passes on both (281 passed, 0 failed).
+> written), and `nf-core pipelines lint` (nf-core tools 4.2.2) passes on both (281 passed, 30 warnings, 0 failed on each, measured 2026-12-01).
 
 > [!IMPORTANT]
 > **What passes start-up today, for a site with real models: a native run under the local executor, with no container engine.** The register that
-> curator v0.1.1 ships (`src/chd_curator/workflow/qualification.yaml`) holds no `pass` entry for any role. For the four
+> curator v0.1.2 ships (`src/chd_curator/workflow/qualification.yaml`) holds no `pass` entry for any role. For the four
 > capable roles (`triage-check`, `extract`, `blind-read`, `judge`) it holds only `reference` entries, all for `claude_code`
 > models, and the pipeline refuses, at start, a `claude_code` role under a container engine or under any executor but
 > `local`. The triage screen has only `fail` entries, so it always runs shadowed. So a site that wants real models in the
@@ -218,7 +218,7 @@ each answer maps to once the capable roles hold `pass` entries, which a model ea
   executor and queue settings come from there and not from this repository.
 - **Containers.** `-profile singularity` or `-profile apptainer`. Both bind the atlas read-only and the answer cache
   read-write. The images are pinned by digest and pulled from GHCR. The packages are public (measured 2026-11-28T15:16:52Z,
-  with no credentials: an anonymous token was granted and the v0.1.1 manifests answered HTTP 200 at the pinned digests), but
+  with no credentials: an anonymous token was granted and the v0.1.1 manifests answered HTTP 200 at the digests pinned then; the v0.1.2 manifests answered HTTP 200 by digest to an anonymous token, 2026-11-30; a pull was not measured), but
   the one container run measured (CI, Docker, at commit c0f551f) used the test's own site, `tests/data/site/fake.yaml`, which
   scripts no answers. It ran PREFLIGHT through the last triage combine in containers, then stopped at `TRIAGE_APPLY` (exit 1:
   every hit still awaited the check), exactly as the same inputs stop natively. No container has run past triage, so container

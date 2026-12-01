@@ -294,7 +294,7 @@ nextflow_function {
         }
     }
 
-    // A packaged gene can carry a failure only when its shadowed screen failed and was ignored (see genesSummary).
+    // A packaged gene carries a failure when its shadowed screen failed and was ignored, or its REPORT failed (see genesSummary).
     test("genesSummary lists a packaged gene's recorded failure under status packaged") {
         function "genesSummary"
         when {
@@ -316,6 +316,46 @@ nextflow_function {
         }
     }
 
+    // A gene fails once per failed process in the log: the warning names it once, with each process after it.
+    test("failedGenesWarning: each failed gene once, its failed processes after it, and none when nothing failed") {
+        function "failedGenesWarning"
+        when {
+            function {
+                """
+                input[0] = [
+                    [ 'gene', 'status', 'process', 'kind', 'exit', 'work_dir' ],
+                    [ 'AAA', 'packaged', '-', '-', '-', '-' ],
+                    [ 'BBB', 'failed', 'EXTRACT', 'content', '1', '/w/1' ],
+                    [ 'BBB', 'failed', 'BLIND_READ', 'infrastructure', '75', '/w/2' ],
+                    [ 'CCC', 'nothing to read', 'BATCH', '-', '-', '-' ],
+                    [ 'DDD', 'failed', '-', 'infrastructure', '-', '-' ],
+                ]
+                input[1] = '/out'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'genes failed: BBB (EXTRACT, content; BLIND_READ, infrastructure), DDD (-, infrastructure) -- see /out/pipeline_info/genes.tsv'
+        }
+    }
+
+    test("failedGenesWarning: no failed gene gives none") {
+        function "failedGenesWarning"
+        when {
+            function {
+                """
+                input[0] = [ [ 'gene', 'status', 'process', 'kind', 'exit', 'work_dir' ], [ 'AAA', 'packaged', '-', '-', '-', '-' ] ]
+                input[1] = '/out'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+
     // Each case builds its folders under a fresh temporary folder.
     test("outsideAtlas: the atlas itself is refused") {
         function "outsideAtlas"
@@ -332,7 +372,7 @@ nextflow_function {
         }
         then {
             assert function.success
-            assert function.result.toString().with { m -> m.startsWith('--outdir ') && m.contains(' is inside --atlas ') && m.endsWith(': the pipeline never writes the atlas. Give a --outdir outside it') }
+            assert function.result.toString().with { m -> m.startsWith('--outdir ') && m.contains(' is inside --atlas ') && !m.contains('resolves to') && m.endsWith(': the pipeline never writes the atlas. Give a --outdir outside it') }
         }
     }
 
@@ -391,6 +431,97 @@ nextflow_function {
         then {
             assert function.success
             assert function.result.toString().with { m -> m.startsWith('-work-dir ') && m.contains(' is inside --atlas ') && m.endsWith(': the pipeline never writes the atlas. Give a -work-dir outside it') }
+        }
+    }
+
+    // A link that points into the atlas at a target that does not exist yet exists as a link but not as a file: Files.exists
+    // follows it and says no. Nextflow would create the target on writing, inside the atlas. The target is relative here,
+    // which is resolved against the folder holding the link.
+    test("outsideAtlas: a dangling link whose target lies inside the atlas is refused, naming the atlas") {
+        function "outsideAtlas"
+        when {
+            function {
+                """
+                def tmp = java.nio.file.Files.createTempDirectory('inside')
+                def atlas = java.nio.file.Files.createDirectories(tmp.resolve('atlas'))
+                java.nio.file.Files.createSymbolicLink(tmp.resolve('dangling'), java.nio.file.Paths.get('atlas/not/yet/there'))
+                input[0] = atlas.toString()
+                input[1] = [ '--outdir': tmp.resolve('dangling').toString() ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.toString().with { m -> m.startsWith('--outdir ') && m.contains('/dangling ') && m.contains(' is inside --atlas ') && m.contains('/atlas') && m.endsWith(': the pipeline never writes the atlas. Give a --outdir outside it') }
+        }
+    }
+
+    // Two links that point at each other's folders (`a -> b/x`, `b -> a/y`) never resolve. The link count is carried through the
+    // recursion into each link's parent, so the loop ends after 40 links with the last link's own name; before, the count started
+    // again at 0 for every parent and the walk ran until the stack overflowed (measured: StackOverflowError). A loop beneath the
+    // atlas is refused, naming the atlas; a loop elsewhere is no business of the atlas check and is let through (null).
+    test("outsideAtlas: two links that point at each other end the walk, a loop inside the atlas is refused") {
+        tag "link-loop"
+        function "outsideAtlas"
+        when {
+            function {
+                """
+                def tmp = java.nio.file.Files.createTempDirectory('loop')
+                def atlas = java.nio.file.Files.createDirectories(tmp.resolve('atlas'))
+                java.nio.file.Files.createSymbolicLink(atlas.resolve('a'), java.nio.file.Paths.get('b/x'))
+                java.nio.file.Files.createSymbolicLink(atlas.resolve('b'), java.nio.file.Paths.get('a/y'))
+                input[0] = atlas.toString()
+                input[1] = [ '--outdir': atlas.resolve('a/out').toString() ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.toString().with { m -> m.startsWith('--outdir ') && m.contains(' is inside --atlas ') && m.endsWith(': the pipeline never writes the atlas. Give a --outdir outside it') }
+        }
+    }
+
+    test("outsideAtlas: a loop of links outside the atlas is not refused and does not overflow the stack") {
+        tag "link-loop"
+        function "outsideAtlas"
+        when {
+            function {
+                """
+                def tmp = java.nio.file.Files.createTempDirectory('loop')
+                def atlas = java.nio.file.Files.createDirectories(tmp.resolve('atlas'))
+                java.nio.file.Files.createSymbolicLink(tmp.resolve('c'), java.nio.file.Paths.get('d/x'))
+                java.nio.file.Files.createSymbolicLink(tmp.resolve('d'), java.nio.file.Paths.get('c/y'))
+                input[0] = atlas.toString()
+                input[1] = [ '--answer_cache': tmp.resolve('c/out').toString() ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+
+    // A link (or a dotted path) hides where the path really is: the refusal prints both whenever they differ, and only the
+    // given path when they do not.
+    test("outsideAtlas: the refusal prints the resolved path beside the given one when they differ, and not otherwise") {
+        function "outsideAtlas"
+        when {
+            function {
+                """
+                def tmp = java.nio.file.Files.createTempDirectory('inside')
+                def atlas = java.nio.file.Files.createDirectories(tmp.resolve('atlas'))
+                java.nio.file.Files.createSymbolicLink(tmp.resolve('link'), atlas)
+                input[0] = atlas.toString()
+                input[1] = [ '--answer_cache': tmp.resolve('link/cache').toString() ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            def m = function.result.toString()
+            // the given path ends /link/cache, the resolved one /atlas/cache
+            assert m ==~ /--answer_cache (\S+)\/link\/cache is inside --atlas \1\/atlas \(--answer_cache resolves to \1\/atlas\/cache\): the pipeline never writes the atlas\. Give a --answer_cache outside it/
         }
     }
 
@@ -691,6 +822,203 @@ nextflow_function {
         then {
             assert function.success
             assert function.result.contains("local/literature/texts/5 differs from --atlas's")
+        }
+    }
+
+    // The record of the earlier curator: a resume cannot check which curator its cached tasks came from when the record is
+    // present but says nothing, so it is refused like a missing one, naming the file and saying why.
+    test("checkCuratorVersion: a resume whose record is empty or only whitespace is refused, naming the file and saying it is empty") {
+        function "checkCuratorVersion"
+        when {
+            function {
+                """
+                input[0] = ' \\n'
+                input[1] = 'chd-curator 0.1.1\\n'
+                input[2] = true
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == "this -resume finds pipeline_info/curator_version.txt in its --outdir empty, so it cannot check which curator its cached tasks came from. Resume with the --outdir of the run it resumes, or start a new run without -resume"
+        }
+    }
+
+    test("checkCuratorVersion: a resume whose record could not be read is refused, naming the file and saying it is unreadable") {
+        function "checkCuratorVersion"
+        when {
+            function {
+                """
+                input[0] = new java.nio.file.AccessDeniedException('/out/pipeline_info/curator_version.txt')
+                input[1] = 'chd-curator 0.1.1\\n'
+                input[2] = true
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == "this -resume cannot read pipeline_info/curator_version.txt in its --outdir (java.nio.file.AccessDeniedException), so it cannot check which curator its cached tasks came from. Resume with the --outdir of the run it resumes, or start a new run without -resume"
+        }
+    }
+
+    test("checkCuratorVersion: an empty or unreadable record never refuses a run that is not a resume") {
+        function "checkCuratorVersion"
+        when {
+            function {
+                """
+                input[0] = new java.nio.file.AccessDeniedException('x')
+                input[1] = 'chd-curator 0.1.1\\n'
+                input[2] = false
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+
+    // readCuratorRecord reads the record once, whatever its state: null for no file, the text for a file (empty included),
+    // and the exception for a file that exists but cannot be read, so a start-up check can name it instead of failing with a
+    // raw IOException.
+    test("readCuratorRecord: no file is null") {
+        function "readCuratorRecord"
+        when {
+            function {
+                """
+                input[0] = java.nio.file.Files.createTempDirectory('record').resolve('none.txt')
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+
+    test("readCuratorRecord: an empty file is its empty text") {
+        function "readCuratorRecord"
+        when {
+            function {
+                """
+                def empty = java.nio.file.Files.createTempDirectory('record').resolve('empty.txt')
+                java.nio.file.Files.write(empty, new byte[0])
+                input[0] = empty
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == ''
+        }
+    }
+
+    // File permissions are not enforced for the superuser, so the unreadable case holds only for another user.
+    test("readCuratorRecord: a file that exists but cannot be read is the exception") {
+        function "readCuratorRecord"
+        when {
+            function {
+                """
+                def locked = java.nio.file.Files.createTempDirectory('record').resolve('locked.txt')
+                java.nio.file.Files.write(locked, 'chd-curator 0.1.1\\n'.bytes)
+                locked.toFile().setReadable(false, false)
+                input[0] = locked
+                """
+            }
+        }
+        then {
+            assert function.success
+            // nf-test hands a returned exception back as a map of its properties (measured: the class is not among them), so the
+            // test reads the file it names; the class name itself is asserted through checkCuratorVersion's message in resume.nf.test
+            // File permissions do not bind the superuser: if the chmod did not take effect (a root CI container) the read succeeds and
+            // returns the text, and this test passes vacuously with that result; it only proves the unreadable branch for another user
+            if (function.result instanceof String) {
+                assert function.result == 'chd-curator 0.1.1\n'
+            } else {
+                assert function.result instanceof Map && function.result.file.endsWith('/locked.txt') && function.result.containsKey('stackTrace')
+            }
+        }
+    }
+
+    // A state with no curation/literature folder at all is accepted today: the gene is named by the one folder under
+    // local/literature/runs and the literature file is compared only where the atlas holds one, so a state that carries no
+    // literature file differs from the atlas in nothing the check looks at. Pinned as the present behaviour, not as a
+    // decision that it must stay: a later change that wants a literature file in every state changes this test with it.
+    test("checkStateFolder: a state with no curation/literature folder is accepted, the gene being named by its run folder") {
+        function "checkStateFolder"
+        when {
+            function {
+                """
+                def tmp = java.nio.file.Files.createTempDirectory('state')
+                def put = { String rel, String text -> def f = tmp.resolve(rel); java.nio.file.Files.createDirectories(f.parent); java.nio.file.Files.write(f, text.bytes) }
+                ['atlas', 'state'].each { side ->
+                    put(side + '/curation/publications.yaml', 'p')
+                    put(side + '/curation/.id_registry.yaml', 'r')
+                }
+                java.nio.file.Files.createDirectories(tmp.resolve('state/local/literature/runs/GATA4/r1'))
+                assert !java.nio.file.Files.exists(tmp.resolve('state/curation/literature'))
+                input[0] = 1
+                input[1] = 'GATA4'
+                input[2] = tmp.resolve('state')
+                input[3] = 'r1'
+                input[4] = tmp.resolve('atlas')
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+
+    test("checkStateFolder: with no curation/literature folder, a run folder for another gene is still refused") {
+        function "checkStateFolder"
+        when {
+            function {
+                """
+                def tmp = java.nio.file.Files.createTempDirectory('state')
+                def put = { String rel, String text -> def f = tmp.resolve(rel); java.nio.file.Files.createDirectories(f.parent); java.nio.file.Files.write(f, text.bytes) }
+                ['atlas', 'state'].each { side ->
+                    put(side + '/curation/publications.yaml', 'p')
+                    put(side + '/curation/.id_registry.yaml', 'r')
+                }
+                java.nio.file.Files.createDirectories(tmp.resolve('state/local/literature/runs/NKX2-5/r1'))
+                input[0] = 1
+                input[1] = 'GATA4'
+                input[2] = tmp.resolve('state')
+                input[3] = 'r1'
+                input[4] = tmp.resolve('atlas')
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.toString().contains('is for NKX2-5, but gene GATA4 was asked for')
+        }
+    }
+
+    // A secrets store that cannot be read throws, and checkSite reports that as such, never as "not defined" (the key may
+    // be defined in a store this run cannot open). `defined` is the closure the workflow passes (secretDefined); here it throws.
+    test("checkSite: a secrets store that cannot be read is reported as unreadable, not as a missing secret") {
+        function "checkSite"
+        when {
+            function {
+                """
+                def tmp = java.nio.file.Files.createTempDirectory('site')
+                def preflight = tmp.resolve('preflight.json')
+                java.nio.file.Files.write(preflight, '{"roles": {"triage-screen": {"kind": "openai_compat", "key_env": "LLM_KEY"}}}'.bytes)
+                input[0] = preflight
+                input[1] = [:]
+                input[2] = [:]
+                input[3] = 'CHDATLAS_LITERATURE_PIPELINE:LITERATURE_PIPELINE'
+                input[4] = { name -> throw new java.io.IOException('store is damaged') }
+                input[5] = null
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == "role 'triage-screen' names key LLM_KEY, but the Nextflow secrets store could not be read (java.io.IOException)"
         }
     }
 }

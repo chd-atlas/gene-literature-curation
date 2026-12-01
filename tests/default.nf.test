@@ -350,7 +350,8 @@ nextflow_pipeline {
             def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
             assert workflow.failed
             assert ran == []
-            assert text.contains("reread")
+            // the whole refusal, as assets/schema_input.json words it
+            assert text.contains("column 'mode' must be 'new': 'backfill' is not available (assemble needs --verifier for a backfill, because its blind pass records no extracted_by, and the pipeline has no source for that name yet) and 'reread' is not available (curator v0.1.2's batch cannot plan a reread yet)")
         }
     }
 
@@ -373,6 +374,29 @@ nextflow_pipeline {
             assert text.contains("backfill")
             assert text.contains("--verifier")
             assert text.contains("no source for that name")
+        }
+    }
+
+    // `fields` belonged to backfill, which the sheet refuses, so the schema no longer declares it; an undeclared column is
+    // refused by the schema's additionalProperties, with nf-schema's own message (one sheet: mode new plus a fields column).
+    test("a stray fields column is refused at start by the schema, and no process runs") {
+        when {
+            def sheet = { header, row -> def f = new File("$outputDir/in.csv"); f.parentFile.mkdirs(); f.text = "${header}\n${row}\n"; f.toString() }
+            def csv = sheet('gene,mode,fields', 'GATA4,new,screened')
+            params {
+                input       = csv
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = "${projectDir}/tests/data/site/fake.yaml"
+                outdir = "$outputDir"
+            }
+        }
+        then {
+            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert workflow.failed
+            assert ran == []
+            // nf-schema's message for the undeclared column, as printed (measured): it names the column and its value.
+            assert text.contains("Error for field 'fields' (screened): False schema always fails")
         }
     }
 

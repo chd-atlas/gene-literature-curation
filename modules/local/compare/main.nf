@@ -22,8 +22,10 @@ process COMPARE {
         -- chd-curator compare '${meta.gene}' --run '${meta.run_id}' --root root \\
         :: chd-curator read-requests '${meta.gene}' --run '${meta.run_id}' --role judge --out judge-requests.jsonl --root root
     mkdir judge-rows
-    # split is not run on an empty file: some implementations write one empty output file for empty input, and an empty
-    # row file reaches JUDGE_PAGE's JSON parse as "Text must not be null or empty" for a gene with nothing to judge
+    # split is not run on an empty file. GNU coreutils split 8.32 writes no output file for an empty input (measured here
+    # with the same options), so this guard changes nothing under it; it is kept for a split that writes one empty file for
+    # empty input (not measured: no such split is available here), because an empty row file reaches JUDGE_PAGE's JSON parse
+    # as "Text must not be null or empty" for a gene with nothing to judge
     if [ -s judge-requests.jsonl ]; then
         split -l 1 -a 3 -d --additional-suffix=.jsonl judge-requests.jsonl judge-rows/row-
     fi

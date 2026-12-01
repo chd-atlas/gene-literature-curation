@@ -30,9 +30,7 @@ process PREFLIGHT {
 
     # The interpreter of the environment chd-curator lives in, so the site is read by curator's own loader.
     CURATOR="\$(command -v chd-curator)"
-    SHEBANG="\$(head -n 1 "\$CURATOR" | sed 's/^#!//')"
-    set -- \$SHEBANG
-    case "\$1" in */env) PY="\$2" ;; *) PY="\$1" ;; esac
+    PY="\$(curator-python "\$CURATOR")" || { echo "chd-curator at \$CURATOR: no python interpreter was found for it" >&2; exit 2; }
 
     "\$PY" -c "import importlib.metadata as m; print('chd-curator', m.version('chd-curator'))" > curator_version.txt
 

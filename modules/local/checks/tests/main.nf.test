@@ -31,6 +31,9 @@ nextflow_process {
         then {
             assert process.success
             def state = process.out.state[0][1].toString()
+            // the LIT015 path ran: check-validate found errors and accepted them as void approvals, which a state with no error
+            // at all would not print (that case exits before the line)
+            assert new File(new File(state).parentFile, '.command.out').text.contains('check-validate: only void approvals (LIT015), which review-page shows as cards')
             assert new File(state, "local/literature/runs/GATA4/${spec.run}/quotes.json").isFile()
             assert new File(state, 'curation/literature/GATA4.yaml').text.contains('One synthetic family had four')
         }
@@ -55,6 +58,8 @@ nextflow_process {
             assert process.failed
             assert process.errorReport.contains('terminated with an error exit status (1)')
             assert process.errorReport.contains('errors review-page does not accept')
+            // the code of the unrelated error check-validate lists (stderr, so the error report carries it): LIT004, not only the generic line
+            assert process.errorReport.contains('ERROR [LIT004]')
             def dir = new File((process.errorReport =~ /Work dir:\s+(\S+)/)[0][1])
             assert !new File(dir, 'state_out').exists()
         }
