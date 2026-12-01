@@ -11,7 +11,7 @@ as the pipeline would write it, the run's evidence, the texts it read, a review 
 the atlas: the package is integrated with `chd-curator integrate`, then reviewed and applied there with the atlas's own
 commands. The README has the flow diagram and the step table.
 
-**What passes start-up today, for a site with real models, is a native run under the local executor.** Curator v0.1.2's
+**What passes start-up today, for a site with real models, is a native run under the local executor.** Curator v0.1.3's
 register holds no `pass` entry for any role; for the four capable roles it holds only `reference` entries, all for
 `claude_code` models, and the pipeline refuses a `claude_code` role under a container engine or a non-local executor
 (below). Every container and scheduler command on this page is therefore for a site whose capable roles hold `pass`
@@ -87,7 +87,7 @@ never commit it: it holds no key, only `key_env`, the name of the environment va
 refuses the common shapes of a pasted secret, but cannot prove a file holds none. The roles, in run order, are
 `triage-screen`, `triage-check`, `extract`, `blind-read` and `judge`; `extract` and `blind-read` must be different models.
 
-Every fact in this table comes from curator's README and `chd-curator ask --help` at v0.1.2:
+Every fact in this table comes from curator's README and `chd-curator ask --help` at v0.1.2 (the `ask --help` exit codes and options were re-read at v0.1.3 and are unchanged for what the rows below state):
 
 | Backend `kind`   | What it is                                                                                                       | Secret                                                                                                                                           | Needs a register entry?                                                                                      |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
@@ -231,8 +231,9 @@ command line or in a `-params-file`, never in a `-c` config file.
 
 | Parameter                   | Default                                                   | Description                                                                                                                 |
 | --------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `--curator_container`       | `ghcr.io/chd-atlas/curator@sha256:91527e53…aeeaee4`       | The curator image every process but `LLAMA_ASK`, `CLUSTER_ASK` and `RUN_STATUS` runs in, pinned by digest (curator v0.1.2). |
-| `--curator_llama_container` | `ghcr.io/chd-atlas/curator-llama@sha256:f39ca9a0…59eb111` | The curator image with the llama.cpp server a local triage screen runs in, pinned by digest (curator v0.1.2).               |
+| `--curator_commit`          | `78632e1b…c70ef`                                     | The commit of curator's v0.1.3 tag: the one pin `-profile conda` installs curator from. |
+| `--curator_container`       | `ghcr.io/chd-atlas/curator@sha256:d249cda5…d976325`       | The curator image every process but `LLAMA_ASK`, `CLUSTER_ASK` and `RUN_STATUS` runs in, pinned by digest (curator v0.1.3). |
+| `--curator_llama_container` | `ghcr.io/chd-atlas/curator-llama@sha256:6a7bf61a…29d0865` | The curator image with the llama.cpp server a local triage screen runs in, pinned by digest (curator v0.1.3).               |
 
 ### Local model options (hidden)
 
@@ -363,7 +364,7 @@ Without an engine profile the processes run natively and expect `chd-curator` on
 
 **State of the images, as measured.** At 2026-11-28T15:16:52Z, with no credentials, an anonymous token was granted for both
 GHCR packages (`curator` and `curator-llama`), and `GET /v2/chd-atlas/<image>/manifests/<tag>` answered HTTP 200 for the
-v0.1.1 tags with a `docker-content-digest` equal to the pins then; the v0.1.2 manifests answered HTTP 200 by digest to an anonymous token (2026-11-30; a pull was not measured): the packages are public. **Not measured: a
+v0.1.1 tags with a `docker-content-digest` equal to the pins then; the v0.1.2 manifests answered HTTP 200 by digest to an anonymous token (2026-11-30; a pull was not measured), and so did a manifest HEAD of `:v0.1.3` for each image, with a `docker-content-digest` equal to the digest pinned (2026-12-01; a manifest read, not a layer pull): the packages are public. **Not measured: a
 `singularity pull` or an `apptainer pull`, or a Singularity or Apptainer run of this pipeline.** The one container run measured
 (CI, Docker, at commit c0f551f, on GitHub's ubuntu runner, inside the nf-test test of `tests/default.nf.test` that runs
 `-profile test,docker`) used the test's own site, `tests/data/site/fake.yaml`, which scripts no answers. It ran PREFLIGHT
@@ -371,11 +372,18 @@ through the last triage combine in containers, then stopped at `TRIAGE_APPLY` (e
 error is ignored, so GATA4 was not packaged), exactly as the same inputs stop natively (measured natively on 25.10.4, with the
 same process sequence). No container has run past triage, so container runs stay unsupported. The Nextflow run itself
 completed; only the gene did not. What the other tests measure is a native run: `chd-curator` installed non-editable on
-the `PATH`, as in `.github/actions/native-env`. The images' digests are those of curator v0.1.2; each image is labelled with
+the `PATH`, as in `.github/actions/native-env`. The images' digests are those of curator v0.1.3; each image is labelled with
 the atlas commit it pins, which the pipeline does not run, because it always runs the atlas it is given from `--atlas`
 (`PYTHONPATH=<atlas>/src`).
 
-The pipeline's processes declare no conda environment, so `-profile conda` has nothing to install.
+**Conda.** `-profile conda` (or `mamba`) gives every process that runs in the curator image (all but `LLAMA_ASK`, `CLUSTER_ASK` and
+`RUN_STATUS`, which run no curator container) the environment in `assets/curator-environment.yml`: Python 3.12, `pip` and `git` from
+conda-forge, and curator installed with pip from the one pinned commit, `params.curator_commit` (the same sha as in
+`.github/actions/native-env/action.yml`; `tests/test_curator_pin.py` compares the three). `--screen_route llama` is refused at start
+under conda or mamba, because the llama.cpp server it runs ships only in the `curator-llama` image: use `-profile docker` or
+`singularity`, or another `--screen_route`. The conda profile has not been run end to end by this change (no conda was
+available where it was written): `nextflow run . -profile test,conda --outdir <OUTDIR>` is the run that measures it, and its first-run
+environment build time is not recorded here.
 
 ## Local models
 
@@ -503,7 +511,7 @@ every other status `infrastructure`), **not the cause**:
 - **Exit 75 is infrastructure, and treated like exit 1.** The task's gene is dropped, the run goes on, and the failure is
   recorded with `kind` `infrastructure` (the cluster, ssh, the job, the model server or a service the task calls failed,
   which says nothing about the gene). Two sources: curator's own status for an outage, and the pipeline's own mapping.
-  Curator v0.1.2 exits 75 (read from its README and code; measured for `SEARCH` only: see below) when PubMed is
+  Curator v0.1.3 exits 75 (read from its README and code at v0.1.2, and for `ask` from its `--help` at v0.1.3; measured for `SEARCH` only: see below) when PubMed is
   unreachable or answers HTTP 429 or 5xx in `search` (`SEARCH`), `texts` (`TEXTS`, its PubMed step), `merge` (`MERGE`, when it adds a
   Publication), `triage-requests` (`TRIAGE_REQUESTS`) and `abstracts` and `add-publication` (which the pipeline does not run);
   when VariantValidator is unreachable or answers HTTP 429 or 5xx in `normalise` (`PLACE`); and in `ask`, when `--allow-errors` is not
@@ -543,7 +551,7 @@ every other status `infrastructure`), **not the cause**:
   - On the `llama` route (`LLAMA_ASK`) a server that exits before it is healthy, or is not healthy in time, is a failed
     task: `serve-and-ask.sh` exits 1, and `LLAMA_ASK` turns that 1 into 75 (its module test measures a server that exits
     before it is healthy). The same 1, and so 75, comes from `serve-and-ask.sh` finding no free port and from `ask` meeting
-    an `OSError` (read from curator v0.1.2, not measured). A server that dies after it became healthy is not a failed task:
+    an `OSError` (read from curator v0.1.3's `serve-and-ask.sh` and `ask.py`, not measured). A server that dies after it became healthy is not a failed task:
     `ask` writes an error row for each request it did not answer, and the task succeeds (measured with the stub server: 2
     rows answered, 1 error row, task successful); the check then decides those hits, as after an `ask` route outage. Its
     other failures keep their codes (2 for a bad argument). What follows for a failed task is the shadow bullet's, below.
@@ -556,7 +564,7 @@ every other status `infrastructure`), **not the cause**:
     file, so `qualify triage` has none to score. For a gene that kept its screen file, `chd-curator qualify triage <GENE>` takes
     `--screen` with that file, one `--check` for each check round the triage record holds, in order (`<GENE>.triage-check-1.answers.jsonl`,
     then `<GENE>.triage-check-2.answers.jsonl` when a follow-up round ran; see [the output](output.md)), `--run` with the run id, `--site` with the site config (its `triage-screen` role) and `--gold-root <atlas>` (`--site` is required in v0.1.2, `--gold-root` defaults to `.`; read from its code, the command was not run). The pinned
-    curator v0.1.2 takes `--check` more than once and merges the rounds as `triage-combine` does (read from the command's `--help`; the command was not run); v0.1.1 took one. Measured with the cluster fakes and an ssh that cannot make the
+    curator v0.1.3 takes `--check` more than once and merges the rounds as `triage-combine` does (read from the command's `--help`; the command was not run); v0.1.1 took one. Measured with the cluster fakes and an ssh that cannot make the
     remote folder (exit 75) on the shadow GATA4 site: the gene is packaged, the run exits 0, `genes.tsv` has the one
     `packaged` row, and the triage record has no screen answers file. What a `-resume` does with such a gene is not measured.
 
@@ -566,7 +574,7 @@ The cause is in the task's work folder, whose path `genes.tsv` gives: read its `
   read, and curator's `batch` says so with exit 2 and the line `error: <GENE>: no paper to read`; only the `BATCH`
   process recognises that line. The gene is finished as `nothing to read`: **nothing failed**, the run goes on and exits
   0 unless another gene failed, and the gene's triage decisions are published under `<outdir>/<GENE>/` (with its `triage/` record). It gets **no package, no review page and no
-  report**, because curator v0.1.2's `review-page` refuses a run that only triaged. The owner reads such a gene's triage
+  report**, because curator v0.1.3's `review-page` refuses a run that only triaged. The owner reads such a gene's triage
   decisions in the published `curation/literature/<GENE>.yaml`, and they reach no `chd-curator integrate`. Any other exit
   2 from `BATCH` still stops the run.
 

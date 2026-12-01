@@ -40,6 +40,12 @@ workflow PIPELINE_INITIALISATION {
 
     ch_versions = channel.empty()
 
+    // Refused first, before the version utility below runs `conda list`: a run that cannot work should not need conda to say so.
+    // Route 2 runs llama.cpp's server, which only the curator-llama image ships: there is no conda environment for it.
+    if (!help && !help_full && params.screen_route == 'llama' && workflow.profile.tokenize(',').intersect(['conda', 'mamba']).size() >= 1) {
+        error "--screen_route llama needs the curator-llama container, and -profile conda or mamba runs none: use -profile docker or singularity, or a different --screen_route (ask or cluster)"
+    }
+
     //
     // Print version and exit if required and dump pipeline parameters to JSON file
     //

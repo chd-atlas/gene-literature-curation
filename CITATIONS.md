@@ -45,7 +45,7 @@ site, not by this pipeline; cite the model you used.
 
 ## Software
 
-- [chd-curator](https://github.com/chd-atlas/curator), the command line every process runs (v0.1.2).
+- [chd-curator](https://github.com/chd-atlas/curator), the command line every process runs (v0.1.3).
 
 - [Docker](https://www.docker.com/), [Singularity](https://sylabs.io/docs/) and [Apptainer](https://apptainer.org/), the container engines the profiles can use.
 

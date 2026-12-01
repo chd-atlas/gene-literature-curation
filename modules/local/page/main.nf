@@ -4,6 +4,7 @@ process PAGE {
     tag "${meta.gene}"
     label 'process_single'
 
+    conda "${moduleDir}/../../../assets/curator-environment.yml"
     container "${params.curator_container}"
 
     input:

@@ -6,6 +6,7 @@ process BASE {
     // A resume always re-hashes: the atlas is read by value, so Nextflow cannot see it change.
     cache false
 
+    conda "${moduleDir}/../../../assets/curator-environment.yml"
     container "${params.curator_container}"
 
     input:

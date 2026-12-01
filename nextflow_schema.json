@@ -119,19 +119,27 @@
             "title": "Container options",
             "type": "object",
             "fa_icon": "fas fa-box",
-            "description": "The container images the processes run in, pinned by digest.",
+            "description": "The curator release the pipeline pins (one commit) and the container images the processes run in, pinned by digest.",
             "hidden": true,
             "properties": {
+                "curator_commit": {
+                    "type": "string",
+                    "default": "78632e1ba598891f5ce7bdabd705f585c16e70ef",
+                    "pattern": "^[0-9a-f]{40}$",
+                    "description": "The commit of the curator release tag the pipeline pins (v0.1.3): `-profile conda` installs curator from it.",
+                    "fa_icon": "fas fa-code-branch",
+                    "hidden": true
+                },
                 "curator_container": {
                     "type": "string",
-                    "default": "ghcr.io/chd-atlas/curator@sha256:91527e53029cc60ec085d47892156fc13efc8e2dadb1e2d21fcdee793aeeaee4",
+                    "default": "ghcr.io/chd-atlas/curator@sha256:d249cda5e57e133623307ebd0dc9f19a5d180319c6adc39dfffdcbf27d976325",
                     "description": "The curator image every process but LLAMA_ASK, CLUSTER_ASK and RUN_STATUS runs in, pinned by digest.",
                     "fa_icon": "fas fa-box",
                     "hidden": true
                 },
                 "curator_llama_container": {
                     "type": "string",
-                    "default": "ghcr.io/chd-atlas/curator-llama@sha256:f39ca9a068bc48c148800b5861fd24e1677d16d48aeefdc3df561aa3b59eb111",
+                    "default": "ghcr.io/chd-atlas/curator-llama@sha256:6a7bf61aa7d48d7b94fc390cebda47625b16d41b75f8ba074fa4b590a29d0865",
                     "description": "The curator image with the llama.cpp server a local triage screen runs in, pinned by digest.",
                     "fa_icon": "fas fa-box",
                     "hidden": true

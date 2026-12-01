@@ -5,6 +5,7 @@ process SEARCH {
     label 'process_single'
     label 'network'
 
+    conda "${moduleDir}/../../../assets/curator-environment.yml"
     container "${params.curator_container}"
 
     input:

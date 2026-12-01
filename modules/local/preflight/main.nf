@@ -8,6 +8,7 @@ process PREFLIGHT {
     // again: both are read by path, so Nextflow cannot see them change, as with BASE.
     cache false
 
+    conda "${moduleDir}/../../../assets/curator-environment.yml"
     container "${params.curator_container}"
 
     input:

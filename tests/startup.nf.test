@@ -1154,6 +1154,35 @@ nextflow_pipeline {
         }
     }
 
+    // The llama route runs a server only the curator-llama image ships; conda installs curator alone. The profile is what
+    // decides, so this is a nested `nextflow run` with `-profile test,conda` (nf-test fixes the outer run's profile at
+    // `test`); the outer run is a help request. A run is refused before any process, so nothing is installed.
+    test("the llama route is refused under conda or mamba, naming --screen_route and the way out") {
+        when {
+            params {
+                help   = true
+                outdir = "$outputDir/help-out"
+            }
+        }
+        then {
+            assert workflow.success
+            assert System.getenv('CHD_CURATOR_SITE') == ''
+            def launch = new File("$outputDir/launch"); launch.mkdirs()
+            ['conda', 'mamba'].each { engine ->
+                def cmd = ['nextflow', 'run', "${projectDir}/main.nf", '-profile', "test,${engine}", '-c', "${projectDir}/tests/nextflow.config",
+                           '--gene', 'MMP21', '--screen_route', 'llama', '--atlas', System.getenv('CHD_ATLAS_ROOT'),
+                           '--site_config', "${projectDir}/tests/data/site/fake.yaml", '--outdir', "$outputDir/out-${engine}",
+                           '-work-dir', "$outputDir/work-${engine}"]
+                def p = new ProcessBuilder(cmd*.toString()).directory(launch).redirectErrorStream(true).start()
+                def out = p.inputStream.text; p.waitFor()
+                assert p.exitValue() != 0, out
+                assert out.contains('--screen_route llama needs the curator-llama container'), out
+                assert out.contains('use -profile docker or singularity, or a different --screen_route'), out
+                assert !new File("$outputDir/work-${engine}").exists() || new File("$outputDir/work-${engine}").list().length == 0, out
+            }
+        }
+    }
+
     test("neither --gene nor --input is refused, naming the fix") {
         when {
             params {

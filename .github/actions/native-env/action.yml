@@ -2,7 +2,7 @@ name: "Native test environment"
 description: >-
   The environment the tests run in, with no container: the atlas at the commit tests/data/e2e/atlas-commit
   names (checked out to atlas/ and installed), and chd-curator installed non-editable on PATH.
-  The container images the pipeline pins are curator v0.1.2's (the packages are public since 2026-11-28; the one container run measured, of the v0.1.1 images, did not complete); the
+  The container images the pipeline pins are curator v0.1.3's (the packages are public since 2026-11-28; the one container run measured, of the v0.1.1 images, did not complete); the
   tests run natively on the same version, so a native test and a container run use one curator.
 runs:
   using: "composite"
@@ -36,12 +36,12 @@ runs:
       working-directory: atlas
       run: uv sync --locked
 
-    # Curator is public. The sha is the commit the v0.1.2 tag points at (a sha, not the tag, so a moved tag cannot change CI).
+    # Curator is public. The sha is the commit the v0.1.3 tag points at (a sha, not the tag, so a moved tag cannot change CI).
     - name: Install chd-curator
       shell: bash
       run: |
         python -m venv "$RUNNER_TEMP/curator"
-        "$RUNNER_TEMP/curator/bin/pip" install "git+https://github.com/chd-atlas/curator@1d97e0d4a4d94f95b4819d55670236d54af13b7f"
+        "$RUNNER_TEMP/curator/bin/pip" install "git+https://github.com/chd-atlas/curator@78632e1ba598891f5ce7bdabd705f585c16e70ef"
         echo "$RUNNER_TEMP/curator/bin" >> "$GITHUB_PATH"
 
     - name: Point the tests at the atlas
@@ -54,7 +54,7 @@ runs:
     - name: Show what is installed
       shell: bash
       run: |
-        # No pipe into head: under pipefail an early close fails the step (curator v0.1.2 has no --version, measured).
+        # No pipe into head: under pipefail an early close fails the step (curator v0.1.3 has no --version, measured).
         "$RUNNER_TEMP/curator/bin/python" -c 'import importlib.metadata as m; print("chd-curator", m.version("chd-curator"))'
         chd-curator --help > /dev/null
         echo "atlas $(git -C atlas rev-parse HEAD)"
