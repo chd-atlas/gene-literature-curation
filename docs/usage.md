@@ -411,7 +411,9 @@ in this repository.
    is cancelled and fails the task with the job id and the state (exit 75, or exit 2 when the job refused its own
    configuration: see below), and the answers that came back stay in the task folder.
    It needs these params, and refuses to start (exit 2, naming the missing one) without any of the required ones, which are
-   all but `cluster_modules`, `cluster_poll_seconds`, `cluster_max_empty_polls` and `cluster_max_hours`. It also refuses a
+   all but `cluster_modules`, `cluster_poll_seconds`, `cluster_max_empty_polls`, `cluster_max_hours` and `cluster_curator`
+   (which defaults from `cluster_dir`), and which need `cluster_sbatch_args` only when the site file's `cluster:` section does
+   not give the request (below). It also refuses a
    `cluster_max_hours` that is not a positive number (hours) or a `cluster_max_empty_polls` that is not a positive whole number
    (exit 2, naming it), and refuses a comma in any value except
    `cluster_sbatch_args` (the values travel in `sbatch --export`, a comma-separated list). A space in `cluster_dir` is not refused:
@@ -421,18 +423,31 @@ in this repository.
    real ssh server). `-s` needs the cluster's `rsync` to be 3.0 or later (the version that added it, from rsync's release
    notes, not measured on a cluster):
 
-   | param                     | what it is                                                                                                                                                                    |
-   | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-   | `cluster_host`            | an ssh alias (the pipeline uses `ssh -o BatchMode=yes`, so the login must not prompt)                                                                                         |
-   | `cluster_dir`             | the remote working folder; each task uses `<cluster_dir>/<run id>/<gene>/<task hash>/`                                                                                        |
-   | `cluster_sbatch_args`     | partition, account, cpus, memory and time, one string                                                                                                                         |
-   | `cluster_curator`         | the `chd-curator` executable on the cluster                                                                                                                                   |
-   | `cluster_llama_server`    | the `llama-server` executable on the cluster                                                                                                                                  |
-   | `cluster_model_file`      | the GGUF on the cluster                                                                                                                                                       |
-   | `cluster_modules`         | optional: space-separated modules the job loads first (no commas)                                                                                                             |
-   | `cluster_poll_seconds`    | seconds between `sacct` polls (default 120)                                                                                                                                   |
-   | `cluster_max_empty_polls` | how many polls in a row may return no state before the job is cancelled and the task fails (default 30)                                                                       |
-   | `cluster_max_hours`       | the longest the task waits for the job after submitting it, less if a `process.resourceLimits` time caps the task (see below); then it cancels the job and fails (default 24) |
+   | param                     | what it is                                                                                                                                                                               |
+   | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | `cluster_host`            | an ssh alias (the pipeline uses `ssh -o BatchMode=yes`, so the login must not prompt)                                                                                                    |
+   | `cluster_dir`             | the remote working folder; each task uses `<cluster_dir>/<run id>/<gene>/<task hash>/`                                                                                                   |
+   | `cluster_sbatch_args`     | optional: partition, account, cpus, memory and time, one string, used as given (nothing is added). Without it the request is built from the next three                                   |
+   | `cluster_partition`       | site file `cluster.partition`: the job's `--partition`                                                                                                                                   |
+   | `cluster_memory`          | site file `cluster.memory`: the job's `--mem`                                                                                                                                            |
+   | `cluster_job_hours`       | site file `cluster.max_hours`: the job's `--time` (`ceil(hours * 60)` minutes as `H:MM:00`: 1.5 is `1:30:00`); a positive number, and not more than `cluster_max_hours`                  |
+   | `cluster_curator`         | the `chd-curator` executable on the cluster; by default `<cluster_dir>/curator-<12 hex of the pinned curator commit>/bin/chd-curator`, where `chd-curator check-setup --fix` installs it |
+   | `cluster_llama_server`    | the `llama-server` executable on the cluster                                                                                                                                             |
+   | `cluster_model_file`      | the GGUF on the cluster                                                                                                                                                                  |
+   | `cluster_modules`         | optional: space-separated modules the job loads first (no commas)                                                                                                                        |
+   | `cluster_poll_seconds`    | seconds between `sacct` polls (default 120)                                                                                                                                              |
+   | `cluster_max_empty_polls` | how many polls in a row may return no state before the job is cancelled and the task fails (default 30)                                                                                  |
+   | `cluster_max_hours`       | the longest the task waits for the job after submitting it, less if a `process.resourceLimits` time caps the task (see below); then it cancels the job and fails (default 24)            |
+
+   Built from the site, the request is `--partition`, `--cpus-per-task` (the screen entry's own `settings.cores`, read with
+   `chd-curator`'s `python -m chd_curator.jobs cores`; a site entry without it is refused, exit 2), `--mem` and `--time`; each value
+   is quoted so the cluster's shell reads it as one word. A path in `cluster_dir`, `cluster_curator`, `cluster_llama_server` or
+   `cluster_model_file` that begins with exactly `$WORK/` or `~/` is expanded with the cluster's own `$WORK` and `$HOME`, read
+   in one ssh at the start of the task (an unset one is refused, exit 2, naming the host and the param; an ssh that cannot read
+   them is an outage, exit 75). Any other form (`$WORKDIR/x`, `${WORK}/x`, `~user/x`, a `$WORK` in the middle) is passed on as
+   written, and nothing expands it: the job then sees the literal text. Before the copy and the submit the task runs the
+   `python` beside `cluster_curator` to read the cluster's `chd-curator` version and refuses (exit 2) a version other than its
+   own, or a cluster with none there, naming both and `chd-curator check-setup --fix`.
 
    The cluster needs curator installed once, in a virtual environment the site keeps (`cluster_curator` is its
    `chd-curator`), and a built `llama-server`. It needs no atlas checkout: what `chd-curator ask` reads under

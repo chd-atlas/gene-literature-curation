@@ -1,0 +1,14 @@
+# Test site with settings.cores (the cluster route's --cpus-per-task) for the local-model modules: the screen is a local llama-server (openai_compat), which
+# serve-and-ask.sh starts and gives its own base_url. No host, no key, no path.
+roles:
+  triage-screen:
+    id: screen-local
+    kind: openai_compat
+    model: stub-model
+    context_tokens: 100000
+    concurrency: 2
+    settings:
+      base_url: http://placeholder.invalid/v1
+      json_schema: true
+      cores: 3
+      server_args: "--load-mode none --reasoning off --jinja"

@@ -12,6 +12,17 @@ def clusterMaxHours(p) {
     v != null && v.toString().isNumber() && v.toString().toDouble() > 0 ? v.toString().toDouble() : null
 }
 
+// a positive number (hours) as an exact decimal, or null: 0.1 h must be 6 minutes, not the 7 that 0.1 * 60 = 6.000000000000001 rounds up to
+def positiveHours(v) {
+    def t = v == null ? '' : v.toString().trim()
+    t.isNumber() && new BigDecimal(t) > 0 ? new BigDecimal(t) : null
+}
+
+// whole minutes as sbatch's H:MM:00 (150 -> 2:30:00)
+def sbatchTime(long minutes) {
+    "${minutes.intdiv(60)}:${String.format('%02d', minutes % 60)}:00"
+}
+
 process CLUSTER_ASK {
     tag "${meta.gene}"
     label 'cluster_ssh'   // the task only talks to the cluster
@@ -46,11 +57,26 @@ process CLUSTER_ASK {
     def prefix = task.ext.prefix ?: "${meta.gene}.triage-screen"
     // Only the screen is ever shadowed: curator exits 2 for --shadow on any other role.
     def shadow = meta.shadow in [true, 'true'] ? ' --shadow' : ''
-    // Every site-specific value is a param (nextflow_schema.json); refuse, naming it, before anything reaches ssh.
-    def needed = ['cluster_host', 'cluster_dir', 'cluster_sbatch_args', 'cluster_curator', 'cluster_llama_server', 'cluster_model_file']
+    // Every site-specific value is a param (nextflow_schema.json, filled from the site file's cluster: section); refuse,
+    // naming it, before anything reaches ssh. cluster_curator defaults (nextflow.config) from cluster_dir, so a missing
+    // one means there is no cluster_dir either.
+    def needed = ['cluster_host', 'cluster_dir', 'cluster_curator', 'cluster_llama_server', 'cluster_model_file']
     def missing = needed.find { x -> params[x] == null || params[x].toString().trim().isEmpty() }
     // --export takes a comma-separated list, so a comma in a value would split it.
-    def comma = (needed - ['cluster_sbatch_args'] + ['cluster_modules']).find { x -> params[x] != null && params[x].toString().contains(',') }
+    def comma = (needed + ['cluster_modules']).find { x -> params[x] != null && params[x].toString().contains(',') }
+    // The sbatch request: an explicit cluster_sbatch_args is used as given (it is word-split on the cluster on purpose and
+    // nothing is added); without it, the site's partition, memory and hours, and the screen entry's cores read below.
+    def explicitArgs = params.cluster_sbatch_args != null && !params.cluster_sbatch_args.toString().trim().isEmpty()
+    def siteMissing = explicitArgs ? [] : ['cluster_partition', 'cluster_memory', 'cluster_job_hours'].findAll { x -> params[x] == null || params[x].toString().trim().isEmpty() }
+    def jobHours = explicitArgs ? null : positiveHours(params.cluster_job_hours)
+    def jobTime = jobHours == null ? '' : sbatchTime(jobHours.multiply(60).setScale(0, java.math.RoundingMode.CEILING).longValue())
+    // The request built from the site, as the script's lines: each value is one token for the cluster's word splitting, so it is
+    // quoted with q(); the cores are the screen entry's own settings.cores (curator resolves a use: role and refuses to guess one).
+    def siteArgs = explicitArgs ? '' : """
+    CORES="\$("\$PY" -m chd_curator.jobs cores "\$SITE" triage-screen)" || fail "cannot read settings.cores of the triage-screen entry in \$SITE (curator's message is above): set it there, or give params.cluster_sbatch_args" 2
+    case "\$CORES" in ''|*[!0-9]*|0) fail "settings.cores of the triage-screen entry in \$SITE is not a whole number of at least 1 (got: \$CORES)" 2 ;; esac
+    SBATCH_ARGS="--partition=\$(q ${sq(params.cluster_partition)}) --cpus-per-task=\$CORES --mem=\$(q ${sq(params.cluster_memory)}) --time=${jobTime}"
+    """
     def answers = "${prefix}.answers.jsonl"
     def rules = "${atlas}/curator/curator-rules.md"
     def hours = clusterMaxHours(params)
@@ -66,7 +92,10 @@ process CLUSTER_ASK {
     def waitWhy = capped ? "the task's time limit less ten minutes" : 'params.cluster_max_hours'
     def refusal = missing ? "echo 'CLUSTER_ASK: params.${missing} is not set' >&2; exit 2"
                 : comma ? "echo 'CLUSTER_ASK: params.${comma} must not contain a comma' >&2; exit 2"
+                : siteMissing ? "echo 'CLUSTER_ASK: no sbatch request: set params.cluster_sbatch_args, or all of the site file cluster: partition, memory and max_hours (--cluster_partition, --cluster_memory, --cluster_job_hours); not set: ${siteMissing.collect { x -> 'params.' + x }.join(', ')}' >&2; exit 2"
+                : !explicitArgs && jobHours == null ? "echo 'CLUSTER_ASK: params.cluster_job_hours must be a positive number of hours (site file cluster.max_hours, or --cluster_job_hours)' >&2; exit 2"
                 : !hoursOk ? "echo 'CLUSTER_ASK: params.cluster_max_hours must be a positive number' >&2; exit 2"
+                : jobHours != null && jobHours > new BigDecimal(hours.toString()) ? "echo 'CLUSTER_ASK: the job asks for ${jobHours.stripTrailingZeros().toPlainString()} h (site file cluster.max_hours, or --cluster_job_hours), longer than the ${hours} h this task waits for a job (--cluster_max_hours): raise --cluster_max_hours or lower cluster.max_hours' >&2; exit 2"
                 : !pollsOk ? "echo 'CLUSTER_ASK: params.cluster_max_empty_polls must be a positive whole number' >&2; exit 2"
                 : maxSeconds <= 0 ? "echo \"CLUSTER_ASK: the task's time limit (${limitSeconds} s) is too short for a cluster job: it keeps ${keepSeconds} s for the copy back and the cancel, and params.cluster_max_hours is ${spanLabel(paramSeconds)}\" >&2; exit 2"
                 : ''
@@ -75,7 +104,8 @@ process CLUSTER_ASK {
     set -euo pipefail
     shopt -s nullglob
     HOST=${sq(params.cluster_host)}
-    SBATCH_ARGS=${sq(params.cluster_sbatch_args)}
+    ${explicitArgs ? "SBATCH_ARGS=${sq(params.cluster_sbatch_args)}" : '# SBATCH_ARGS: built below from the site file'}
+    CLUSTER_DIR=${sq(params.cluster_dir)}
     REMOTE_CURATOR=${sq(params.cluster_curator)}
     POLL=${sq(params.cluster_poll_seconds)}
     MODULES=${sq(params.cluster_modules ?: '')}
@@ -91,11 +121,7 @@ process CLUSTER_ASK {
     # 75: the cluster, ssh or the job failed, which says nothing about the gene (the configuration refusals pass 2: the
     # task's own, and a job's own refusal, after the poll)
     fail() { echo "CLUSTER_ASK: \$1" >&2; exit "\${2:-75}"; }
-    ssh_() { ssh -o BatchMode=yes "\$HOST" "\$@"; }
-
-    # One folder per task on the cluster. The task hash is read from this task's own directory.
-    HASH="\$(basename "\$(dirname "\$PWD")")\$(basename "\$PWD")"
-    FOLDER=${sq(params.cluster_dir)}/${meta.run_id}/${meta.gene}/"\$HASH"
+    ssh_() { ssh -o BatchMode=yes -- "\$HOST" "\$@"; }
 
     # What `ask` reads under --root for this role is one file, curator/curator-rules.md (measured: an
     # empty root is refused, a root holding only that file answers with the same rules_digest as the
@@ -107,6 +133,34 @@ process CLUSTER_ASK {
     EXE="\$(command -v chd-curator)" || fail "chd-curator is not on PATH" 2
     PY="\$(curator-python "\$EXE")" || PY=python3
     "\$PY" -m chd_curator.jobs site "\$SITE" triage-screen http://127.0.0.1/v1 cluster-site.yaml || fail "cannot write the one-role site from \$SITE" 2
+    VERCODE='import importlib.metadata as m; print(m.version("chd-curator"))'
+    LOCAL_VERSION="\$("\$PY" -c "\$VERCODE")" || fail "cannot read the version of this task's chd-curator" 2
+    ${siteArgs}
+    # The cluster's own \$WORK and \$HOME, read in one ssh: a path of the site file that begins with exactly \$WORK/ or ~/ is
+    # expanded here, because rsync -s and the quoted ssh paths below let no shell on the cluster read it. Nothing else is
+    # expanded (\$WORKDIR/x, \${WORK}/x, ~user/x and a \$WORK in the middle stay as written).
+    REMOTE_ENV="\$(ssh_ 'echo "WORK=\$WORK"; echo "HOME=\$HOME"')" || fail "ssh \$HOST: cannot read its WORK and HOME"
+    RWORK="\$(printf '%s\\n' "\$REMOTE_ENV" | sed -n 's/^WORK=//p' | head -n 1)"
+    RHOME="\$(printf '%s\\n' "\$REMOTE_ENV" | sed -n 's/^HOME=//p' | head -n 1)"
+    # expand VAR PARAM: VAR's value with a leading \$WORK/ or ~/ replaced by the cluster's
+    expand() {
+        local value="\${!1}" work_prefix='\$WORK/' home_prefix='~/'
+        case "\$value" in
+            "\$work_prefix"*) [ -n "\$RWORK" ] || fail "\\\$WORK is not set on \$HOST, so params.\$2 (\$value) cannot be expanded there: give an absolute path" 2
+                value="\$RWORK/\${value#"\$work_prefix"}" ;;
+            "\$home_prefix"*) [ -n "\$RHOME" ] || fail "\\\$HOME is not set on \$HOST, so params.\$2 (\$value) cannot be expanded there: give an absolute path" 2
+                value="\$RHOME/\${value#"\$home_prefix"}" ;;
+        esac
+        printf -v "\$1" '%s' "\$value"
+    }
+    expand CLUSTER_DIR cluster_dir
+    expand REMOTE_CURATOR cluster_curator
+    expand LLAMA_SERVER cluster_llama_server
+    expand MODEL_FILE cluster_model_file
+
+    # One folder per task on the cluster. The task hash is read from this task's own directory.
+    HASH="\$(basename "\$(dirname "\$PWD")")\$(basename "\$PWD")"
+    FOLDER="\$CLUSTER_DIR"/${meta.run_id}/${meta.gene}/"\$HASH"
 
     # A job id exists only after the submit; until then there is nothing to cancel. The traps are installed first, so a TERM
     # or INT from here to the end of the copy back is served (they are removed after the cancel of an unfinished job, or
@@ -126,6 +180,17 @@ process CLUSTER_ASK {
     trap 'cancel; exit 130' INT
 
     ssh_ "mkdir -p -- \$(q "\$FOLDER")" || fail "ssh \$HOST: cannot create \$FOLDER"
+    # The job runs the cluster's chd-curator, so it must be the version this task checked its inputs with: the python of the
+    # venv beside it names the version. A different version, or no venv there, is a configuration to fix (exit 2); ssh itself
+    # failing (255) is an outage. Checked before anything is copied or submitted.
+    REMOTE_PY="\$(dirname "\$REMOTE_CURATOR")/python"
+    if REMOTE_VERSION="\$(ssh_ "\$(q "\$REMOTE_PY") -c \$(q "\$VERCODE")")"; then :; else
+        [ "\$?" -ne 255 ] || fail "ssh \$HOST: cannot read the version of the cluster's chd-curator"
+        REMOTE_VERSION=""
+    fi
+    REMOTE_VERSION="\$(printf '%s\\n' "\$REMOTE_VERSION" | tail -n 1)"
+    [ -n "\$REMOTE_VERSION" ] || fail "chd-curator is not installed at \$REMOTE_CURATOR on \$HOST (no python at \$REMOTE_PY answered); this task's is \$LOCAL_VERSION. Install it there with: chd-curator check-setup --fix" 2
+    [ "\$REMOTE_VERSION" = "\$LOCAL_VERSION" ] || fail "the cluster's chd-curator at \$REMOTE_CURATOR is \$REMOTE_VERSION, but this task's is \$LOCAL_VERSION. Install the same version there with: chd-curator check-setup --fix" 2
     # rsync -s (--protect-args; --secluded-args since 3.2.6) hands the remote path over without the cluster's shell reading
     # it, so a space in cluster_dir is one path; quoting it with q(), as the ssh paths are, arrives with a literal backslash
     # on an rsync that already escapes it (3.2.7, measured).
@@ -180,7 +245,7 @@ process CLUSTER_ASK {
     done
 
     # The traps stay until the job is settled: a TERM during the copy back must still cancel a job that has not COMPLETED.
-    rsync -s -a "\$HOST:\$FOLDER/\$ANSWERS" "\$HOST:\$FOLDER/\$ANSWERS.local-usage.json" "\$HOST:\$FOLDER/job.log" . || true
+    rsync -s -a -- "\$HOST:\$FOLDER/\$ANSWERS" "\$HOST:\$FOLDER/\$ANSWERS.local-usage.json" "\$HOST:\$FOLDER/job.log" . || true
     if [ "\$STATE" != COMPLETED ]; then
         # a state the poll does not wait on (PREEMPTED, say) may still be a live job
         cancel

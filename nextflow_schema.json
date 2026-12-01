@@ -173,13 +173,13 @@
                 },
                 "cluster_sbatch_args": {
                     "type": "string",
-                    "description": "Route 3: the sbatch options (partition, account, cpus, memory, time), one string.",
+                    "description": "Route 3: the sbatch options (partition, account, cpus, memory, time), one string, used as given. Optional: without it the request is built from cluster_partition, cluster_memory, cluster_job_hours and the screen entry's settings.cores.",
                     "fa_icon": "fas fa-server",
                     "hidden": true
                 },
                 "cluster_curator": {
                     "type": "string",
-                    "description": "Route 3: the chd-curator executable on the cluster (a venv the site installs once).",
+                    "description": "Route 3: the chd-curator executable on the cluster. By default <cluster_dir>/curator-<12 hex of the pinned curator commit>/bin/chd-curator, where chd-curator check-setup --fix installs it.",
                     "fa_icon": "fas fa-server",
                     "hidden": true
                 },

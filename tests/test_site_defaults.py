@@ -73,6 +73,18 @@ class SiteDefaults(unittest.TestCase):
         self.assertEqual(p["cluster_job_hours"], 1.5)
         self.assertEqual(p["cluster_max_hours"], 24)
 
+    def test_the_cluster_curator_defaults_to_where_check_setup_installs_it(self):
+        p = self.params()
+        # <folder>/curator-<the pin's first 12 hex>/bin/chd-curator, with the folder as the site wrote it ($WORK/ is the cluster's to expand)
+        self.assertEqual(p["cluster_curator"], f"$WORK/runs/curator-{p['curator_commit'][:12]}/bin/chd-curator")
+        self.assertEqual(len(p["curator_commit"]), 40)
+        # no folder, no default: CLUSTER_ASK then refuses naming params.cluster_curator
+        (self.home / ".config" / "chd-curator" / "site.yaml").write_text("reviewer: R\ncluster:\n  host: h.example.invalid\n")
+        self.assertIsNone(self.params()["cluster_curator"])
+        # a flag wins, and a --cluster_dir flag moves the default with it
+        self.assertEqual(self.params("--cluster_curator", "/flag/chd-curator")["cluster_curator"], "/flag/chd-curator")
+        self.assertEqual(self.params("--cluster_dir", "/flag")["cluster_curator"], f"/flag/curator-{self.params()['curator_commit'][:12]}/bin/chd-curator")
+
     def test_a_flag_wins_over_the_file(self):
         other = self.d / "other.yaml"
         other.write_text("reviewer: Other\natlas: /elsewhere\n")
