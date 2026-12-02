@@ -91,9 +91,9 @@ workflow PIPELINE_INITIALISATION {
         if (!outdir) {
             // --gene puts the run in <results>/<SYMBOL> (nextflow.config), so a missing folder there is a site file without `results`;
             // a samplesheet has no one gene to name a folder after, and runs of different genes must not share one
-            // (each clears and rewrites <outdir>/pipeline_info/)
+            // (a run deletes pipeline_info/genes.tsv and failed_tasks.tsv in it and rewrites curator_version.txt)
             error input ? "--input needs --outdir <folder>: a samplesheet run has no single gene to name its folder after (--gene alone writes to <results>/<SYMBOL>, with results from the site file)"
-                        : "no results folder: add `results: <folder>` to the site file ${site_config}, or pass --outdir <folder>"
+                        : "no run folder: pass --outdir <folder>, or add `results: <folder>` to the site file ${site_config} (the run then goes to <results>/<SYMBOL>)"
         }
     }
 
@@ -189,7 +189,7 @@ workflow PIPELINE_COMPLETION {
 // only: curator's own check-setup judges the values.
 //
 def siteFileProblem(path) {
-    if (!new File(path.toString()).isFile()) {
+    if (!new File(path.toString()).isFile() || !new File(path.toString()).canRead()) {
         return "does not exist or cannot be read"
     }
     def site

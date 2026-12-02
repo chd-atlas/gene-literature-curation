@@ -1268,6 +1268,28 @@ nextflow_pipeline {
         }
     }
 
+    test("a --site_config that exists but cannot be read is refused as unreadable, not as invalid YAML") {
+        when {
+            def site = new File("$outputDir/unreadable.yaml"); site.parentFile.mkdirs(); site.text = 'roles: {}\n'
+            assert site.setReadable(false, false)
+            assert !site.canRead()   // a user that can read any file (root) cannot run this test
+            params {
+                gene        = 'MMP21'
+                input       = null
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = site.toString()
+                outdir      = "$outputDir"
+            }
+        }
+        then {
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert workflow.failed
+            assert workflow.trace.tasks().isEmpty()
+            assert text.contains("the site file ${outputDir}/unreadable.yaml does not exist or cannot be read")
+            assert !text.contains('not valid YAML')
+        }
+    }
+
     // CHD_CURATOR_SITE naming a missing file reads no default (nextflow.config), so the refusal must name the variable: "no site
     // file: run site-init" would send the user to write a file the variable still hides. The variable is fixed by the test
     // wrapper (empty), so this is a nested run with it set.
@@ -1313,6 +1335,27 @@ nextflow_pipeline {
         }
     }
 
+    // The site here HAS results: its folder must not become the run folder of a samplesheet run (tests/test_site_defaults.py).
+    test("a samplesheet run with no --outdir is refused even when the site has results") {
+        when {
+            def site = new File("$outputDir/site-results.yaml"); site.parentFile.mkdirs()
+            site.text = new File("${projectDir}/tests/data/site/fake.yaml").text + "results: ${outputDir}/results\n"
+            params {
+                input       = "${projectDir}/assets/samplesheet.csv"
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = site.toString()
+            }
+        }
+        then {
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert System.getenv('CHD_CURATOR_SITE') == ''
+            assert workflow.failed
+            assert workflow.trace.tasks().isEmpty()
+            assert text.contains('--input needs --outdir <folder>: a samplesheet run has no single gene to name its folder after')
+            assert !new File("$outputDir/results").exists()
+        }
+    }
+
     test("--gene with no --outdir and no results in the site is refused, naming results") {
         when {
             params {
@@ -1327,7 +1370,7 @@ nextflow_pipeline {
             assert System.getenv('CHD_CURATOR_SITE') == ''
             assert workflow.failed
             assert workflow.trace.tasks().isEmpty()
-            assert text.contains("no results folder: add `results: <folder>` to the site file ${projectDir}/tests/data/site/fake.yaml, or pass --outdir <folder>")
+            assert text.contains("no run folder: pass --outdir <folder>, or add `results: <folder>` to the site file ${projectDir}/tests/data/site/fake.yaml")
         }
     }
 }

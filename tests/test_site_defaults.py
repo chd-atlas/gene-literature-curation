@@ -62,10 +62,10 @@ class SiteDefaults(unittest.TestCase):
         return json.loads(line[line.index("PARAMS=") + len("PARAMS="):])
 
     def test_the_default_file_fills_the_params(self):
-        p = self.params()
+        p = self.params("--gene", "TBX20")
         h = str(self.home)
         self.assertEqual(p["site_config"], f"{h}/.config/chd-curator/site.yaml")
-        self.assertEqual((p["reviewer"], p["atlas"], p["outdir"]), ("Site Reviewer", f"{h}/atlas-checkout", f"{h}/runs"))
+        self.assertEqual((p["reviewer"], p["atlas"], p["outdir"]), ("Site Reviewer", f"{h}/atlas-checkout", f"{h}/runs/TBX20"))
         self.assertEqual((p["cluster_host"], p["cluster_dir"], p["cluster_partition"], p["cluster_memory"]),
                          ("cluster.example.invalid", "$WORK/runs", "cpu.p", "200G"))
         self.assertEqual((p["cluster_llama_server"], p["cluster_model_file"]), ("$WORK/llama-server", "$WORK/model-00001-of-00002.gguf"))
@@ -120,17 +120,19 @@ class SiteDefaults(unittest.TestCase):
 
     def test_a_gene_gets_its_own_run_folder_under_the_results_folder(self):
         h = str(self.home)
-        self.assertEqual(self.params()["outdir"], f"{h}/runs")   # no --gene: the folder as the site names it (a samplesheet run is refused without --outdir)
+        # no --gene: no default, whatever the site's results says (a samplesheet run is refused without --outdir)
+        self.assertIsNone(self.params()["outdir"])
+        self.assertIsNone(self.params("--input", "sheet.csv")["outdir"])
         self.assertEqual(self.params("--gene", "TBX20")["outdir"], f"{h}/runs/TBX20")
         self.assertEqual(self.params("--gene", "TBX20", "--outdir", "/flag/out")["outdir"], "/flag/out")
         # a value the samplesheet schema would refuse (and one that climbs out of the folder) is never put in a path
         for bad in ("../x", "a/b", ".hidden", "a b"):
-            self.assertEqual(self.params("--gene", bad)["outdir"], f"{h}/runs", bad)
-        # no results in the site: no outdir, which the schema then refuses by name
+            self.assertIsNone(self.params("--gene", bad)["outdir"], bad)
+        # no results in the site: no outdir, which the start-up check then refuses by name
         (self.home / ".config" / "chd-curator" / "site.yaml").write_text("reviewer: R\n")
         self.assertIsNone(self.params("--gene", "TBX20")["outdir"])
 
-    def test_the_test_profile_never_reads_the_users_site_file(self):
+    def test_the_test_profile_takes_no_value_from_the_users_site_file(self):
         # the default file is a decoy that names everything a site can set; nothing of it may reach a test run
         p = self.params("-profile", "test")
         self.assertEqual(p["site_config"], f"{self.proj}/tests/data/e2e/site/shadow.GATA4.yaml")
@@ -143,7 +145,7 @@ class SiteDefaults(unittest.TestCase):
         self.assertEqual((p["reviewer"], p["outdir"]), ("Flag", "/flag/out"))
 
     def test_tilde_paths_expand(self):
-        p = self.params()
+        p = self.params("--gene", "TBX20")
         self.assertTrue(p["atlas"].startswith(str(self.home) + "/") and "~" not in p["atlas"])
         self.assertTrue(p["outdir"].startswith(str(self.home) + "/") and "~" not in p["outdir"])
         # only a leading ~/ is a home: the cluster's own $WORK/ paths stay as written
