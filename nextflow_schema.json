@@ -91,7 +91,6 @@
                 "screen_route": {
                     "type": "string",
                     "enum": ["ask", "llama", "cluster"],
-                    "default": "ask",
                     "description": "Where the triage screen runs: ask (the site's own backend, which for an openai_compat entry needs a settings.base_url), llama (a local server in the pipeline's llama container) or cluster (a job over ssh). Not given: cluster when the site file has a cluster: section, else ask.",
                     "fa_icon": "fas fa-route"
                 },
@@ -126,7 +125,7 @@
                     "type": "string",
                     "default": "78632e1ba598891f5ce7bdabd705f585c16e70ef",
                     "pattern": "^[0-9a-f]{40}$",
-                    "description": "The commit of the curator release tag the pipeline pins (v0.1.3): `-profile conda` installs curator from it. Not to be set: the conda environment carries its own copy of the sha, so another value only moves the cluster curator's path.",
+                    "description": "The commit of the curator release tag the pipeline pins (v0.1.3): `-profile conda` installs curator from it. Not to be set: the conda environment carries its own copy of the sha, so another value moves the cluster curator's path and the git ref of the install command CLUSTER_ASK prints, and nothing else.",
                     "fa_icon": "fas fa-code-branch",
                     "hidden": true
                 },

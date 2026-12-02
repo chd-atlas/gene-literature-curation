@@ -114,7 +114,7 @@ parameters beside them, and a flag or `-params-file` value wins over each:
 The parameter reads a scalar as text (`memory: 200` is "200"), but curator's loader, which `PREFLIGHT` runs, refuses a number
 there: quote it (`memory: "200G"`; `site-init` quotes every string). A file that is not valid YAML, is not a mapping, or has a
 section of the wrong shape is refused at start, naming the file and `chd-curator check-setup --site <that file>`, which says what is
-wrong with it. A `--site_config` that names no readable file is refused as such ("does not exist or cannot be read"), and a
+wrong with it. A `--site_config` that names no file, or one that cannot be read, is refused as such ("does not exist or cannot be read"), and a
 `$CHD_CURATOR_SITE` that names a missing file is refused naming the variable. With no site file and no `--site_config` the run is
 refused, naming `chd-curator site-init`. The roles are read by
 `PREFLIGHT` ([below](#the-site-config-and-its-backends)).
@@ -152,7 +152,7 @@ is `cluster` when the site file has a `cluster:` section and `ask` otherwise) ar
 On route `ask` a `triage-screen` role that is an `openai_compat` entry with no `settings.base_url` is refused at start (exit 2),
 because nothing answers it and the run would stop at `TRIAGE_SCREEN` after the search; the message names the three fixes (a
 `cluster:` section in the site file, or `--screen_route cluster`; `--screen_route llama`; or a `base_url` of a server you run).
-Every screen entry in curator v0.1.3's register is such an entry, and `site-init` writes none.
+Every screen entry in curator v0.1.3's register is such an entry, and `site-init` writes no `base_url`.
 
 ## Keys and secrets
 
@@ -235,7 +235,7 @@ itself (`$CHD_CURATOR_SITE`, else the default path, when it exists). A run
 with no value for one of them, because there is no site file and no flag, is refused at start, naming `chd-curator site-init`
 (or, for `--outdir`, `--outdir` itself: a `--input` run has no gene to name its folder after, and a `--gene` run needs the
 file's `results`). The site file's `results` is the folder of all your runs, and with `--gene` the run's `--outdir` is
-`<results>/<SYMBOL>`: every run clears and rewrites `<outdir>/pipeline_info/`, so one folder shared by two genes would lose the
+`<results>/<SYMBOL>`: every run deletes `<outdir>/pipeline_info/genes.tsv` and `failed_tasks.tsv` and rewrites `curator_version.txt`, so one folder shared by two genes would lose the
 first's records. A flag or `-params-file` value always wins.
 `--atlas` is an atlas checkout; it is
 only read, made absolute once at launch, and bound read-only into containers. The pipeline never writes it: a run whose
@@ -278,7 +278,7 @@ command line or in a `-params-file`, never in a `-c` config file.
 
 | Parameter                   | Default                                                   | Description                                                                                                                                                                                                                      |
 | --------------------------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--curator_commit`          | `78632e1b…6e70ef`                                         | The commit of curator's v0.1.3 tag: the one pin `-profile conda` installs curator from. Not to be set: the conda environment carries its own copy of the sha, so a different value moves the cluster curator's path and no more. |
+| `--curator_commit`          | `78632e1b…6e70ef`                                         | The commit of curator's v0.1.3 tag: the one pin `-profile conda` installs curator from. Not to be set: it also sets the git ref of the install command CLUSTER_ASK prints, and the conda environment carries its own copy of the sha, so a different value moves the cluster curator's path and that command's ref, and changes nothing else. |
 | `--curator_container`       | `ghcr.io/chd-atlas/curator@sha256:d249cda5…d976325`       | The curator image every process but `LLAMA_ASK`, `CLUSTER_ASK` and `RUN_STATUS` runs in, pinned by digest (curator v0.1.3).                                                                                                      |
 | `--curator_llama_container` | `ghcr.io/chd-atlas/curator-llama@sha256:6a7bf61a…29d0865` | The curator image with the llama.cpp server a local triage screen runs in, pinned by digest (curator v0.1.3).                                                                                                                    |
 
@@ -304,7 +304,7 @@ cassette in `tests/data/e2e/cassette`, every model role runs on the scripted fak
 CHD_ATLAS_ROOT=<atlas> nextflow run . -profile test --reviewer <name> --outdir <OUTDIR>
 ```
 
-The profile never reads your own site file: it sets the reviewer, the results folder, the screen route and every `cluster_*`
+The profile takes no value from your own site file (the file is still parsed, and nothing it holds reaches the run): it sets the reviewer, the results folder, the screen route and every `cluster_*`
 value back to nothing (`conf/test.config`), so `--reviewer` and `--outdir` are required and a test run writes only where you say
 (`tests/test_site_defaults.py` runs the profile against a decoy site file that sets every one of them).
 
@@ -517,7 +517,7 @@ in this repository.
    when it records none, and the pipeline reads the folder named after its pin.
 
    The cluster needs curator installed once, in a virtual environment the site keeps (`cluster_curator` is its
-   `chd-curator`; `chd-curator check-setup --fix` installs it at the default path when this machine's curator is at the pipeline's pin), and a built `llama-server`. It needs no atlas checkout: what `chd-curator ask` reads under
+   `chd-curator`; `chd-curator check-setup --fix` installs it at the default path when this machine's curator was installed from the pinned tag with git), and a built `llama-server`. It needs no atlas checkout: what `chd-curator ask` reads under
    `--root` for this role is one file, `curator/curator-rules.md`, which the task copies from `--atlas` into a
    small root it ships with the requests (the answers' `rules_digest` is then the digest of the rules that ran).
    If the task is cancelled (Ctrl-C, a Nextflow shutdown) the pipeline asks the cluster to
@@ -710,8 +710,8 @@ one warning per moved folder, and never deletes; cached tasks then publish their
 destination exists or the move fails, the run is refused at start, naming both paths. Without the move, a resume that ends a
 gene differently (a package, then nothing to read) left the earlier package beside the new outcome (measured on 25.10.4, before the move existed,
 with `tests/data/e2e/site/shadow.NKX2-5.yaml` then `nothing.NKX2-5.yaml`). Runs of different genes can share one `--outdir`,
-and so its answer cache; each gene folder holds one run's outcome. They then also share `pipeline_info/`, which every run clears
-(`genes.tsv`, `failed_tasks.tsv`) and rewrites (`curator_version.txt`): the second run erases the first's record of which genes
+and so its answer cache; each gene folder holds one run's outcome. They then also share `pipeline_info/`, in which every run deletes
+`genes.tsv` and `failed_tasks.tsv` and rewrites `curator_version.txt`: the second run erases the first's record of which genes
 failed. `--gene` therefore defaults `--outdir` to `<results>/<SYMBOL>`, one folder per run.
 
 A `-resume` reuses the tasks an earlier attempt cached, so it is checked against `pipeline_info/curator_version.txt` in its
@@ -765,7 +765,7 @@ loaded in sequence, so later profiles overwrite earlier ones.
 
 If `-profile` is not specified, the pipeline runs locally and expects `chd-curator` on the `PATH`.
 
-- `test`: GATA4 from search to a package, with no network request from any task, on the synthetic data in `tests/data/e2e` (see [The test profile](#the-test-profile)). Needs `--reviewer` and `--outdir` (it never reads your own site file, so neither has a default there) and the environment variable `CHD_ATLAS_ROOT`.
+- `test`: GATA4 from search to a package, with no network request from any task, on the synthetic data in `tests/data/e2e` (see [The test profile](#the-test-profile)). Needs `--reviewer` and `--outdir` (it takes no value from your own site file, so neither has a default there) and the environment variable `CHD_ATLAS_ROOT`.
 - `conda`, `mamba`: build the curator environment from the pinned commit (see [Container profiles](#container-profiles), under Conda); no container engine, so a `claude_code` role is allowed.
 - `singularity`, `apptainer`: see [Container profiles](#container-profiles).
 - `podman`, `shifter`, `charliecloud`, `wave`: the template's generic profiles; not run with this pipeline. `docker` ran once, in CI (see [Container profiles](#container-profiles)).
