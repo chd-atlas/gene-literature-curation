@@ -10,7 +10,8 @@
 #   scenario    shadow (default), hybrid (the shadow site's answers, read as a non-shadow hybrid),
 #               escalation (GATA4 only; triage stops at triage-apply), broken (NKX2-5's first extract
 #               answer is refused: the script stops there and exits 0 when `ask` exited 1 because
-#               check-batch refused batch 01 on all three attempts, and for no other reason),
+#               batch 01 was refused on all three attempts, by the atlas's Finding in the answer schema since
+#               curator v0.1.4, and for no other reason),
 #               nothing (NKX2-5 only: every hit is excluded, so `batch` refuses with exit 2 and the line
 #               'error: NKX2-5: no paper to read'; the script pins both and stops there),
 #               mixed (the one site both genes share: GATA4 runs to the end; NKX2-5's readers get
@@ -20,7 +21,7 @@
 # search, decisions (every triage-combine round done, nothing applied), triage (after triage-apply), texts,
 # batch, read (both readers answered, nothing merged), merge, compare. The atlas checks at the end are skipped.
 #
-# Needs on PATH: chd-curator (v0.1.3). `CHD_ATLAS_CLI` names the atlas's chd-atlas executable
+# Needs on PATH: chd-curator (v0.1.4). `CHD_ATLAS_CLI` names the atlas's chd-atlas executable
 # (default <atlas>/.venv/bin/chd-atlas). The atlas code runs from <atlas>/src.
 # Exit: 0 when every step exited as the scenario requires; otherwise the failing step's exit code
 # (or 3 for a failed check of this script's own).
@@ -159,7 +160,8 @@ r = rows[0]
 assert r["attempts"] == 3 and "parsed" not in r, r
 err = r["error"]
 assert err.startswith("the answer was refused after 3 attempts"), err
-# check-batch's own reasons, as measured: the Finding schema for the broken answer, the batch for the mixed one.
+# The refusal's reasons, as measured: the atlas's Finding for the broken answer (since curator v0.1.4 the answer schema
+# carries it, so ask refuses it before check-batch reads it), check-batch's batch check for the mixed one.
 want = {
     "broken": "count_unit: 'not_a_unit' is not valid",
     "mixed": "CHDA:LIT:0901001: cites PMID:92000001, which is not in batch 01",
@@ -168,7 +170,7 @@ assert want in err, err
 P
   git -C "$atlas" status --porcelain --ignored >"$work/atlas-status.after"
   cmp -s "$work/atlas-status.before" "$work/atlas-status.after" || fail "the atlas's git status changed"
-  say "DONE $scenario: check-batch refused batch 01 three times (ask exit 1)"; exit 0
+  say "DONE $scenario: batch 01 was refused three times (ask exit 1)"; exit 0
 fi
 [ "$rc" -eq 0 ] || { tail -n 15 "$log" >&2; echo "run-chain.sh: step 'ask extract' exited $rc" >&2; exit "$rc"; }
 step "ask blind-read" chd-curator ask --role blind-read --validate check-batch --run "$run" \

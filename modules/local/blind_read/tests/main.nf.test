@@ -79,7 +79,8 @@ nextflow_process {
             assert process.errorReport.contains('terminated with an error exit status (1)')
             def work = new File((process.errorReport =~ /Work dir:\s+(\S+)/)[0][1])
             assert !new File(work, 'state_out').exists()
-            // the cause is the atlas's refusal at check-batch, not a failure earlier in ask
+            // the cause is the atlas's Finding refusing the finding: since curator v0.1.4 the answer schema carries it, so ask refuses
+            // the answer itself, naming the field, before check-batch reads it (v0.1.3 refused it at check-batch's findings file)
             def row = new groovy.json.JsonSlurper().parseText(new File(work, 'TBX5.blind-read.answers.jsonl').readLines()[0])
             assert row.error.contains('the answer was refused after 3 attempts')
             assert row.error.contains('count_unit')
