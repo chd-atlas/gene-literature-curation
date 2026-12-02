@@ -69,9 +69,9 @@ nextflow_pipeline {
             assert round1.awaiting_check == [] && round1.decisions.keySet().sort() == want.sort()
             // the model roles' qualified process names that checkSite tries a site's selectors against are the names of this run's
             // trace (the follow-up check round does not run here)
-            def prefix = 'CHDATLAS_LITERATURE_PIPELINE:LITERATURE_PIPELINE:'
+            def prefix = 'CHDATLAS_GENE_LITERATURE_CURATION:GENE_LITERATURE_CURATION:'
             def traced = rows.collect { it.name.replaceAll(/ \(.*/, '') }.findAll { it.tokenize(':')[-1] in ['TRIAGE_SCREEN', 'TRIAGE_CHECK', 'EXTRACT', 'BLIND_READ', 'JUDGE'] }.collect { it - prefix }.toSet()
-            def declared = (new File("${projectDir}/subworkflows/local/utils_nfcore_literature-pipeline_pipeline/main.nf").text =~ /(?s)def roleProcesses\(\) \{(.*?)\n\}/)[0][1]
+            def declared = (new File("${projectDir}/subworkflows/local/utils_nfcore_gene-literature-curation_pipeline/main.nf").text =~ /(?s)def roleProcesses\(\) \{(.*?)\n\}/)[0][1]
             def listed = (declared =~ /'([A-Z_]+(?::[A-Z_]+)+)'/).collect { it[1] }.toSet()
             assert traced == listed - ['TRIAGE:CHECK_FOLLOWUP:TRIAGE_CHECK']
             assert traced.size() == 5
@@ -261,9 +261,10 @@ nextflow_pipeline {
                 cluster_host         = 'testcluster'
                 cluster_dir          = "$outputDir/cluster"
                 cluster_sbatch_args  = '--partition=p1'
-                cluster_curator      = 'chd-curator'
-                cluster_llama_server = 'llama-server'
-                cluster_model_file   = 'model.gguf'
+                // absolute, as CLUSTER_ASK requires after expansion (the ssh fails at mkdir, before any is used)
+                cluster_curator      = "$outputDir/venv/bin/chd-curator"
+                cluster_llama_server = "$outputDir/llama-server"
+                cluster_model_file   = "$outputDir/model.gguf"
             }
         }
         then {

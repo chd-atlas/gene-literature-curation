@@ -6,6 +6,7 @@ process JUDGE {
     label 'tier_capable'
     maxForks params.max_model_tasks
 
+    conda "${moduleDir}/../../../assets/curator-environment.yml"
     container "${params.curator_container}"
 
     input:

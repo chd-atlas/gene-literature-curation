@@ -6,6 +6,7 @@ process PLACE {
     label 'network'
     maxForks 1      // VariantValidator answers one request a second
 
+    conda "${moduleDir}/../../../assets/curator-environment.yml"
     container "${params.curator_container}"
 
     input:

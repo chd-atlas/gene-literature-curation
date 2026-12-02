@@ -1,6 +1,6 @@
 {
-    "name": "chd-atlas/literature-pipeline",
-    "homePage": "https://github.com/chd-atlas/literature-pipeline",
+    "name": "chd-atlas/gene-literature-curation",
+    "homePage": "https://github.com/chd-atlas/gene-literature-curation",
     "repos": {
         "https://github.com/nf-core/modules.git": {
             "modules": {

@@ -1,0 +1,160 @@
+// A role mapped to claude_code needs `claude --version` to run, checked at start; a site without one needs no claude.
+// A stand-in `claude` in a temporary folder is put first on PATH through launcher.config (params.launcher_dir).
+// Needs CHD_ATLAS_ROOT (an atlas checkout) and the curator venv's bin on PATH.
+
+nextflow_process {
+
+    name "PREFLIGHT checks that claude runs"
+    script "../main.nf"
+    process "PREFLIGHT"
+    config "./launcher.config"
+    tag "modules"
+    tag "modules_local"
+    tag "preflight"
+
+    def fakeClaude = { int status ->
+        def dir = File.createTempDir()
+        def f = new File(dir, 'claude')
+        f.text = "#!/bin/sh\necho 'fake claude: exit ${status}' >&2\nexit ${status}\n"
+        f.setExecutable(true)
+        dir
+    }
+    // fake.yaml with the extract role mapped to claude_code (a claude_code model needs no key, and check-site accepts it offline)
+    def claudeSite = { String pd ->
+        def site = new File(File.createTempDir(), 'site.yaml')
+        site.text = new File("${pd}/tests/data/site/fake.yaml").text.replace("kind: fake\n    model: fake-reader-a", "kind: claude_code\n    model: claude-sonnet-5-5")
+        assert site.text.contains('kind: claude_code')
+        site
+    }
+
+    test("a claude_code role and a claude that exits 1 is refused with exit 2") {
+        def dir = fakeClaude(1)
+        def site = claudeSite(projectDir.toString())
+        when {
+            params {
+                launcher_dir = dir.path
+            }
+            process {
+                """
+                input[0] = System.getenv('CHD_ATLAS_ROOT')
+                input[1] = file('${site}')
+                input[2] = ['MMP21']
+                input[3] = 'auto'
+                """
+            }
+        }
+        then {
+            assert process.failed
+            assert process.errorReport.contains('terminated with an error exit status (2)')
+            // claude's own last stderr line is in the refusal, so a missing claude, a failing one and a logged-out one read differently
+            assert process.errorReport.contains('claude does not run (its last line: fake claude: exit 1): install Claude Code and log in, or map no role to claude_code')
+        }
+    }
+
+    test("a claude_code role and a claude that runs passes") {
+        def dir = fakeClaude(0)
+        def site = claudeSite(projectDir.toString())
+        when {
+            params {
+                launcher_dir = dir.path
+            }
+            process {
+                """
+                input[0] = System.getenv('CHD_ATLAS_ROOT')
+                input[1] = file('${site}')
+                input[2] = ['MMP21']
+                input[3] = 'auto'
+                """
+            }
+        }
+        then {
+            assert process.success
+            assert new groovy.json.JsonSlurper().parse(process.out.json[0] as File).roles.extract.kind == 'claude_code'
+        }
+    }
+
+    test("a failing claude is not asked when no role maps to claude_code") {
+        def dir = fakeClaude(1)
+        when {
+            params {
+                launcher_dir = dir.path
+            }
+            process {
+                """
+                input[0] = System.getenv('CHD_ATLAS_ROOT')
+                input[1] = file("\${projectDir}/tests/data/site/fake.yaml")
+                input[2] = ['MMP21']
+                input[3] = 'auto'
+                """
+            }
+        }
+        then {
+            assert process.success
+        }
+    }
+
+    // The check is for a claude that can run in this task. Under a container engine or a non-local executor it cannot, and the
+    // start-up check (checkSite) refuses a claude_code role there by name, so PREFLIGHT must not pre-empt it with "install
+    // Claude Code". An engine is enabled with no image (the curator image is unset), so no engine runs; the fake claude fails
+    // first on PATH, so only a check that was skipped lets the task pass. (A non-local executor is not tested: it would
+    // submit the task to a scheduler.)
+    test("a failing claude is not asked when a container engine is enabled") {
+        config "./docker_off_image.config"
+        def dir = fakeClaude(1)
+        def site = claudeSite(projectDir.toString())
+        when {
+            params {
+                launcher_dir = dir.path
+            }
+            process {
+                """
+                input[0] = System.getenv('CHD_ATLAS_ROOT')
+                input[1] = file('${site}')
+                input[2] = ['MMP21']
+                input[3] = 'auto'
+                """
+            }
+        }
+        then {
+            assert process.success
+        }
+    }
+
+    // `timeout` is GNU coreutils; a stock macOS has none. The task's PATH is a folder of links to every tool the task's PATH
+    // offers except `timeout`, so the check names it instead of reporting a claude that "does not run".
+    test("a claude_code role on a machine with no timeout command is refused naming timeout") {
+        config "./no_timeout.config"
+        def dir = fakeClaude(0)
+        def farm = File.createTempDir()
+        (System.getenv('PATH').tokenize(':') + dir.path).each { d ->
+            new File(d).listFiles()?.each { f ->
+                def link = new File(farm, f.name)
+                if (f.name != 'timeout' && f.canExecute() && !f.isDirectory() && !link.exists()) {
+                    java.nio.file.Files.createSymbolicLink(link.toPath(), f.toPath())
+                }
+            }
+        }
+        def site = claudeSite(projectDir.toString())
+        when {
+            params {
+                launcher_dir = farm.path
+            }
+            process {
+                """
+                input[0] = System.getenv('CHD_ATLAS_ROOT')
+                input[1] = file('${site}')
+                input[2] = ['MMP21']
+                input[3] = 'auto'
+                """
+            }
+        }
+        then {
+            assert process.failed
+            assert process.errorReport.contains('terminated with an error exit status (2)')
+            // the report also prints the script, which holds both refusals' text: read only what the task wrote to stderr
+            def stderr = process.errorReport.substring(process.errorReport.indexOf('Command error:'))
+            assert stderr.contains('the claude check needs the timeout command (GNU coreutils), which is not on PATH')
+            assert !stderr.contains('claude does not run')
+        }
+    }
+}

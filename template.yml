@@ -1,4 +1,4 @@
-name: literature-pipeline
+name: gene-literature-curation
 description: Takes a gene from PubMed search to a curation proposal for the CHD atlas
 author: chd-atlas
 version: 0.1.0dev

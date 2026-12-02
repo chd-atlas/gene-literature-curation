@@ -14,6 +14,15 @@ for d in framework plugins; do
     [ -e "$real/$d" ] && ln -s "$real/$d" "$home/$d"
 done
 export NXF_HOME="$home"
+# No default site file: a developer's own site file must never decide a test (empty means none, as for chd-curator).
+export CHD_CURATOR_SITE=
+# A stand-in `claude` that answers --version and exits 0, first on PATH for every test: PREFLIGHT runs `claude --version` for a
+# claude_code role, and no test may reach the machine's real Claude Code (CI has none, so every claude_code test would fail there
+# and pass here). A test that needs a claude that fails puts its own fake before this one.
+mkdir "$home/stand-in-bin"
+printf '#!/bin/sh\necho "claude stand-in (tests/with-test-home.sh)"\n' > "$home/stand-in-bin/claude"
+chmod +x "$home/stand-in-bin/claude"
+export PATH="$home/stand-in-bin:$PATH"
 touch "$home/.test-home"
 nextflow secrets set ANTHROPIC_API_KEY dummy-not-a-key > /dev/null
 for r in TRIAGE_SCREEN TRIAGE_CHECK EXTRACT BLIND_READ JUDGE; do

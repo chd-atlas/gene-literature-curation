@@ -4,6 +4,8 @@
 # host is never contacted. Options (-o X, -x ...) before the host are skipped.
 # Scripted failure: when $FAKE_CLUSTER/.fake/ssh_fail exists and holds a word, a remote command
 # whose first word is that word exits 255 (as ssh does when it cannot connect).
+# The remote environment: when $FAKE_CLUSTER/.fake/remote_env exists it is sourced (with allexport) before the remote
+# command runs, so a test sets the cluster's $WORK and $HOME there, or unsets them (`unset WORK`).
 set -u
 : "${FAKE_CLUSTER:?FAKE_CLUSTER: the folder standing in for the cluster}"
 dir="$FAKE_CLUSTER/.fake"
@@ -22,4 +24,5 @@ cmd="$*"
 if [[ -s "$dir/ssh_fail" && "${cmd%% *}" == "$(cat "$dir/ssh_fail")" ]]; then
   echo "ssh: fake failure for ${cmd%% *}" >&2; exit 255
 fi
+[[ -f "$dir/remote_env" ]] && { set -a; . "$dir/remote_env"; set +a; }
 exec bash -c "$cmd"

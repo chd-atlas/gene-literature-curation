@@ -1,14 +1,14 @@
-# chd-atlas/literature-pipeline
+# chd-atlas/gene-literature-curation
 
-[![CI](https://github.com/chd-atlas/literature-pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/chd-atlas/literature-pipeline/actions/workflows/ci.yml)
-[![Run nf-test](https://github.com/chd-atlas/literature-pipeline/actions/workflows/nf-test.yml/badge.svg)](https://github.com/chd-atlas/literature-pipeline/actions/workflows/nf-test.yml)
-[![nf-core linting](https://github.com/chd-atlas/literature-pipeline/actions/workflows/linting.yml/badge.svg)](https://github.com/chd-atlas/literature-pipeline/actions/workflows/linting.yml)
+[![CI](https://github.com/chd-atlas/gene-literature-curation/actions/workflows/ci.yml/badge.svg)](https://github.com/chd-atlas/gene-literature-curation/actions/workflows/ci.yml)
+[![Run nf-test](https://github.com/chd-atlas/gene-literature-curation/actions/workflows/nf-test.yml/badge.svg)](https://github.com/chd-atlas/gene-literature-curation/actions/workflows/nf-test.yml)
+[![nf-core linting](https://github.com/chd-atlas/gene-literature-curation/actions/workflows/linting.yml/badge.svg)](https://github.com/chd-atlas/gene-literature-curation/actions/workflows/linting.yml)
 [![Nextflow](https://img.shields.io/badge/version-%E2%89%A525.10.4-green?style=flat&logo=nextflow&logoColor=white&color=%230DC09D&link=https%3A%2F%2Fnextflow.io)](https://www.nextflow.io/)
 [![nf-core template version](https://img.shields.io/badge/nf--core_template-4.2.2-green?style=flat&logo=nfcore&logoColor=white&color=%2324B064&link=https%3A%2F%2Fnf-co.re)](https://github.com/nf-core/tools/releases/tag/4.2.2)
 
 ## Introduction
 
-**chd-atlas/literature-pipeline** takes a gene from a PubMed search to a curation proposal for the
+**chd-atlas/gene-literature-curation** takes a gene from a PubMed search to a curation proposal for the
 [CHD atlas](https://github.com/chd-atlas/chd-atlas.github.io). For each gene of a samplesheet it searches PubMed,
 triages the hits, has two independent readers extract the findings of the included papers, compares the two readings,
 sends the findings the readers differ on, or that only one of them reported, to a judge, assembles the literature file,
@@ -77,7 +77,7 @@ The check compares four columns, per process: **Process**, the class of **Tier**
 
 | Process           | Tier                                     | Tier label        | network | What it does                                                                                                                                                                       |
 | ----------------- | ---------------------------------------- | ----------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PREFLIGHT`       | Code                                     | -                 | no      | checks the site configuration and the genes against the atlas before anything starts; a refusal stops the run                                                                      |
+| `PREFLIGHT`       | Code                                     | -                 | no      | checks the site configuration, that `claude` runs when a role maps to it, and the genes against the atlas before anything starts; a refusal stops the run                          |
 | `BASE`            | Code                                     | -                 | no      | records the atlas's base digests, its commit and the texts digested                                                                                                                |
 | `SEARCH`          | Code + fetch (PubMed)                    | -                 | yes     | the gene's hits                                                                                                                                                                    |
 | `TRIAGE_REQUESTS` | Code + fetch (PubMed)                    | -                 | yes     | one request per pending hit, from PubMed's record of it                                                                                                                            |
@@ -117,17 +117,74 @@ The full reference is [docs/usage.md](docs/usage.md); the files a run writes are
 > 25.10.4, the version CI pins; no run of the pipeline was measured on another version. The code and the config are
 > clean under Nextflow's strict syntax (`nextflow lint .`: 0 errors, 0 warnings) and the config parses
 > (`nextflow config -o json .`), both measured on 25.10.4 and on 26.10.7 (the latest stable release when this was
-> written), and `nf-core pipelines lint` (nf-core tools 4.2.2) passes on both (281 passed, 30 warnings, 0 failed on each, measured 2026-12-01).
+> written), and `nf-core pipelines lint` (nf-core tools 4.2.2) passes on both (289 passed, 30 warnings, 0 failed on each, measured 2026-12-02 on the tree of the commit that wrote this).
 
 > [!IMPORTANT]
 > **What passes start-up today, for a site with real models: a native run under the local executor, with no container engine.** The register that
-> curator v0.1.2 ships (`src/chd_curator/workflow/qualification.yaml`) holds no `pass` entry for any role. For the four
+> curator v0.1.3 ships (`src/chd_curator/workflow/qualification.yaml`) holds no `pass` entry for any role. For the four
 > capable roles (`triage-check`, `extract`, `blind-read`, `judge`) it holds only `reference` entries, all for `claude_code`
 > models, and the pipeline refuses, at start, a `claude_code` role under a container engine or under any executor but
 > `local`. The triage screen has only `fail` entries, so it always runs shadowed. So a site that wants real models in the
 > capable roles runs `claude_code` natively on one machine; **every container (`-profile singularity|apptainer`) and
 > scheduler (`slurm`, ...) command in these pages is for a site whose capable roles hold `pass` entries, and none does
 > today.** What has run: the test profile on synthetic data, a replay of a real gene from its recorded answers, and one cluster job in which a CPU model answered the shadowed triage screen (both are described in [docs/usage.md](docs/usage.md)). No capable role has run on a live model.
+
+### Quick start
+
+Three steps: install the tools, write and check one private site file, run.
+
+1. **Install the tools.**
+   [Nextflow](https://www.nextflow.io/) 25.10.4 (the version every run here used; none was measured on a later one); conda (Miniforge or Miniconda), which `-profile conda` uses to build
+   the environment; [uv](https://docs.astral.sh/uv/), which step 2 uses; an atlas checkout with its `.venv` built (the pipeline
+   reads it and never writes it); and [Claude Code](https://claude.com/claude-code), logged in once, if any role of your site
+   file maps to `claude_code`. A site with no such role needs no Claude Code (a site written by `site-init` always maps four roles to
+   `claude_code`). The run asks `claude --version` only when a role maps to it and the tasks run natively on the local
+   executor (under a container engine or a scheduler the run is refused by name instead, because `claude_code` cannot run
+   there). When `claude` does not answer, the run stops: `PREFLIGHT` exits 2, `nextflow run` exits 1, and the message carries
+   the last line `claude` printed.
+2. **Write the site file and check it.** One private file holds who you are, where the atlas and the results are, and which
+   model fills each role. Install curator at the tag the pipeline pins, ask for the file, then check it:
+
+   ```bash
+   uv tool install "git+https://github.com/chd-atlas/curator@v0.1.3"
+   chd-curator site-init
+   chd-curator check-setup --fix
+   ```
+
+   On a machine with no cluster, run `chd-curator site-init --no-cluster`: without the flag `site-init` asks the cluster
+   questions (off a terminal it exits 2 with `--cluster-host is required`).
+
+   `site-init` asks for what it needs and writes `~/.config/chd-curator/site.yaml` (mode 600; it never overwrites a file).
+   `check-setup` checks the file, each role, `claude`, the atlas and the results folder, and, when the file has a `cluster:`
+   section, the cluster over ssh; `--fix` offers the one repair it can make, installing curator on the cluster. Keep the
+   laptop's curator at the tag the pipeline pins (`@v0.1.3` here): the run refuses a cluster whose curator differs. The
+   roles, and what the file may hold, are in
+   [curator's README](https://github.com/chd-atlas/curator/blob/v0.1.3/README.md#site-config).
+
+3. **Run one gene.** The gene must be published in the atlas; the reviewer, the atlas and the results folder come from the
+   site file:
+
+   ```bash
+   nextflow run chd-atlas/gene-literature-curation -r dev -profile conda --gene <SYMBOL>
+   ```
+
+   A site file with a `cluster:` section runs the triage screen as a cluster job with this same command (`--screen_route`
+   defaults to `cluster` then, and to `ask` for a site with no `cluster:` section; a flag wins). Every screen entry curator
+   v0.1.3 offers is a local llama.cpp model with no `base_url`, so a site with no cluster needs a server it runs itself
+   (`settings.base_url` on its `triage-screen` role, which `site-init` does not write); without one the run is refused at
+   start, naming the fixes, instead of stopping at `TRIAGE_SCREEN` after the search.
+
+   `-r dev` is the development branch; a tagged release will replace it once the first real run is done. The first run
+   builds the curator environment (see [Conda](docs/usage.md#container-profiles)). The package lands in
+   `<results>/<SYMBOL>/<SYMBOL>/`, in a run folder of its own: `<results>/<SYMBOL>/` holds the run's records
+   (`pipeline_info/`, the answer cache) beside it, so a second gene never overwrites the first one's. This command was not
+   run as written (see the note above: no capable role has run on a live model); what was run is the test profile with conda,
+   `-profile test,conda` ([docs/usage.md](docs/usage.md#container-profiles) has the measurement; step 5 below is the same test without conda).
+
+#### The same run in its parts
+
+The rest of this section is the same run in its parts, for a reader who wants each one. To run one gene, `--gene <SYMBOL>`
+replaces the samplesheet of step 1.
 
 1. **Prepare a samplesheet** with one gene (more than one gene is refused at start unless `--allow_multi_gene_runs` is set:
    the packages of one run share one base, so once the first is integrated and has changed the shared files
@@ -150,8 +207,9 @@ The full reference is [docs/usage.md](docs/usage.md); the files a run writes are
 
 2. **Write a site config**, the YAML that says which backend answers each of the five model roles
    (`triage-screen`, `triage-check`, `extract`, `blind-read`, `judge`). Keep it outside every repository and never
-   commit it. It names, but never holds, the environment variable of a key (`key_env`). Pass it with
-   `--site_config`. See [docs/usage.md](docs/usage.md#the-site-config-and-its-backends).
+   commit it. It names, but never holds, the environment variable of a key (`key_env`). `chd-curator site-init` writes it
+   (see the Quick start), and the run reads it from `~/.config/chd-curator/site.yaml`, or from `$CHD_CURATOR_SITE`, or from
+   the file `--site_config` names. See [docs/usage.md](docs/usage.md#the-site-file).
 
 3. **Store the one secret the site's `key_env` names**, as a Nextflow secret, never in a file or a parameter. The
    pipeline accepts two names, `ANTHROPIC_API_KEY` and `LLM_KEY`:
@@ -170,7 +228,7 @@ The full reference is [docs/usage.md](docs/usage.md); the files a run writes are
    a native run, which is the form that passes start-up today.
 
    ```bash
-   nextflow run chd-atlas/literature-pipeline -r <release> \
+   nextflow run chd-atlas/gene-literature-curation -r <release> \
       -profile <singularity|apptainer|your institution's profile> \
       --input samplesheet.csv \
       --atlas <atlas checkout> \
@@ -179,7 +237,12 @@ The full reference is [docs/usage.md](docs/usage.md); the files a run writes are
       --outdir <OUTDIR>
    ```
 
-   `-r <release>` pins the pipeline version (the manifest's `defaultBranch` is `dev`). `--reviewer` has no default: the review page names who reviews it, never a
+   Every flag after the profile is given in full here; the site file gives a default for `--atlas`, `--outdir`,
+   `--reviewer` and `--screen_route` (and `--site_config` defaults to the site file's own path), so the Quick start's one
+   command needs none of them. A samplesheet run has no single gene to name its folder after, so it needs `--outdir`: the
+   run is refused at start without it.
+
+   `-r <release>` pins the pipeline version (the manifest's `defaultBranch` is `dev`). `--reviewer` has no default of its own: it comes from the site file, and with neither the run is refused, because the review page names who reviews it, never a
    guess. Give parameters on the command line or in a `-params-file`, not in a `-c` config file. The one container run measured
    (Docker, in CI) stopped at `TRIAGE_APPLY`, as the same inputs do natively, and container runs are not supported; they
    need the two images to be pullable; see [Container profiles](docs/usage.md#container-profiles).
@@ -189,17 +252,19 @@ The full reference is [docs/usage.md](docs/usage.md); the files a run writes are
    `NXF_OFFLINE` is set and the plugin cached): HTTP is answered from a recorded cassette, and every model role runs on the scripted fake backend of
    `tests/data/e2e/site/shadow.GATA4.yaml`. It needs `chd-curator` on the `PATH` and `CHD_ATLAS_ROOT` naming an atlas
    checkout at the commit `tests/data/e2e/atlas-commit` pins. The site names no key, and a run with no Nextflow secret defined completed normally, so it needs no secret.
+   The profile takes no value from your own site file (`--reviewer`, `--outdir` and the cluster values are reset; the file is still parsed): give
+   both flags, so a test run writes only where you say.
 
    ```bash
    # from a checkout of this repository (the measured form: 27 tasks, 2 m 5 s)
    CHD_ATLAS_ROOT=<atlas checkout> nextflow run . -profile test --reviewer "<name>" --outdir <OUTDIR>
    ```
 
-   The remote form, `nextflow run chd-atlas/literature-pipeline -r <revision> -profile test ...`, fetches that revision from
+   The remote form, `nextflow run chd-atlas/gene-literature-curation -r <revision> -profile test ...`, fetches that revision from
    GitHub; it was not run.
    Without `CHD_ATLAS_ROOT` the run stops at start with `Missing required parameter(s): atlas`.
 
-What a run leaves for each gene is a proposal package under `<OUTDIR>/<GENE>/`. A gene whose every triaged hit is
+What a run leaves for each gene is a proposal package under `<OUTDIR>/<GENE>/` (with `--gene` and no `--outdir`, `<OUTDIR>` is `<results>/<SYMBOL>`). A gene whose every triaged hit is
 excluded (or whose included papers are all already cited) finishes as `nothing to read` instead: its triage decisions are published under `<OUTDIR>/<GENE>/`, and it
 gets no package and no review page (its `<GENE>/triage/` record is published). Its row in `<OUTDIR>/pipeline_info/genes.tsv` says so.
 
@@ -218,7 +283,7 @@ each answer maps to once the capable roles hold `pass` entries, which a model ea
   executor and queue settings come from there and not from this repository.
 - **Containers.** `-profile singularity` or `-profile apptainer`. Both bind the atlas read-only and the answer cache
   read-write. The images are pinned by digest and pulled from GHCR. The packages are public (measured 2026-11-28T15:16:52Z,
-  with no credentials: an anonymous token was granted and the v0.1.1 manifests answered HTTP 200 at the digests pinned then; the v0.1.2 manifests answered HTTP 200 by digest to an anonymous token, 2026-11-30; a pull was not measured), but
+  with no credentials: an anonymous token was granted and the v0.1.1 manifests answered HTTP 200 at the digests pinned then; the v0.1.2 manifests answered HTTP 200 by digest to an anonymous token, 2026-11-30; a manifest HEAD of `:v0.1.3` answered HTTP 200 for each image with a `docker-content-digest` equal to the pinned digest, 2026-12-01; a manifest read, not a layer pull), but
   the one container run measured (CI, Docker, at commit c0f551f) used the test's own site, `tests/data/site/fake.yaml`, which
   scripts no answers. It ran PREFLIGHT through the last triage combine in containers, then stopped at `TRIAGE_APPLY` (exit 1:
   every hit still awaited the check), exactly as the same inputs stop natively. No container has run past triage, so container
@@ -239,7 +304,7 @@ each answer maps to once the capable roles hold `pass` entries, which a model ea
 
 ## Credits
 
-chd-atlas/literature-pipeline was originally written by chd-atlas, the project's maintainers (the `manifest` of
+chd-atlas/gene-literature-curation was originally written by chd-atlas, the project's maintainers (the `manifest` of
 `nextflow.config` records no individual contributors), and is licensed under Apache-2.0 (see `LICENSE`).
 
 The layout of this documentation (README, `docs/usage.md`, `docs/output.md`) follows
@@ -252,7 +317,7 @@ pipeline.
 ## Contributions and support
 
 If you would like to contribute to this pipeline, please see the [contributing guidelines](docs/CONTRIBUTING.md). For a
-problem or a question, open an issue at <https://github.com/chd-atlas/literature-pipeline/issues>.
+problem or a question, open an issue at <https://github.com/chd-atlas/gene-literature-curation/issues>.
 
 ## Citations
 

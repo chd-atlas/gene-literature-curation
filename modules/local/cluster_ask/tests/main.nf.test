@@ -13,6 +13,14 @@ nextflow_process {
     tag "modules_local"
     tag "cluster_ask"
 
+    // process.errorReport starts with "Command executed:", the task's own script, which holds every refusal's text (`echo '...'`
+    // and the install command in FIX): an assertion on it passes even when the task no longer prints the message (mutation F12).
+    // The task's output starts at "Command exit status:"; every message assertion reads only that part.
+    def taskOutput = { String report ->
+        assert report.contains('Command exit status:'), report
+        report.substring(report.indexOf('Command exit status:'))
+    }
+
     test("answers every request on the cluster, fetches the answers and the sidecar, and names nothing of the repository") {
         def dir = File.createTempDir()
         def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
@@ -123,8 +131,8 @@ nextflow_process {
         }
         then {
             assert process.failed
-            assert process.errorReport.contains('Command exit status:\n  75')
-            assert process.errorReport.contains('job 7001') && process.errorReport.contains('TIMEOUT')
+            assert taskOutput(process.errorReport).contains('Command exit status:\n  75')
+            assert taskOutput(process.errorReport).contains('job 7001') && taskOutput(process.errorReport).contains('TIMEOUT')
             def work = (process.errorReport =~ /Work dir:\n\s+(\S+)/)[0][1]
             assert new File(work, 'TBX5.triage-screen.answers.jsonl').readLines().size() == 3
             assert new File(work, 'job.log').exists()
@@ -194,8 +202,8 @@ nextflow_process {
         }
         then {
             assert process.failed
-            assert process.errorReport.contains('Command exit status:\n  2')
-            assert process.errorReport.contains('params.cluster_modules must not contain a comma')
+            assert taskOutput(process.errorReport).contains('Command exit status:\n  2')
+            assert taskOutput(process.errorReport).contains('params.cluster_modules must not contain a comma')
             assert !new File(dir, 'cluster/.fake/argv.log').exists()
         }
     }
@@ -237,6 +245,45 @@ nextflow_process {
         }
     }
 
+    // The job's hours are compared with the wait the cap leaves (50 minutes under a 1 h cap), not with params.cluster_max_hours:
+    // a 0.9 h job under that cap would be abandoned by the task while still inside its own --time.
+    test("a job asking for more hours than the capped wait is refused with exit 2, naming the wait and the cap, before anything reaches ssh") {
+        config "./short-time.config"
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        when {
+            params {
+                cluster_host         = 'testcluster'
+                cluster_dir          = "${dir}/cluster"
+                cluster_partition    = 'p1'
+                cluster_memory       = '4G'
+                cluster_job_hours    = 0.9
+                cluster_max_hours    = 24
+                cluster_curator      = ['bash', '-c', 'command -v chd-curator'].execute().text.trim()
+                cluster_llama_server = "${projectDir}/tests/data/fakes/llama-server"
+                cluster_model_file   = "${dir}/model.gguf"
+                cluster_poll_seconds = 0.1
+            }
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/requests/triage-screen.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file("${projectDir}/tests/data/site/llama-cores.yaml")
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.failed
+            assert taskOutput(process.errorReport).contains('Command exit status:\n  2')
+            assert taskOutput(process.errorReport).contains('the job asks for 0.9 h')
+            assert taskOutput(process.errorReport).contains('longer than the 50 min this task waits for a job (the time limit of this task less ten minutes)')
+            assert !new File(dir, 'cluster/.fake/argv.log').exists()
+        }
+    }
+
     // The cap reaches the deadline, not only the printed line: the job never leaves PENDING, the wait ends at the cap (4 s here:
     // 604 s less the ten minutes kept), the task says the cap is why, cancels once and exits 75.
     test("a job still PENDING at the process time cap is abandoned there, naming the cap, with one scancel and exit 75") {
@@ -271,8 +318,8 @@ nextflow_process {
         }
         then {
             assert process.failed
-            assert process.errorReport.contains('Command exit status:\n  75')
-            assert process.errorReport.contains("not finished after the task's time limit less ten minutes (4 s)")
+            assert taskOutput(process.errorReport).contains('Command exit status:\n  75')
+            assert taskOutput(process.errorReport).contains("not finished after the task's time limit less ten minutes (4 s)")
             assert new File(dir, 'cluster/.fake/argv.log').readLines().count { it == 'scancel [7001]' } == 1
         }
     }
@@ -313,8 +360,8 @@ nextflow_process {
         }
         then {
             assert process.failed
-            assert process.errorReport.contains('Command exit status:\n  75')
-            assert process.errorReport.contains("not finished after the task's time limit less ten minutes (4 s)")
+            assert taskOutput(process.errorReport).contains('Command exit status:\n  75')
+            assert taskOutput(process.errorReport).contains("not finished after the task's time limit less ten minutes (4 s)")
             def work = new File((process.errorReport =~ /Work dir:\s*(\S+)/)[0][1])
             def seconds = (new File(work, '.exitcode').lastModified() - new File(work, '.command.begin').lastModified()) / 1000
             assert seconds < 30
@@ -350,8 +397,8 @@ nextflow_process {
         }
         then {
             assert process.failed
-            assert process.errorReport.contains('Command exit status:\n  2')
-            assert process.errorReport.contains("the task's time limit (300 s) is too short for a cluster job: it keeps 600 s for the copy back and the cancel, and params.cluster_max_hours is 24 h")
+            assert taskOutput(process.errorReport).contains('Command exit status:\n  2')
+            assert taskOutput(process.errorReport).contains("the task's time limit (300 s) is too short for a cluster job: it keeps 600 s for the copy back and the cancel, and params.cluster_max_hours is 24 h")
             assert !new File(dir, 'cluster/.fake/argv.log').exists()
         }
     }
@@ -434,8 +481,8 @@ nextflow_process {
             }
             then {
                 assert process.failed
-                assert process.errorReport.contains("Command exit status:\n  ${c.exit}")
-                c.msgs.each { m -> assert process.errorReport.contains(m) }
+                assert taskOutput(process.errorReport).contains("Command exit status:\n  ${c.exit}")
+                c.msgs.each { m -> assert taskOutput(process.errorReport).contains(m) }
                 def log = new File(dir, 'cluster/.fake/argv.log').readLines()
                 (c.has ?: []).each { h -> assert log.any { it.contains(h) } }
                 (c.lacks ?: []).each { l -> assert !log.any { it.startsWith(l) } }
@@ -476,7 +523,7 @@ nextflow_process {
         }
         then {
             assert process.failed
-            assert process.errorReport.contains('Command exit status:\n  143')
+            assert taskOutput(process.errorReport).contains('Command exit status:\n  143')
             // the poll sleeps 30 s after the first sacct; the TERM lands about 1 s into that sleep
             def work = new File((process.errorReport =~ /Work dir:\n\s+(\S+)/)[0][1])
             def seconds = (new File(work, '.exitcode').lastModified() - new File(work, '.command.begin').lastModified()) / 1000
@@ -565,7 +612,7 @@ nextflow_process {
         }
         then {
             assert process.failed
-            assert process.errorReport.contains('Command exit status:\n  143')
+            assert taskOutput(process.errorReport).contains('Command exit status:\n  143')
             // the TERM was served by the trap (one scancel), not by the failed-job branch after the copy (which would be a second)
             assert new File(dir, 'cluster/.fake/argv.log').readLines().count { it == 'scancel [7001]' } == 1
             assert !process.errorReport.substring(process.errorReport.indexOf('Command error:')).contains('ended in state FAILED')
@@ -646,9 +693,9 @@ nextflow_process {
         }
         then {
             assert process.failed
-            assert process.errorReport.contains('Command exit status:\n  2')
-            assert process.errorReport.contains('job 7001 ended in state FAILED with exit code 2:0: the job refused its configuration')
-            assert process.errorReport.contains("serve-and-ask.sh: settings.server_args must contain '--load-mode none'")
+            assert taskOutput(process.errorReport).contains('Command exit status:\n  2')
+            assert taskOutput(process.errorReport).contains('job 7001 ended in state FAILED with exit code 2:0: the job refused its configuration')
+            assert taskOutput(process.errorReport).contains("serve-and-ask.sh: settings.server_args must contain '--load-mode none'")
             def log = new File(dir, 'cluster/.fake/argv.log').readLines()
             assert log.contains('sacct [-j] [7001] [-n] [-X] [-P] [-o] [ExitCode]') && log.contains('scancel [7001]')
         }
@@ -685,8 +732,8 @@ nextflow_process {
                 }
                 then {
                     assert process.failed
-                    assert process.errorReport.contains('Command exit status:\n  2')
-                    assert process.errorReport.contains("params.${param}")
+                    assert taskOutput(process.errorReport).contains('Command exit status:\n  2')
+                    assert taskOutput(process.errorReport).contains("params.${param}")
                     assert !new File(dir, 'cluster/.fake/argv.log').exists()
                 }
             }
@@ -730,10 +777,453 @@ nextflow_process {
             }
             then {
                 assert process.failed
-                assert process.errorReport.contains('Command exit status:\n  2')
-                assert process.errorReport.contains("params.${missing}")
+                assert taskOutput(process.errorReport).contains('Command exit status:\n  2')
+                assert taskOutput(process.errorReport).contains("params.${missing}")
                 assert !new File(dir, 'cluster/.fake/argv.log').exists()
             }
+        }
+    }
+
+    // ---- the job built from the site file (Task B4): the sbatch request, the cluster's own paths and its curator ----
+
+    // Every test below runs the task on the fakes with a site holding settings.cores = 3 for the screen.
+    [
+        [name: '2 hours is --time=2:00:00', hours: 2, time: '2:00:00'],
+        [name: '1.5 hours is --time=1:30:00', hours: 1.5, time: '1:30:00'],
+        [name: '"0.1" hours (a float trap: 0.1 * 60 is 6.000000000000001) is --time=0:06:00', hours: '0.1', time: '0:06:00'],
+        [name: '0.01 hours rounds up to one whole minute, --time=0:01:00', hours: 0.01, time: '0:01:00'],
+    ].each { c ->
+        test("sbatch args are built from the site and the entry's cores: ${c.name}") {
+            def dir = File.createTempDir()
+            def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+            prep.waitFor()
+            assert prep.exitValue() == 0
+            new File(dir, 'model.gguf').text = ''
+            when {
+                params {
+                    cluster_host         = 'testcluster'
+                    cluster_dir          = "${dir}/cluster"
+                    cluster_partition    = 'all_cpu.p'
+                    cluster_memory       = '200G'
+                    cluster_job_hours    = c.hours
+                    cluster_curator      = ['bash', '-c', 'command -v chd-curator'].execute().text.trim()
+                    cluster_llama_server = "${projectDir}/tests/data/fakes/llama-server"
+                    cluster_model_file   = "${dir}/model.gguf"
+                    cluster_poll_seconds = 0.1
+                }
+                process {
+                    """
+                    input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/requests/triage-screen.jsonl')]
+                    input[1] = System.getenv('CHD_ATLAS_ROOT')
+                    input[2] = file("${projectDir}/tests/data/site/llama-cores.yaml")
+                    input[3] = '${dir}/cache'
+                    """
+                }
+            }
+            then {
+                assert process.success
+                def sbatch = new File(dir, 'cluster/.fake/argv.log').readLines().find { it.startsWith('sbatch') }
+                assert sbatch.contains('[--partition=all_cpu.p]') && sbatch.contains('[--cpus-per-task=3]')
+                assert sbatch.contains('[--mem=200G]') && sbatch.contains("[--time=${c.time}]")
+                assert new groovy.json.JsonSlurper().parseText(new File(process.out.local_usage[0][1]).text).cpus == 3
+            }
+        }
+    }
+
+    test("a site value with a space and a semicolon reaches sbatch as one argument and runs nothing on the cluster") {
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        new File(dir, 'model.gguf').text = ''
+        when {
+            params {
+                cluster_host         = 'testcluster'
+                cluster_dir          = "${dir}/cluster"
+                cluster_partition    = "p 1;touch ${dir}/PWNED"
+                cluster_memory       = '4G'
+                cluster_job_hours    = 1
+                cluster_curator      = ['bash', '-c', 'command -v chd-curator'].execute().text.trim()
+                cluster_llama_server = "${projectDir}/tests/data/fakes/llama-server"
+                cluster_model_file   = "${dir}/model.gguf"
+                cluster_poll_seconds = 0.1
+            }
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/requests/triage-screen.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file("${projectDir}/tests/data/site/llama-cores.yaml")
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.success
+            def sbatch = new File(dir, 'cluster/.fake/argv.log').readLines().find { it.startsWith('sbatch') }
+            assert sbatch.contains("[--partition=p 1;touch ${dir}/PWNED]")
+            assert !new File(dir, 'PWNED').exists()
+        }
+    }
+
+    test("an explicit cluster_sbatch_args is used verbatim: nothing is added, and the site's own request is ignored") {
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        new File(dir, 'model.gguf').text = ''
+        when {
+            params {
+                cluster_host         = 'testcluster'
+                cluster_dir          = "${dir}/cluster"
+                cluster_sbatch_args  = '--partition=p1 --cpus-per-task=2'
+                cluster_partition    = 'all_cpu.p'
+                cluster_memory       = '200G'
+                cluster_job_hours    = 2
+                cluster_curator      = ['bash', '-c', 'command -v chd-curator'].execute().text.trim()
+                cluster_llama_server = "${projectDir}/tests/data/fakes/llama-server"
+                cluster_model_file   = "${dir}/model.gguf"
+                cluster_poll_seconds = 0.1
+            }
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/requests/triage-screen.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file("${projectDir}/tests/data/site/llama-cores.yaml")
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.success
+            def sbatch = new File(dir, 'cluster/.fake/argv.log').readLines().find { it.startsWith('sbatch') }
+            assert sbatch.contains('[--partition=p1]') && sbatch.contains('[--cpus-per-task=2]')
+            assert !sbatch.contains('--mem') && !sbatch.contains('--time') && !sbatch.contains('all_cpu.p') && !sbatch.contains('--cpus-per-task=3')
+        }
+    }
+
+    [
+        [name: 'neither the site request nor cluster_sbatch_args', given: [:], msgs: ['params.cluster_partition', 'params.cluster_memory', 'params.cluster_job_hours', 'params.cluster_sbatch_args']],
+        [name: 'a site request without a partition', given: [cluster_memory: '4G', cluster_job_hours: 2], msgs: ['params.cluster_partition']],
+        [name: 'a site request without a memory', given: [cluster_partition: 'p1', cluster_job_hours: 2], msgs: ['params.cluster_memory']],
+        [name: 'a site request without hours', given: [cluster_partition: 'p1', cluster_memory: '4G'], msgs: ['params.cluster_job_hours']],
+        [name: 'a job time of zero', given: [cluster_partition: 'p1', cluster_memory: '4G', cluster_job_hours: 0], msgs: ['params.cluster_job_hours must be a positive number']],
+        [name: 'a job time that is not a number', given: [cluster_partition: 'p1', cluster_memory: '4G', cluster_job_hours: 'soon'], msgs: ['params.cluster_job_hours must be a positive number']],
+        [name: 'a job time longer than the task waits for it', given: [cluster_partition: 'p1', cluster_memory: '4G', cluster_job_hours: 30, cluster_max_hours: 24], msgs: ['cluster.max_hours', 'cluster_job_hours', 'cluster_max_hours', '30', '24']],
+    ].each { c ->
+        test("${c.name} is refused with exit 2, naming the fix, before anything reaches ssh") {
+            def dir = File.createTempDir()
+            def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+            prep.waitFor()
+            assert prep.exitValue() == 0
+            when {
+                params {
+                    cluster_host         = 'testcluster'
+                    cluster_dir          = "${dir}/cluster"
+                    cluster_partition    = c.given.cluster_partition
+                    cluster_memory       = c.given.cluster_memory
+                    cluster_job_hours    = c.given.cluster_job_hours
+                    cluster_max_hours    = c.given.cluster_max_hours ?: 24
+                    cluster_curator      = 'chd-curator'
+                    cluster_llama_server = 'llama-server'
+                    cluster_model_file   = "${dir}/model.gguf"
+                    cluster_poll_seconds = 0.1
+                }
+                process {
+                    """
+                    input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/requests/triage-screen.jsonl')]
+                    input[1] = System.getenv('CHD_ATLAS_ROOT')
+                    input[2] = file("${projectDir}/tests/data/site/llama-cores.yaml")
+                    input[3] = '${dir}/cache'
+                    """
+                }
+            }
+            then {
+                assert process.failed
+                assert taskOutput(process.errorReport).contains('Command exit status:\n  2')
+                c.msgs.each { m -> assert taskOutput(process.errorReport).contains(m) }
+                assert !new File(dir, 'cluster/.fake/argv.log').exists()
+            }
+        }
+    }
+
+    test("a site whose screen entry has no settings.cores is refused with curator's own message, exit 2, before ssh submits anything") {
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        new File(dir, 'model.gguf').text = ''
+        when {
+            params {
+                cluster_host         = 'testcluster'
+                cluster_dir          = "${dir}/cluster"
+                cluster_partition    = 'p1'
+                cluster_memory       = '4G'
+                cluster_job_hours    = 1
+                cluster_curator      = ['bash', '-c', 'command -v chd-curator'].execute().text.trim()
+                cluster_llama_server = "${projectDir}/tests/data/fakes/llama-server"
+                cluster_model_file   = "${dir}/model.gguf"
+                cluster_poll_seconds = 0.1
+            }
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/requests/triage-screen.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file("${projectDir}/tests/data/site/llama.yaml")
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.failed
+            assert taskOutput(process.errorReport).contains('Command exit status:\n  2')
+            assert taskOutput(process.errorReport).contains('cores')
+            assert !new File(dir, 'cluster/.fake/argv.log').exists() || !new File(dir, 'cluster/.fake/argv.log').readLines().any { it.startsWith('sbatch') }
+        }
+    }
+
+    test("`\$WORK/` and `~/` expand on the cluster, and the folder, the job's paths and the copy all use the expanded path") {
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        new File(dir, 'w').mkdirs(); new File(dir, 'h').mkdirs()
+        new File(dir, 'w/model.gguf').text = ''
+        // the fake server finds its python beside itself, so a link would look there; a wrapper runs it where it lives
+        new File(dir, 'h/llama-server').text = "#!/bin/sh\nexec ${projectDir}/tests/data/fakes/llama-server \"\$@\"\n"
+        new File(dir, 'h/llama-server').setExecutable(true)
+        def fake = new File(dir, 'fake/.fake'); fake.mkdirs()
+        new File(fake, 'remote_env').text = "export WORK=${dir}/w\nexport HOME=${dir}/h\n"
+        when {
+            params {
+                fake_cluster         = "${dir}/fake"
+                cluster_host         = 'testcluster'
+                cluster_dir          = '$WORK/cluster'
+                cluster_sbatch_args  = '--partition=p1 --cpus-per-task=2'
+                cluster_curator      = ['bash', '-c', 'command -v chd-curator'].execute().text.trim()
+                cluster_llama_server = '~/llama-server'
+                cluster_model_file   = '$WORK/model.gguf'
+                cluster_poll_seconds = 0.1
+            }
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/requests/triage-screen.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file("${projectDir}/tests/data/site/llama.yaml")
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.success
+            def log = new File(dir, 'fake/.fake/argv.log').readLines()
+            def sbatch = log.find { it.startsWith('sbatch') }
+            assert sbatch.contains("MODEL_FILE=${dir}/w/model.gguf") && sbatch.contains("LLAMA_SERVER=${dir}/h/llama-server")
+            assert sbatch =~ /\[--output=${java.util.regex.Pattern.quote(dir.path)}\/w\/cluster\/r1\/TBX5\/[0-9a-f]{6,}\/job\.log\]/
+            assert new File(dir, 'w/cluster/r1/TBX5').listFiles().size() == 1
+            assert !log.any { it.contains('$WORK') && !it.startsWith('ssh [-o] [BatchMode=yes] [--] [testcluster]') }
+        }
+    }
+
+    // After the leading $WORK/ or ~/ is expanded, a path must be absolute and hold no $: anything else would name a folder
+    // literally called $WORKDIR (or a file './python') in the cluster's home. Each is refused before the copy and the job.
+    [
+        [name: 'a $WORKDIR/ path', param: 'cluster_model_file', value: '$WORKDIR/model.gguf'],
+        [name: 'a ${WORK}/ path', param: 'cluster_model_file', value: '${WORK}/model.gguf'],
+        [name: 'a ~user/ path', param: 'cluster_model_file', value: '~user/model.gguf'],
+        [name: 'a $WORK in the middle', param: 'cluster_model_file', value: '/a/$WORK/model.gguf'],
+        [name: 'a relative path', param: 'cluster_dir', value: 'runs/here'],
+        [name: 'a bare ~', param: 'cluster_dir', value: '~'],
+        [name: 'a bare chd-curator', param: 'cluster_curator', value: 'chd-curator'],
+        [name: 'a bare llama-server', param: 'cluster_llama_server', value: 'llama-server'],
+    ].each { c ->
+        test("${c.name} as params.${c.param} is refused with exit 2, naming the param and the accepted forms, before the copy and the job") {
+            def dir = File.createTempDir()
+            def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+            prep.waitFor()
+            assert prep.exitValue() == 0
+            def fake = new File(dir, 'cluster/.fake'); fake.mkdirs()
+            new File(fake, 'remote_env').text = "export WORK=${dir}/w\nexport HOME=${dir}/h\n"
+            def given = [cluster_dir: "${dir}/cluster", cluster_curator: ['bash', '-c', 'command -v chd-curator'].execute().text.trim(),
+                         cluster_llama_server: "${projectDir}/tests/data/fakes/llama-server", cluster_model_file: "${dir}/model.gguf"]
+            given[c.param] = c.value
+            when {
+                params {
+                    fake_cluster         = "${dir}/cluster"
+                    cluster_host         = 'testcluster'
+                    cluster_dir          = given.cluster_dir
+                    cluster_sbatch_args  = '--partition=p1'
+                    cluster_curator      = given.cluster_curator
+                    cluster_llama_server = given.cluster_llama_server
+                    cluster_model_file   = given.cluster_model_file
+                    cluster_poll_seconds = 0.1
+                }
+                process {
+                    """
+                    input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/requests/triage-screen.jsonl')]
+                    input[1] = System.getenv('CHD_ATLAS_ROOT')
+                    input[2] = file("${projectDir}/tests/data/site/llama.yaml")
+                    input[3] = '${dir}/cache'
+                    """
+                }
+            }
+            then {
+                assert process.failed
+                assert taskOutput(process.errorReport).contains('Command exit status:\n  2')
+                assert taskOutput(process.errorReport).contains("params.${c.param} (")
+                assert taskOutput(process.errorReport).contains('is not an absolute path on testcluster') || taskOutput(process.errorReport).contains('holds a $ that nothing on the cluster expands')
+                def log = new File(dir, 'cluster/.fake/argv.log').readLines()
+                assert !log.any { it.startsWith('rsync') || it.startsWith('sbatch') || it.contains('mkdir') }
+                assert !new File(dir, 'cluster/r1').exists() && !new File(dir, 'w').exists()
+            }
+        }
+    }
+
+    test("an unset `\$WORK` on the cluster refuses with exit 2, naming the host and the param, before the folder, the copy or the job") {
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        def fake = new File(dir, 'fake/.fake'); fake.mkdirs()
+        new File(fake, 'remote_env').text = "unset WORK\n"
+        when {
+            params {
+                fake_cluster         = "${dir}/fake"
+                cluster_host         = 'testcluster'
+                cluster_dir          = '$WORK/cluster'
+                cluster_sbatch_args  = '--partition=p1'
+                cluster_curator      = ['bash', '-c', 'command -v chd-curator'].execute().text.trim()
+                cluster_llama_server = "${projectDir}/tests/data/fakes/llama-server"
+                cluster_model_file   = "${dir}/model.gguf"
+                cluster_poll_seconds = 0.1
+            }
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/requests/triage-screen.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file("${projectDir}/tests/data/site/llama.yaml")
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.failed
+            assert taskOutput(process.errorReport).contains('Command exit status:\n  2')
+            assert taskOutput(process.errorReport).contains('testcluster') && taskOutput(process.errorReport).contains('params.cluster_dir')
+            def log = new File(dir, 'fake/.fake/argv.log').readLines()
+            assert log.size() == 1 && log[0].startsWith('ssh')
+        }
+    }
+
+    test("an ssh that cannot read the cluster's `\$WORK` and `\$HOME` is an outage: exit 75, nothing else sent") {
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        def fake = new File(dir, 'cluster/.fake'); fake.mkdirs()
+        new File(fake, 'ssh_fail').text = 'echo'
+        when {
+            params {
+                cluster_host         = 'testcluster'
+                cluster_dir          = "${dir}/cluster"
+                cluster_sbatch_args  = '--partition=p1'
+                cluster_curator      = ['bash', '-c', 'command -v chd-curator'].execute().text.trim()
+                cluster_llama_server = "${projectDir}/tests/data/fakes/llama-server"
+                cluster_model_file   = "${dir}/model.gguf"
+                cluster_poll_seconds = 0.1
+            }
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/requests/triage-screen.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file("${projectDir}/tests/data/site/llama.yaml")
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.failed
+            assert taskOutput(process.errorReport).contains('Command exit status:\n  75')
+            assert !new File(dir, 'cluster/.fake/argv.log').readLines().any { it.startsWith('rsync') || it.startsWith('sbatch') }
+        }
+    }
+
+    // The refusal prints the install command for the folder the task reads, with the pipeline's own pin, and says check-setup --fix
+    // does the same only from a git install of the pinned tag (it names the folder after the commit its own curator records).
+    def pin = (new File("${System.getProperty('user.dir')}/nextflow.config").text =~ /curator_commit\s*=\s*'([0-9a-f]{40})'/)[0][1]
+    def installMsgs = ['uv venv --clear --python 3.12', 'uv pip install --python', "'git+https://github.com/chd-atlas/curator@${pin}'", 'on the cluster',
+                       'chd-curator check-setup --fix runs the same install only when this machine', 'installed from the pinned tag with git']
+    [
+        [name: 'a cluster curator of another version', make: { File d -> new File(d, 'oldvenv/bin').mkdirs(); new File(d, 'oldvenv/bin/python').text = '#!/bin/sh\necho 0.0.1\n'; new File(d, 'oldvenv/bin/python').setExecutable(true); "${d}/oldvenv/bin/chd-curator".toString() }, msgs: ['0.0.1', '0.1.3'] + installMsgs],
+        [name: 'a cluster without the curator venv', make: { File d -> "${d}/nowhere/bin/chd-curator".toString() }, msgs: ['not installed', '/nowhere/bin', '0.1.3'] + installMsgs],
+    ].each { c ->
+        test("${c.name} is refused with exit 2, naming both versions and the fix, before the copy and the job") {
+            def dir = File.createTempDir()
+            def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+            prep.waitFor()
+            assert prep.exitValue() == 0
+            def remote = c.make(dir)
+            when {
+                params {
+                    cluster_host         = 'testcluster'
+                    cluster_dir          = "${dir}/cluster"
+                    cluster_sbatch_args  = '--partition=p1'
+                    cluster_curator      = remote
+                    cluster_llama_server = "${projectDir}/tests/data/fakes/llama-server"
+                    cluster_model_file   = "${dir}/model.gguf"
+                    cluster_poll_seconds = 0.1
+                }
+                process {
+                    """
+                    input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/requests/triage-screen.jsonl')]
+                    input[1] = System.getenv('CHD_ATLAS_ROOT')
+                    input[2] = file("${projectDir}/tests/data/site/llama.yaml")
+                    input[3] = '${dir}/cache'
+                    """
+                }
+            }
+            then {
+                assert process.failed
+                assert taskOutput(process.errorReport).contains('Command exit status:\n  2')
+                c.msgs.each { m -> assert taskOutput(process.errorReport).contains(m) }
+                def log = new File(dir, 'cluster/.fake/argv.log').readLines()
+                assert !log.any { it.startsWith('rsync') || it.startsWith('sbatch') }
+                // the remote version is read by an isolated python, so a PYTHONPATH in the cluster's login environment cannot change the answer
+                assert log.any { it.startsWith('ssh') && it.contains('/bin/python -I -c ') }
+            }
+        }
+    }
+
+    test("a site whose generic executor is slurm still runs the task on the local executor: the only sbatch is the task's own") {
+        config "./nextflow.slurm.config"
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        new File(dir, 'model.gguf').text = ''
+        when {
+            params {
+                cluster_host         = 'testcluster'
+                cluster_dir          = "${dir}/cluster"
+                cluster_sbatch_args  = '--partition=p1 --cpus-per-task=2'
+                cluster_curator      = ['bash', '-c', 'command -v chd-curator'].execute().text.trim()
+                cluster_llama_server = "${projectDir}/tests/data/fakes/llama-server"
+                cluster_model_file   = "${dir}/model.gguf"
+                cluster_poll_seconds = 0.1
+            }
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/requests/triage-screen.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file("${projectDir}/tests/data/site/llama.yaml")
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.success
+            // a task the slurm executor had submitted would be one more `sbatch` (the fake logs it): the task's own is the only one, with --parsable
+            def sbatches = new File(dir, 'cluster/.fake/argv.log').readLines().findAll { it.startsWith('sbatch') }
+            assert sbatches.size() == 1 && sbatches[0].contains('[--parsable]')
         }
     }
 }

@@ -1,5 +1,5 @@
 //
-// Subworkflow with functionality specific to the chd-atlas/literature-pipeline pipeline
+// Subworkflow with functionality specific to the chd-atlas/gene-literature-curation pipeline
 //
 
 /*
@@ -30,6 +30,8 @@ workflow PIPELINE_INITIALISATION {
     nextflow_cli_args //   array: List of positional nextflow CLI args
     outdir            //  string: The output directory where the results will be saved
     input             //  string: Path to input samplesheet
+    gene              //  string: One gene symbol, instead of the samplesheet
+    site_config       //  string: The site file (a default of the configuration, or --site_config), or null
     help              // boolean: Display help message and exit
     help_full         // boolean: Show the full help message
     show_hidden       // boolean: Show hidden parameters in the help message
@@ -38,6 +40,12 @@ workflow PIPELINE_INITIALISATION {
 
     ch_versions = channel.empty()
 
+    // Refused first, so that a run that cannot work stops before anything asks conda.
+    // Route 2 runs llama.cpp's server, which only the curator-llama image ships: there is no conda environment for it.
+    if (!help && !help_full && params.screen_route == 'llama' && workflow.profile.tokenize(',').intersect(['conda', 'mamba']).size() >= 1) {
+        error "--screen_route llama needs the curator-llama container, and -profile conda or mamba runs none: use -profile docker or singularity, or a different --screen_route (ask or cluster)"
+    }
+
     //
     // Print version and exit if required and dump pipeline parameters to JSON file
     //
@@ -45,7 +53,7 @@ workflow PIPELINE_INITIALISATION {
         version,
         true,
         outdir,
-        workflow.profile.tokenize(',').intersect(['conda', 'mamba']).size() >= 1
+        false   // no conda channel check: the environment file names conda-forge only, so nf-core's conda-forge+bioconda check would warn falsely
     )
 
     //
@@ -58,7 +66,43 @@ workflow PIPELINE_INITIALISATION {
         before_text = before_text.replaceAll(/\033\[[0-9;]*m/, '')
     }
 
-    command = "nextflow run ${workflow.manifest.name} --input samplesheet.csv --atlas <atlas checkout> --site_config <site.yaml> --reviewer '<name>' --outdir <OUTDIR>"
+    // The run's own start-up refusals, before the schema's: each names the action that fixes it. Not for a help request.
+    // The site file is the one of the configuration (nextflow.config): --site_config, else $CHD_CURATOR_SITE, else curator's
+    // default path, when that file exists.
+    if (!help && !help_full) {
+        if (!site_config) {
+            def named = System.getenv('CHD_CURATOR_SITE')
+            if (named) {
+                error "CHD_CURATOR_SITE names ${named}, which is not a file: fix the variable (or unset it), run `chd-curator site-init` to write a site file, or pass --site_config <site.yaml>"
+            }
+            error "no site file: run `chd-curator site-init` to write one, or pass --site_config <site.yaml>"
+        }
+        def problem = siteFileProblem(site_config)
+        if (problem) {
+            def fix = new File(site_config.toString()).isFile() ? "run `chd-curator check-setup --site ${site_config}` to see what is wrong with it" : "pass the path of an existing site file"
+            error "the site file ${site_config} ${problem}: ${fix}"
+        }
+        if (gene && input) {
+            error "--gene and --input are exclusive: pass one"
+        }
+        if (!gene && !input) {
+            error "neither --gene nor --input: pass --gene <SYMBOL> or --input <samplesheet.csv>"
+        }
+        // the samplesheet's own gene pattern (assets/schema_input.json), checked first: a malformed --gene gets no run folder
+        // either (nextflow.config), and "no run folder" would send the user to the site file instead of to the gene
+        if (gene && !(gene.toString() ==~ /[A-Za-z0-9][A-Za-z0-9._-]*/)) {
+            error "--gene '${gene}' is not a gene symbol: give a symbol as typed (approved, alias or previous), with no spaces or quotes"
+        }
+        if (!outdir) {
+            // --gene puts the run in <results>/<SYMBOL> (nextflow.config), so a missing folder there is a site file without `results`;
+            // a samplesheet has no one gene to name a folder after, and runs of different genes must not share one
+            // (a run deletes pipeline_info/genes.tsv and failed_tasks.tsv in it and rewrites curator_version.txt)
+            error input ? "--input needs --outdir <folder>: a samplesheet run has no single gene to name its folder after (--gene alone writes to <results>/<SYMBOL>, with results from the site file)"
+                        : "no run folder: pass --outdir <folder>, or add `results: <folder>` to the site file ${site_config} (the run then goes to <results>/<SYMBOL>)"
+        }
+    }
+
+    command = "nextflow run ${workflow.manifest.name} -profile conda --gene <SYMBOL>   (the reviewer, atlas and results folder come from the site file, and the run lands in <results>/<SYMBOL>; or --input samplesheet.csv --outdir <OUTDIR> --atlas <atlas checkout> --site_config <site.yaml> --reviewer '<name>')"
 
     UTILS_NFSCHEMA_PLUGIN (
         workflow,
@@ -88,8 +132,17 @@ workflow PIPELINE_INITIALISATION {
     // `fields` is always null from a samplesheet (the schema has no such column); BATCH reads meta.fields only for mode
     // backfill, which the sheet refuses, and its module tests set it directly.
     // Every rule the schema can express is refused here, before any process runs.
+    // --gene is a samplesheet of one row, written to a temporary file and read through the same schema, so the gene's
+    // pattern is the samplesheet's own and the row is built by the one code path below.
+    def sheet = input
+    if (gene) {
+        def tmp = File.createTempFile('gene-', '.csv')
+        tmp.deleteOnExit()
+        tmp.text = "gene\n\"${gene.toString().replace('"', '""')}\"\n"
+        sheet = tmp.toString()
+    }
     ch_samplesheet = channel
-        .fromList(samplesheetToList(input, "${projectDir}/assets/schema_input.json"))
+        .fromList(samplesheetToList(sheet, "${projectDir}/assets/schema_input.json"))
         .map { row ->
             def meta  = row[0]
             def state = row.size() > 1 && row[1] ? row[1] : null
@@ -134,6 +187,32 @@ workflow PIPELINE_COMPLETION {
     FUNCTIONS
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
+
+//
+// What is wrong with the shape of the site file, or null. nextflow.config reads the file null-safely (a file of the wrong shape
+// yields no defaults rather than a Nextflow stack trace), so this is where the run stops, naming the file. It judges shape
+// only: curator's own check-setup judges the values.
+//
+def siteFileProblem(path) {
+    if (!new File(path.toString()).isFile() || !new File(path.toString()).canRead()) {
+        return "does not exist or cannot be read"
+    }
+    def site
+    try {
+        site = new org.yaml.snakeyaml.Yaml().load(new File(path.toString()).text)
+    } catch (Exception _e) {
+        return "is not valid YAML"
+    }
+    if (!(site instanceof Map)) {
+        return "is not a mapping of sections"
+    }
+    def wrong = [ 'roles', 'cluster' ].findAll { k -> site[k] != null && !(site[k] instanceof Map) }
+    wrong += [ 'reviewer', 'atlas', 'results' ].findAll { k -> site[k] instanceof Map || site[k] instanceof Collection }
+    if (site.cluster instanceof Map && site.cluster.modules instanceof Map) {
+        wrong << 'cluster.modules'
+    }
+    return wrong ? "has a section of the wrong shape (${wrong.join(', ')})" : null
+}
 
 //
 // The checks that need the atlas's own answer about each gene (PREFLIGHT's preflight.json).

@@ -76,4 +76,70 @@ nextflow_process {
             assert process.errorReport.contains('gene RXRA: not published in the atlas')
         }
     }
+
+    // Every openai_compat entry in curator's register is a local llama.cpp model with no base_url, so on route `ask` a site
+    // written by `site-init` stops at TRIAGE_SCREEN after the search. PREFLIGHT refuses it first, naming the fixes.
+    test("route ask with an openai_compat screen that has no base_url is refused, naming the fixes") {
+        when {
+            params {
+                screen_route = 'ask'
+            }
+            process {
+                """
+                input[0] = System.getenv('CHD_ATLAS_ROOT')
+                input[1] = file("\${projectDir}/tests/data/site/screen-no-base-url.yaml")
+                input[2] = ['MMP21']
+                input[3] = 'auto'
+                """
+            }
+        }
+        then {
+            assert process.failed
+            assert process.errorReport.contains('terminated with an error exit status (2)')
+            assert process.errorReport.contains('role triage-screen is an openai_compat entry with no base_url, and --screen_route is ask')
+            assert process.errorReport.contains('add a cluster: section to the site file')
+            assert process.errorReport.contains('--screen_route cluster')
+            assert process.errorReport.contains('--screen_route llama')
+            assert process.errorReport.contains('settings.base_url')
+        }
+    }
+
+    test("route ask with a screen that has a base_url is accepted") {
+        when {
+            params {
+                screen_route = 'ask'
+            }
+            process {
+                """
+                input[0] = System.getenv('CHD_ATLAS_ROOT')
+                input[1] = file("\${projectDir}/tests/data/site/screen-base-url.yaml")
+                input[2] = ['MMP21']
+                input[3] = 'auto'
+                """
+            }
+        }
+        then {
+            assert process.success
+            assert new groovy.json.JsonSlurper().parse(process.out.json[0] as File).roles['triage-screen'].kind == 'openai_compat'
+        }
+    }
+
+    test("route cluster accepts a screen with no base_url: the screen runs as a cluster job, not at the entry's address") {
+        when {
+            params {
+                screen_route = 'cluster'
+            }
+            process {
+                """
+                input[0] = System.getenv('CHD_ATLAS_ROOT')
+                input[1] = file("\${projectDir}/tests/data/site/screen-no-base-url.yaml")
+                input[2] = ['MMP21']
+                input[3] = 'auto'
+                """
+            }
+        }
+        then {
+            assert process.success
+        }
+    }
 }

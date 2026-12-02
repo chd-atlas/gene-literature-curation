@@ -6,6 +6,7 @@ process TRIAGE_SCREEN {
     label 'tier_local'
     maxForks params.max_model_tasks
 
+    conda "${moduleDir}/../../../assets/curator-environment.yml"
     container "${params.curator_container}"
 
     input:

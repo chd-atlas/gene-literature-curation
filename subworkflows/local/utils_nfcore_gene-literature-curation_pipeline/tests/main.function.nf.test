@@ -1010,7 +1010,7 @@ nextflow_function {
                 input[0] = preflight
                 input[1] = [:]
                 input[2] = [:]
-                input[3] = 'CHDATLAS_LITERATURE_PIPELINE:LITERATURE_PIPELINE'
+                input[3] = 'CHDATLAS_GENE_LITERATURE_CURATION:GENE_LITERATURE_CURATION'
                 input[4] = { name -> throw new java.io.IOException('store is damaged') }
                 input[5] = null
                 """
