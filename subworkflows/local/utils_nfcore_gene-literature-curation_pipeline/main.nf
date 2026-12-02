@@ -88,6 +88,11 @@ workflow PIPELINE_INITIALISATION {
         if (!gene && !input) {
             error "neither --gene nor --input: pass --gene <SYMBOL> or --input <samplesheet.csv>"
         }
+        // the samplesheet's own gene pattern (assets/schema_input.json), checked first: a malformed --gene gets no run folder
+        // either (nextflow.config), and "no run folder" would send the user to the site file instead of to the gene
+        if (gene && !(gene.toString() ==~ /[A-Za-z0-9][A-Za-z0-9._-]*/)) {
+            error "--gene '${gene}' is not a gene symbol: give a symbol as typed (approved, alias or previous), with no spaces or quotes"
+        }
         if (!outdir) {
             // --gene puts the run in <results>/<SYMBOL> (nextflow.config), so a missing folder there is a site file without `results`;
             // a samplesheet has no one gene to name a folder after, and runs of different genes must not share one

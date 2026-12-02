@@ -1132,9 +1132,8 @@ nextflow_pipeline {
             assert System.getenv('CHD_CURATOR_SITE') == ''
             assert workflow.failed
             assert workflow.trace.tasks().isEmpty()
-            // the schema's own message for the samplesheet's gene column, not any text that happens to mention the symbol
-            assert text.contains("column 'gene' must be a gene symbol as typed (approved, alias or previous), with no spaces or quotes")
-            assert text.contains('-bad gene')
+            // the start-up refusal names the gene and the rule (the samplesheet pattern's own wording), not any text that happens to mention the symbol
+            assert text.contains("--gene '-bad gene' is not a gene symbol: give a symbol as typed (approved, alias or previous), with no spaces or quotes")
         }
     }
 
@@ -1353,6 +1352,28 @@ nextflow_pipeline {
             assert workflow.trace.tasks().isEmpty()
             assert text.contains('--input needs --outdir <folder>: a samplesheet run has no single gene to name its folder after')
             assert !new File("$outputDir/results").exists()
+        }
+    }
+
+    // The site has results, so "no run folder: add results" would be the wrong fix: the gene is the problem, with or without --outdir.
+    test("a malformed --gene is named as such, not as a missing run folder") {
+        when {
+            def site = new File("$outputDir/site-results2.yaml"); site.parentFile.mkdirs()
+            site.text = new File("${projectDir}/tests/data/site/fake.yaml").text + "results: ${outputDir}/results\n"
+            params {
+                input       = null
+                gene        = 'TBX 20'
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = site.toString()
+            }
+        }
+        then {
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert System.getenv('CHD_CURATOR_SITE') == ''
+            assert workflow.failed
+            assert workflow.trace.tasks().isEmpty()
+            assert text.contains("--gene 'TBX 20' is not a gene symbol")
+            assert !text.contains('no run folder')
         }
     }
 
