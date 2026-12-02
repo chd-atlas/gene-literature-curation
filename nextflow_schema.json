@@ -123,22 +123,22 @@
             "properties": {
                 "curator_commit": {
                     "type": "string",
-                    "default": "78632e1ba598891f5ce7bdabd705f585c16e70ef",
+                    "default": "94428ee3b7ce463f1ff11fd31ddf6eacaf3dcece",
                     "pattern": "^[0-9a-f]{40}$",
-                    "description": "The commit of the curator release tag the pipeline pins (v0.1.3): `-profile conda` installs curator from it. Not to be set: the conda environment carries its own copy of the sha, so another value moves the cluster curator's path and the git ref of the install command CLUSTER_ASK prints, and nothing else.",
+                    "description": "The commit of the curator release tag the pipeline pins (v0.1.4): `-profile conda` installs curator from it. Not to be set: the conda environment carries its own copy of the sha, so another value moves the cluster curator's path and the git ref of the install command CLUSTER_ASK prints, and nothing else.",
                     "fa_icon": "fas fa-code-branch",
                     "hidden": true
                 },
                 "curator_container": {
                     "type": "string",
-                    "default": "ghcr.io/chd-atlas/curator@sha256:d249cda5e57e133623307ebd0dc9f19a5d180319c6adc39dfffdcbf27d976325",
+                    "default": "ghcr.io/chd-atlas/curator@sha256:3d7d600df109bbb8e1e698ce4c30f95a82d095f44db46e819c860657ef0dde1c",
                     "description": "The curator image every process but LLAMA_ASK, CLUSTER_ASK and RUN_STATUS runs in, pinned by digest.",
                     "fa_icon": "fas fa-box",
                     "hidden": true
                 },
                 "curator_llama_container": {
                     "type": "string",
-                    "default": "ghcr.io/chd-atlas/curator-llama@sha256:6a7bf61aa7d48d7b94fc390cebda47625b16d41b75f8ba074fa4b590a29d0865",
+                    "default": "ghcr.io/chd-atlas/curator-llama@sha256:36ea5ae89792e6c60e799522fd03ccf9f844aa4c2b6b5e042f1e9bb3af54703e",
                     "description": "The curator image with the llama.cpp server a local triage screen runs in, pinned by digest.",
                     "fa_icon": "fas fa-box",
                     "hidden": true
