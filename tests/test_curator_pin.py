@@ -55,6 +55,26 @@ class CuratorPinTest(unittest.TestCase):
         self.assertEqual(sorted(found - set(self.COMPARED) - set(self.EXEMPT)), [], "a file names the curator pin and is neither compared nor exempt")
         self.assertEqual(sorted(set(self.COMPARED) - found), [], "a compared file no longer names the pin")
 
+    # Every module that runs chd-curator carries the pinned environment as a directive, so `-profile conda` gives it the one pin
+    # (a module without it runs the user's own curator; mutation F14 removed CLUSTER_ASK's and every test passed).
+    CONDA_LINE = 'conda "${moduleDir}/../../../assets/curator-environment.yml"'
+    CONDA_EXEMPT = {
+        "llama_ask": "runs the curator-llama image (llama.cpp's server), which has no conda environment",
+        "run_status": "only prints the failed genes' message: it runs no curator and no container",
+    }
+
+    def test_every_curator_module_carries_the_pinned_conda_environment(self):
+        modules = {p.parent.name: p for p in (ROOT / "modules" / "local").glob("*/main.nf")}
+        self.assertEqual(sorted(set(self.CONDA_EXEMPT) - set(modules)), [], "an exemption for a module that no longer exists")
+        missing = []
+        for name, path in sorted(modules.items()):
+            if name in self.CONDA_EXEMPT:
+                continue
+            lines = [line.strip() for line in path.read_text().splitlines()]
+            if self.CONDA_LINE not in lines:  # a directive on its own line, not a comment mentioning it
+                missing.append(name)
+        self.assertEqual(missing, [], "a module without the pinned conda directive")
+
     def test_schema_declares_the_pin_as_a_full_commit(self):
         import json
 
