@@ -11,7 +11,7 @@ as the pipeline would write it, the run's evidence, the texts it read, a review 
 the atlas: the package is integrated with `chd-curator integrate`, then reviewed and applied there with the atlas's own
 commands. The README has the flow diagram and the step table.
 
-**What passes start-up today, for a site with real models, is a native run under the local executor.** Curator v0.1.4's
+**What passes start-up today, for a site with real models, is a native run under the local executor.** Curator v0.1.5's
 register holds no `pass` entry for any role; for the four capable roles it holds only `reference` entries, all for
 `claude_code` models, and the pipeline refuses a `claude_code` role under a container engine or a non-local executor
 (below). Every container and scheduler command on this page is therefore for a site whose capable roles hold `pass`
@@ -89,7 +89,7 @@ An [example samplesheet](../assets/samplesheet.csv) has been provided with the p
 
 One private YAML holds a person's setup: who reviews, where the atlas and the results are, which model fills each role and,
 for a cluster, how to reach it. `chd-curator site-init` writes it and `chd-curator check-setup` checks it. Curator's README
-([Site config](https://github.com/chd-atlas/curator/blob/v0.1.4/README.md#site-config)) defines the roles (`use: ENTRY` from
+([Site config](https://github.com/chd-atlas/curator/blob/v0.1.5/README.md#site-config)) defines the roles (`use: ENTRY` from
 its register, or a full backend), the other sections and every check, and is not repeated here.
 
 The pipeline reads the file at `--site_config`, else at `$CHD_CURATOR_SITE` (set empty, it means no file), else at
@@ -152,7 +152,7 @@ is `cluster` when the site file has a `cluster:` section and `ask` otherwise) ar
 On route `ask` a `triage-screen` role that is an `openai_compat` entry with no `settings.base_url` is refused at start (exit 2),
 because nothing answers it and the run would stop at `TRIAGE_SCREEN` after the search; the message names the three fixes (a
 `cluster:` section in the site file, or `--screen_route cluster`; `--screen_route llama`; or a `base_url` of a server you run).
-Every screen entry in curator v0.1.4's register is such an entry, and `site-init` writes no `base_url`.
+Every screen entry in curator v0.1.5's register is such an entry, and `site-init` writes no `base_url`.
 
 ## Keys and secrets
 
@@ -278,9 +278,9 @@ command line or in a `-params-file`, never in a `-c` config file.
 
 | Parameter                   | Default                                                   | Description                                                                                                                                                                                                                                                                                                                                   |
 | --------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--curator_commit`          | `94428ee3…3dcece`                                         | The commit of curator's v0.1.4 tag: the one pin `-profile conda` installs curator from. Not to be set: it also sets the git ref of the install command CLUSTER_ASK prints, and the conda environment carries its own copy of the sha, so a different value moves the cluster curator's path and that command's ref, and changes nothing else. |
-| `--curator_container`       | `ghcr.io/chd-atlas/curator@sha256:3d7d600d…f0dde1c`       | The curator image every process but `LLAMA_ASK`, `CLUSTER_ASK` and `RUN_STATUS` runs in, pinned by digest (curator v0.1.4).                                                                                                                                                                                                                   |
-| `--curator_llama_container` | `ghcr.io/chd-atlas/curator-llama@sha256:36ea5ae8…f54703e` | The curator image with the llama.cpp server a local triage screen runs in, pinned by digest (curator v0.1.4).                                                                                                                                                                                                                                 |
+| `--curator_commit`          | `054f8ce7…233a4b`                                         | The commit of curator's v0.1.5 tag: the one pin `-profile conda` installs curator from. Not to be set: it also sets the git ref of the install command CLUSTER_ASK prints, and the conda environment carries its own copy of the sha, so a different value moves the cluster curator's path and that command's ref, and changes nothing else. |
+| `--curator_container`       | `ghcr.io/chd-atlas/curator@sha256:03da1c9e…b470b6a`       | The curator image every process but `LLAMA_ASK`, `CLUSTER_ASK` and `RUN_STATUS` runs in, pinned by digest (curator v0.1.5).                                                                                                                                                                                                                   |
+| `--curator_llama_container` | `ghcr.io/chd-atlas/curator-llama@sha256:8c0e510f…8f6dcc6` | The curator image with the llama.cpp server a local triage screen runs in, pinned by digest (curator v0.1.5).                                                                                                                                                                                                                                 |
 
 ### Local model options (hidden)
 
@@ -429,7 +429,7 @@ through the last triage combine in containers, then stopped at `TRIAGE_APPLY` (e
 error is ignored, so GATA4 was not packaged), exactly as the same inputs stop natively (measured natively on 25.10.4, with the
 same process sequence). No container has run past triage, so container runs stay unsupported. The Nextflow run itself
 completed; only the gene did not. What the other tests measure is a native run: `chd-curator` installed non-editable on
-the `PATH`, as in `.github/actions/native-env`. The images' digests are those of curator v0.1.4; each image is labelled with
+the `PATH`, as in `.github/actions/native-env`. The images' digests are those of curator v0.1.5; each image is labelled with
 the atlas commit it pins, which the pipeline does not run, because it always runs the atlas it is given from `--atlas`
 (`PYTHONPATH=<atlas>/src`).
 
