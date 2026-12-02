@@ -13,6 +13,14 @@ nextflow_process {
     tag "modules_local"
     tag "cluster_ask"
 
+    // process.errorReport starts with "Command executed:", the task's own script, which holds every refusal's text (`echo '...'`
+    // and the install command in FIX): an assertion on it passes even when the task no longer prints the message (mutation F12).
+    // The task's output starts at "Command exit status:"; every message assertion reads only that part.
+    def taskOutput = { String report ->
+        assert report.contains('Command exit status:'), report
+        report.substring(report.indexOf('Command exit status:'))
+    }
+
     test("answers every request on the cluster, fetches the answers and the sidecar, and names nothing of the repository") {
         def dir = File.createTempDir()
         def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
@@ -123,8 +131,8 @@ nextflow_process {
         }
         then {
             assert process.failed
-            assert process.errorReport.contains('Command exit status:\n  75')
-            assert process.errorReport.contains('job 7001') && process.errorReport.contains('TIMEOUT')
+            assert taskOutput(process.errorReport).contains('Command exit status:\n  75')
+            assert taskOutput(process.errorReport).contains('job 7001') && taskOutput(process.errorReport).contains('TIMEOUT')
             def work = (process.errorReport =~ /Work dir:\n\s+(\S+)/)[0][1]
             assert new File(work, 'TBX5.triage-screen.answers.jsonl').readLines().size() == 3
             assert new File(work, 'job.log').exists()
@@ -194,8 +202,8 @@ nextflow_process {
         }
         then {
             assert process.failed
-            assert process.errorReport.contains('Command exit status:\n  2')
-            assert process.errorReport.contains('params.cluster_modules must not contain a comma')
+            assert taskOutput(process.errorReport).contains('Command exit status:\n  2')
+            assert taskOutput(process.errorReport).contains('params.cluster_modules must not contain a comma')
             assert !new File(dir, 'cluster/.fake/argv.log').exists()
         }
     }
@@ -269,9 +277,9 @@ nextflow_process {
         }
         then {
             assert process.failed
-            assert process.errorReport.contains('Command exit status:\n  2')
-            assert process.errorReport.contains('the job asks for 0.9 h')
-            assert process.errorReport.contains('longer than the 50 min this task waits for a job (the time limit of this task less ten minutes)')
+            assert taskOutput(process.errorReport).contains('Command exit status:\n  2')
+            assert taskOutput(process.errorReport).contains('the job asks for 0.9 h')
+            assert taskOutput(process.errorReport).contains('longer than the 50 min this task waits for a job (the time limit of this task less ten minutes)')
             assert !new File(dir, 'cluster/.fake/argv.log').exists()
         }
     }
@@ -310,8 +318,8 @@ nextflow_process {
         }
         then {
             assert process.failed
-            assert process.errorReport.contains('Command exit status:\n  75')
-            assert process.errorReport.contains("not finished after the task's time limit less ten minutes (4 s)")
+            assert taskOutput(process.errorReport).contains('Command exit status:\n  75')
+            assert taskOutput(process.errorReport).contains("not finished after the task's time limit less ten minutes (4 s)")
             assert new File(dir, 'cluster/.fake/argv.log').readLines().count { it == 'scancel [7001]' } == 1
         }
     }
@@ -352,8 +360,8 @@ nextflow_process {
         }
         then {
             assert process.failed
-            assert process.errorReport.contains('Command exit status:\n  75')
-            assert process.errorReport.contains("not finished after the task's time limit less ten minutes (4 s)")
+            assert taskOutput(process.errorReport).contains('Command exit status:\n  75')
+            assert taskOutput(process.errorReport).contains("not finished after the task's time limit less ten minutes (4 s)")
             def work = new File((process.errorReport =~ /Work dir:\s*(\S+)/)[0][1])
             def seconds = (new File(work, '.exitcode').lastModified() - new File(work, '.command.begin').lastModified()) / 1000
             assert seconds < 30
@@ -389,8 +397,8 @@ nextflow_process {
         }
         then {
             assert process.failed
-            assert process.errorReport.contains('Command exit status:\n  2')
-            assert process.errorReport.contains("the task's time limit (300 s) is too short for a cluster job: it keeps 600 s for the copy back and the cancel, and params.cluster_max_hours is 24 h")
+            assert taskOutput(process.errorReport).contains('Command exit status:\n  2')
+            assert taskOutput(process.errorReport).contains("the task's time limit (300 s) is too short for a cluster job: it keeps 600 s for the copy back and the cancel, and params.cluster_max_hours is 24 h")
             assert !new File(dir, 'cluster/.fake/argv.log').exists()
         }
     }
@@ -473,8 +481,8 @@ nextflow_process {
             }
             then {
                 assert process.failed
-                assert process.errorReport.contains("Command exit status:\n  ${c.exit}")
-                c.msgs.each { m -> assert process.errorReport.contains(m) }
+                assert taskOutput(process.errorReport).contains("Command exit status:\n  ${c.exit}")
+                c.msgs.each { m -> assert taskOutput(process.errorReport).contains(m) }
                 def log = new File(dir, 'cluster/.fake/argv.log').readLines()
                 (c.has ?: []).each { h -> assert log.any { it.contains(h) } }
                 (c.lacks ?: []).each { l -> assert !log.any { it.startsWith(l) } }
@@ -515,7 +523,7 @@ nextflow_process {
         }
         then {
             assert process.failed
-            assert process.errorReport.contains('Command exit status:\n  143')
+            assert taskOutput(process.errorReport).contains('Command exit status:\n  143')
             // the poll sleeps 30 s after the first sacct; the TERM lands about 1 s into that sleep
             def work = new File((process.errorReport =~ /Work dir:\n\s+(\S+)/)[0][1])
             def seconds = (new File(work, '.exitcode').lastModified() - new File(work, '.command.begin').lastModified()) / 1000
@@ -604,7 +612,7 @@ nextflow_process {
         }
         then {
             assert process.failed
-            assert process.errorReport.contains('Command exit status:\n  143')
+            assert taskOutput(process.errorReport).contains('Command exit status:\n  143')
             // the TERM was served by the trap (one scancel), not by the failed-job branch after the copy (which would be a second)
             assert new File(dir, 'cluster/.fake/argv.log').readLines().count { it == 'scancel [7001]' } == 1
             assert !process.errorReport.substring(process.errorReport.indexOf('Command error:')).contains('ended in state FAILED')
@@ -685,9 +693,9 @@ nextflow_process {
         }
         then {
             assert process.failed
-            assert process.errorReport.contains('Command exit status:\n  2')
-            assert process.errorReport.contains('job 7001 ended in state FAILED with exit code 2:0: the job refused its configuration')
-            assert process.errorReport.contains("serve-and-ask.sh: settings.server_args must contain '--load-mode none'")
+            assert taskOutput(process.errorReport).contains('Command exit status:\n  2')
+            assert taskOutput(process.errorReport).contains('job 7001 ended in state FAILED with exit code 2:0: the job refused its configuration')
+            assert taskOutput(process.errorReport).contains("serve-and-ask.sh: settings.server_args must contain '--load-mode none'")
             def log = new File(dir, 'cluster/.fake/argv.log').readLines()
             assert log.contains('sacct [-j] [7001] [-n] [-X] [-P] [-o] [ExitCode]') && log.contains('scancel [7001]')
         }
@@ -724,8 +732,8 @@ nextflow_process {
                 }
                 then {
                     assert process.failed
-                    assert process.errorReport.contains('Command exit status:\n  2')
-                    assert process.errorReport.contains("params.${param}")
+                    assert taskOutput(process.errorReport).contains('Command exit status:\n  2')
+                    assert taskOutput(process.errorReport).contains("params.${param}")
                     assert !new File(dir, 'cluster/.fake/argv.log').exists()
                 }
             }
@@ -769,8 +777,8 @@ nextflow_process {
             }
             then {
                 assert process.failed
-                assert process.errorReport.contains('Command exit status:\n  2')
-                assert process.errorReport.contains("params.${missing}")
+                assert taskOutput(process.errorReport).contains('Command exit status:\n  2')
+                assert taskOutput(process.errorReport).contains("params.${missing}")
                 assert !new File(dir, 'cluster/.fake/argv.log').exists()
             }
         }
@@ -931,8 +939,8 @@ nextflow_process {
             }
             then {
                 assert process.failed
-                assert process.errorReport.contains('Command exit status:\n  2')
-                c.msgs.each { m -> assert process.errorReport.contains(m) }
+                assert taskOutput(process.errorReport).contains('Command exit status:\n  2')
+                c.msgs.each { m -> assert taskOutput(process.errorReport).contains(m) }
                 assert !new File(dir, 'cluster/.fake/argv.log').exists()
             }
         }
@@ -967,8 +975,8 @@ nextflow_process {
         }
         then {
             assert process.failed
-            assert process.errorReport.contains('Command exit status:\n  2')
-            assert process.errorReport.contains('cores')
+            assert taskOutput(process.errorReport).contains('Command exit status:\n  2')
+            assert taskOutput(process.errorReport).contains('cores')
             assert !new File(dir, 'cluster/.fake/argv.log').exists() || !new File(dir, 'cluster/.fake/argv.log').readLines().any { it.startsWith('sbatch') }
         }
     }
@@ -1060,9 +1068,9 @@ nextflow_process {
             }
             then {
                 assert process.failed
-                assert process.errorReport.contains('Command exit status:\n  2')
-                assert process.errorReport.contains("params.${c.param} (")
-                assert process.errorReport.contains('is not an absolute path on testcluster') || process.errorReport.contains('holds a $ that nothing on the cluster expands')
+                assert taskOutput(process.errorReport).contains('Command exit status:\n  2')
+                assert taskOutput(process.errorReport).contains("params.${c.param} (")
+                assert taskOutput(process.errorReport).contains('is not an absolute path on testcluster') || taskOutput(process.errorReport).contains('holds a $ that nothing on the cluster expands')
                 def log = new File(dir, 'cluster/.fake/argv.log').readLines()
                 assert !log.any { it.startsWith('rsync') || it.startsWith('sbatch') || it.contains('mkdir') }
                 assert !new File(dir, 'cluster/r1').exists() && !new File(dir, 'w').exists()
@@ -1099,8 +1107,8 @@ nextflow_process {
         }
         then {
             assert process.failed
-            assert process.errorReport.contains('Command exit status:\n  2')
-            assert process.errorReport.contains('testcluster') && process.errorReport.contains('params.cluster_dir')
+            assert taskOutput(process.errorReport).contains('Command exit status:\n  2')
+            assert taskOutput(process.errorReport).contains('testcluster') && taskOutput(process.errorReport).contains('params.cluster_dir')
             def log = new File(dir, 'fake/.fake/argv.log').readLines()
             assert log.size() == 1 && log[0].startsWith('ssh')
         }
@@ -1134,7 +1142,7 @@ nextflow_process {
         }
         then {
             assert process.failed
-            assert process.errorReport.contains('Command exit status:\n  75')
+            assert taskOutput(process.errorReport).contains('Command exit status:\n  75')
             assert !new File(dir, 'cluster/.fake/argv.log').readLines().any { it.startsWith('rsync') || it.startsWith('sbatch') }
         }
     }
@@ -1175,8 +1183,8 @@ nextflow_process {
             }
             then {
                 assert process.failed
-                assert process.errorReport.contains('Command exit status:\n  2')
-                c.msgs.each { m -> assert process.errorReport.contains(m) }
+                assert taskOutput(process.errorReport).contains('Command exit status:\n  2')
+                c.msgs.each { m -> assert taskOutput(process.errorReport).contains(m) }
                 def log = new File(dir, 'cluster/.fake/argv.log').readLines()
                 assert !log.any { it.startsWith('rsync') || it.startsWith('sbatch') }
                 // the remote version is read by an isolated python, so a PYTHONPATH in the cluster's login environment cannot change the answer
