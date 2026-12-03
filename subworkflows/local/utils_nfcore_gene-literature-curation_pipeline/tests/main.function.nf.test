@@ -1021,4 +1021,52 @@ nextflow_function {
             assert function.result == "role 'triage-screen' names key LLM_KEY, but the Nextflow secrets store could not be read (java.io.IOException)"
         }
     }
+
+    test("geneSheet: --gene with --study_types is a one-row samplesheet carrying both columns") {
+        function "geneSheet"
+        when {
+            function {
+                """
+                input[0] = 'TBX20'
+                input[1] = 'PMID:40079339=cohort_sequencing'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'gene,study_types\n"TBX20","PMID:40079339=cohort_sequencing"\n'
+        }
+    }
+
+    test("rowMeta: a row naming study types carries them in meta") {
+        function "rowMeta"
+        when {
+            function {
+                """
+                input[0] = [gene: 'TBX20', start_at: 'batch', study_types: 'PMID:40079339=cohort_sequencing']
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == [gene: 'TBX20', typed: 'TBX20', mode: 'new', fields: null, start_at: 'batch',
+                                       study_types: 'PMID:40079339=cohort_sequencing']
+        }
+    }
+
+    // A row without study types keeps the meta it had before the column existed: the column moves no cache key of its tasks.
+    test("rowMeta: a row naming none has no study_types key") {
+        function "rowMeta"
+        when {
+            function {
+                """
+                input[0] = [gene: 'MMP21']
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == [gene: 'MMP21', typed: 'MMP21', mode: 'new', fields: null, start_at: 'search']
+        }
+    }
 }
