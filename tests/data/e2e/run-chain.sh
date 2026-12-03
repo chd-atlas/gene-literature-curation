@@ -21,7 +21,7 @@
 # search, decisions (every triage-combine round done, nothing applied), triage (after triage-apply), texts,
 # batch, read (both readers answered, nothing merged), merge, compare. The atlas checks at the end are skipped.
 #
-# Needs on PATH: chd-curator (v0.1.5). `CHD_ATLAS_CLI` names the atlas's chd-atlas executable
+# Needs on PATH: chd-curator (v0.1.6.10). `CHD_ATLAS_CLI` names the atlas's chd-atlas executable
 # (default <atlas>/.venv/bin/chd-atlas). The atlas code runs from <atlas>/src.
 # Exit: 0 when every step exited as the scenario requires; otherwise the failing step's exit code
 # (or 3 for a failed check of this script's own).
