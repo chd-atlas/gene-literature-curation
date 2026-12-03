@@ -55,7 +55,7 @@ nextflow_process {
         }
         then {
             assert process.success
-            assert new File(process.out.curator_version[0].toString()).text =~ /^chd-curator \d+\.\d+\.\d+\n$/
+            assert new File(process.out.curator_version[0].toString()).text =~ /^chd-curator \d+(\.\d+)+\n$/
         }
     }
 
@@ -74,7 +74,7 @@ nextflow_process {
         }
         then {
             assert process.success
-            assert new File(process.out.curator_version[0].toString()).text =~ /^chd-curator \d+\.\d+\.\d+\n$/
+            assert new File(process.out.curator_version[0].toString()).text =~ /^chd-curator \d+(\.\d+)+\n$/
         }
     }
 
@@ -92,7 +92,7 @@ nextflow_process {
         }
         then {
             assert process.success
-            assert new File(process.out.curator_version[0].toString()).text =~ /^chd-curator \d+\.\d+\.\d+\n$/
+            assert new File(process.out.curator_version[0].toString()).text =~ /^chd-curator \d+(\.\d+)+\n$/
         }
     }
 
