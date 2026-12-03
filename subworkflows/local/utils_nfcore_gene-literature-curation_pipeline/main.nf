@@ -85,6 +85,9 @@ workflow PIPELINE_INITIALISATION {
         if (gene && input) {
             error "--gene and --input are exclusive: pass one"
         }
+        if (params.study_types && input) {
+            error "--study_types goes with --gene: a samplesheet names each gene's study types in its study_types column"
+        }
         if (!gene && !input) {
             error "neither --gene nor --input: pass --gene <SYMBOL> or --input <samplesheet.csv>"
         }
@@ -138,17 +141,12 @@ workflow PIPELINE_INITIALISATION {
     if (gene) {
         def tmp = File.createTempFile('gene-', '.csv')
         tmp.deleteOnExit()
-        tmp.text = "gene\n\"${gene.toString().replace('"', '""')}\"\n"
+        tmp.text = geneSheet(gene, params.study_types)
         sheet = tmp.toString()
     }
     ch_samplesheet = channel
         .fromList(samplesheetToList(sheet, "${projectDir}/assets/schema_input.json"))
-        .map { row ->
-            def meta  = row[0]
-            def state = row.size() > 1 && row[1] ? row[1] : null
-            [ [ gene: meta.gene, typed: meta.gene, mode: meta.mode ?: 'new', fields: meta.fields ?: null,
-                start_at: meta.start_at ?: 'search' ], state ]
-        }
+        .map { row -> [ rowMeta(row[0]), row.size() > 1 && row[1] ? row[1] : null ] }
 
     emit:
     samplesheet = ch_samplesheet
@@ -702,6 +700,20 @@ def checkSite(preflight, labels, config, qualified, defined, env_executor) {
         }
         return null
     }
+}
+
+// The one-row samplesheet --gene stands for, read through the samplesheet's own schema: the gene, and its study types
+// when --study_types is given (the column is left out otherwise, as a sheet without it would be).
+def geneSheet(gene, study_types) {
+    def cells = [ gene, study_types ].findAll { v -> v }.collect { v -> '"' + v.toString().replace('"', '""') + '"' }
+    return (study_types ? 'gene,study_types' : 'gene') + '\n' + cells.join(',') + '\n'
+}
+
+// A samplesheet row's meta as every process gets it. study_types is set only when the row names some, so a gene without
+// any keeps the meta it had before the column existed, and the column moves no cache key of its tasks.
+def rowMeta(meta) {
+    return [ gene: meta.gene, typed: meta.gene, mode: meta.mode ?: 'new', fields: meta.fields ?: null,
+             start_at: meta.start_at ?: 'search' ] + (meta.study_types ? [ study_types: meta.study_types ] : [:])
 }
 
 //

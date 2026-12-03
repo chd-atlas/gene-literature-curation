@@ -1156,6 +1156,43 @@ nextflow_pipeline {
         }
     }
 
+    test("--study_types with --input is refused, naming the samplesheet's column") {
+        when {
+            params {
+                study_types = 'PMID:40079339=cohort_sequencing'
+                input       = "${projectDir}/assets/samplesheet.csv"
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = "${projectDir}/tests/data/site/fake.yaml"
+                outdir      = "$outputDir"
+            }
+        }
+        then {
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert workflow.failed
+            assert workflow.trace.tasks().isEmpty()
+            assert text.contains("--study_types goes with --gene: a samplesheet names each gene's study types in its study_types column")
+        }
+    }
+
+    test("a samplesheet study_types that is not PMID:<n>=<type> is refused at start, naming the column") {
+        def sheet = new File(File.createTempDir(), 'sheet.csv')
+        sheet.text = 'gene,study_types\nMMP21,40079339=cohort_sequencing\n'
+        when {
+            params {
+                input       = sheet.toString()
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = "${projectDir}/tests/data/site/fake.yaml"
+                outdir      = "$outputDir"
+            }
+        }
+        then {
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert workflow.failed
+            assert workflow.trace.tasks().isEmpty()
+            assert text.contains("column 'study_types' must be PMID:<n>=<StudyType>")
+        }
+    }
+
     // The llama route runs a server only the curator-llama image ships; conda installs curator alone. The profile is what
     // decides, so this is a nested `nextflow run` with `-profile test,conda` (nf-test fixes the outer run's profile at
     // `test`); the outer run is a help request. A run is refused before any process, so nothing is installed.

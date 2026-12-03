@@ -29,6 +29,13 @@
                     "help_text": "The symbol is checked by the samplesheet's own gene pattern before anything runs.",
                     "fa_icon": "fas fa-dna"
                 },
+                "study_types": {
+                    "type": "string",
+                    "pattern": "^PMID:[0-9]+=[a-z_]+(;PMID:[0-9]+=[a-z_]+)*$",
+                    "description": "With --gene: the study type of each paper the readers left without one, as PMID:<n>=<StudyType>, several joined by ';'. A samplesheet names them in its study_types column instead.",
+                    "help_text": "A reader leaves a paper's study type null when no type fits its design (curator's rules: ask the curator), and MERGE then stops the gene, naming the paper. The value is passed to curator's merge as --study-type; merge refuses an entry for any other paper and a type the atlas does not list.",
+                    "fa_icon": "fas fa-tags"
+                },
                 "outdir": {
                     "type": "string",
                     "format": "directory-path",

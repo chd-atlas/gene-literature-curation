@@ -196,7 +196,9 @@ replaces the samplesheet of step 1.
    MMP21
    ```
 
-   The optional columns are `mode`, `start_at` and `state`. `mode` takes one value, `new`. `start_at` is `search` (the
+   The optional columns are `mode`, `start_at`, `state` and `study_types`. `study_types` names the study type of a
+   paper the readers left without one (`PMID:<n>=<StudyType>`, several joined by `;`), which `MERGE` otherwise stops
+   on; with `--gene`, pass `--study_types`. `mode` takes one value, `new`. `start_at` is `search` (the
    default) or `batch`; `batch` also needs a `state` folder and `--run_id` naming its run folder, and works only for a gene the atlas
    does not hold yet (the state is checked against the atlas's base at start, and a state for any other gene is refused at
    start: run that gene from `search`; see [docs/usage.md](docs/usage.md#samplesheet-input)).

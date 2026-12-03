@@ -28,6 +28,12 @@
                 "errorMessage": "column 'start_at' must be 'search' or 'batch' (fix rounds, start_at 'judge', are not part of this pipeline yet)",
                 "meta": ["start_at"]
             },
+            "study_types": {
+                "type": "string",
+                "pattern": "^PMID:[0-9]+=[a-z_]+(;PMID:[0-9]+=[a-z_]+)*$",
+                "errorMessage": "column 'study_types' must be PMID:<n>=<StudyType>, several joined by ';': the study type of a paper the readers left without one, which merge cannot take from them",
+                "meta": ["study_types"]
+            },
             "state": {
                 "type": "string",
                 "format": "directory-path",
