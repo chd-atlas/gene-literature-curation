@@ -2,7 +2,7 @@ name: "Native test environment"
 description: >-
   The environment the tests run in, with no container: the atlas at the commit tests/data/e2e/atlas-commit
   names (checked out to atlas/ and installed), and chd-curator installed non-editable on PATH.
-  The container images the pipeline pins are curator v0.1.5's (the packages are public since 2026-11-28; the one container run measured, of the v0.1.1 images, did not complete); the
+  The container images the pipeline pins are curator v0.1.6.10's (the packages are public since 2026-11-28; the one container run measured, of the v0.1.1 images, did not complete); the
   tests run natively on the same version, so a native test and a container run use one curator.
 runs:
   using: "composite"
@@ -36,12 +36,12 @@ runs:
       working-directory: atlas
       run: uv sync --locked
 
-    # Curator is public. The sha is the commit the v0.1.5 tag points at (a sha, not the tag, so a moved tag cannot change CI).
+    # Curator is public. The sha is the commit the v0.1.6.10 tag points at (a sha, not the tag, so a moved tag cannot change CI).
     - name: Install chd-curator
       shell: bash
       run: |
         python -m venv "$RUNNER_TEMP/curator"
-        "$RUNNER_TEMP/curator/bin/pip" install "git+https://github.com/chd-atlas/curator@054f8ce78b11915288354c35736a7e5429233a4b"
+        "$RUNNER_TEMP/curator/bin/pip" install "git+https://github.com/chd-atlas/curator@2a978e2aa730c17ef8b324beaac178fa0c0fea29"
         echo "$RUNNER_TEMP/curator/bin" >> "$GITHUB_PATH"
 
     - name: Point the tests at the atlas

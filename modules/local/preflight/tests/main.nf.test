@@ -30,7 +30,7 @@ nextflow_process {
             // which curator ran, from the metadata of the environment chd-curator lives in
             def py = ['bash', '-c', 'head -n 1 "$(command -v chd-curator)" | sed "s/^#!//" | cut -d" " -f1'].execute().text.trim()
             def version = [py, '-c', "import importlib.metadata as m; print(m.version('chd-curator'))"].execute().text.trim()
-            assert version =~ /^\d+\.\d+\.\d+/
+            assert version =~ /^\d+(\.\d+)+$/   // curator's tags have four numbers from v0.1.6.10
             assert new File(process.out.curator_version[0].toString()).text == "chd-curator ${version}\n"
         }
     }

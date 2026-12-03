@@ -1153,8 +1153,8 @@ nextflow_process {
     def installMsgs = ['uv venv --clear --python 3.12', 'uv pip install --python', "'git+https://github.com/chd-atlas/curator@${pin}'", 'on the cluster',
                        'chd-curator check-setup --fix runs the same install only when this machine', 'installed from the pinned tag with git']
     [
-        [name: 'a cluster curator of another version', make: { File d -> new File(d, 'oldvenv/bin').mkdirs(); new File(d, 'oldvenv/bin/python').text = '#!/bin/sh\necho 0.0.1\n'; new File(d, 'oldvenv/bin/python').setExecutable(true); "${d}/oldvenv/bin/chd-curator".toString() }, msgs: ['0.0.1', '0.1.5'] + installMsgs],
-        [name: 'a cluster without the curator venv', make: { File d -> "${d}/nowhere/bin/chd-curator".toString() }, msgs: ['not installed', '/nowhere/bin', '0.1.5'] + installMsgs],
+        [name: 'a cluster curator of another version', make: { File d -> new File(d, 'oldvenv/bin').mkdirs(); new File(d, 'oldvenv/bin/python').text = '#!/bin/sh\necho 0.0.1\n'; new File(d, 'oldvenv/bin/python').setExecutable(true); "${d}/oldvenv/bin/chd-curator".toString() }, msgs: ['0.0.1', '0.1.6.10'] + installMsgs],
+        [name: 'a cluster without the curator venv', make: { File d -> "${d}/nowhere/bin/chd-curator".toString() }, msgs: ['not installed', '/nowhere/bin', '0.1.6.10'] + installMsgs],
     ].each { c ->
         test("${c.name} is refused with exit 2, naming both versions and the fix, before the copy and the job") {
             def dir = File.createTempDir()
