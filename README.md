@@ -121,7 +121,7 @@ The full reference is [docs/usage.md](docs/usage.md); the files a run writes are
 
 > [!IMPORTANT]
 > **What passes start-up today, for a site with real models: a native run under the local executor, with no container engine.** The register that
-> curator v0.1.6.10 ships (`src/chd_curator/workflow/qualification.yaml`) holds no `pass` entry for any role. For the four
+> curator v0.1.6.11 ships (`src/chd_curator/workflow/qualification.yaml`) holds no `pass` entry for any role. For the four
 > capable roles (`triage-check`, `extract`, `blind-read`, `judge`) it holds only `reference` entries, all for `claude_code`
 > models, and the pipeline refuses, at start, a `claude_code` role under a container engine or under any executor but
 > `local`. The triage screen has only `fail` entries, so it always runs shadowed. So a site that wants real models in the
@@ -146,7 +146,7 @@ Three steps: install the tools, write and check one private site file, run.
    model fills each role. Install curator at the tag the pipeline pins, ask for the file, then check it:
 
    ```bash
-   uv tool install "git+https://github.com/chd-atlas/curator@v0.1.6.10"
+   uv tool install "git+https://github.com/chd-atlas/curator@v0.1.6.11"
    chd-curator site-init
    chd-curator check-setup --fix
    ```
@@ -157,9 +157,9 @@ Three steps: install the tools, write and check one private site file, run.
    `site-init` asks for what it needs and writes `~/.config/chd-curator/site.yaml` (mode 600; it never overwrites a file).
    `check-setup` checks the file, each role, `claude`, the atlas and the results folder, and, when the file has a `cluster:`
    section, the cluster over ssh; `--fix` offers the one repair it can make, installing curator on the cluster. Keep the
-   laptop's curator at the tag the pipeline pins (`@v0.1.6.10` here): the run refuses a cluster whose curator differs. The
+   laptop's curator at the tag the pipeline pins (`@v0.1.6.11` here): the run refuses a cluster whose curator differs. The
    roles, and what the file may hold, are in
-   [curator's README](https://github.com/chd-atlas/curator/blob/v0.1.6.10/README.md#site-config).
+   [curator's README](https://github.com/chd-atlas/curator/blob/v0.1.6.11/README.md#site-config).
 
 3. **Run one gene.** The gene must be published in the atlas; the reviewer, the atlas and the results folder come from the
    site file:
@@ -170,7 +170,7 @@ Three steps: install the tools, write and check one private site file, run.
 
    A site file with a `cluster:` section runs the triage screen as a cluster job with this same command (`--screen_route`
    defaults to `cluster` then, and to `ask` for a site with no `cluster:` section; a flag wins). Every screen entry curator
-   v0.1.6.10 offers is a local llama.cpp model with no `base_url`, so a site with no cluster needs a server it runs itself
+   v0.1.6.11 offers is a local llama.cpp model with no `base_url`, so a site with no cluster needs a server it runs itself
    (`settings.base_url` on its `triage-screen` role, which `site-init` does not write); without one the run is refused at
    start, naming the fixes, instead of stopping at `TRIAGE_SCREEN` after the search.
 
