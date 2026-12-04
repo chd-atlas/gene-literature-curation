@@ -9,4 +9,4 @@ dependencies:
   - pip
   - git
   - pip:
-      - git+https://github.com/chd-atlas/curator@2a978e2aa730c17ef8b324beaac178fa0c0fea29
+      - git+https://github.com/chd-atlas/curator@ebdc2b66045a889692b660b6b193a8e5c2a3d513
