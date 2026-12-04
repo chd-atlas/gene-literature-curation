@@ -1,0 +1,38 @@
+#!/bin/sh
+# A stand-in for chd-curator that refuses chosen commands for chosen genes and otherwise runs the real one.
+# The refusals are the lines of fail-rules.txt beside this file: `<command> <gene> <exit status> [<after gene>]`. A call is
+# refused when its first argument is the command and some argument is the gene or a path with the gene as one of its folders.
+# With the word `once` in place of <after gene>, only the first matching call is refused (a marker file beside this one records
+# it): a task retried after that call runs the real command. With <after gene>, the refusal waits (at most 120 s) until a call
+# of the same command has been made with a path that has <after gene> as one of its folders (`.../GATA4/...`), as `report` is
+# called; a call that names the gene bare, as `chd-curator compare GATA4` does, never ends the wait, so a rule for such a command
+# must not carry an <after gene>. Every call is logged to calls.log beside this file. The real chd-curator is the next one on PATH
+# once this folder is left out of it, so a call the real one makes is never refused.
+here=$(cd "$(dirname "$0")" && pwd)
+echo "$*" >> "$here/calls.log"
+if [ -f "$here/fail-rules.txt" ]; then
+    while read -r command gene code after; do
+        [ "$1" = "$command" ] || continue
+        for arg in "$@"; do
+            case "$arg" in
+                "$gene" | */"$gene"/*)
+                    if [ "$after" = once ]; then
+                        # refuse the first matching call only: a retried task then runs the real command
+                        [ -e "$here/once-$command-$gene" ] && break
+                        : > "$here/once-$command-$gene"
+                    elif [ -n "$after" ]; then
+                        waited=0
+                        while [ "$waited" -lt 120 ] && ! grep -q "^$command .*/$after/" "$here/calls.log"; do
+                            sleep 1
+                            waited=$((waited + 1))
+                        done
+                    fi
+                    echo "chd-curator $command: refused for $gene by the test double" >&2
+                    exit "$code" ;;
+            esac
+        done
+    done < "$here/fail-rules.txt"
+fi
+PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF "$here" | paste -sd: -)
+export PATH
+exec chd-curator "$@"

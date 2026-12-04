@@ -1,0 +1,169 @@
+// Needs CHD_ATLAS_ROOT (an atlas checkout at the pin of tests/data/e2e), the curator venv's bin on PATH and the
+// scratch Nextflow home of tests/with-test-home.sh. Each gene's starting state (the state after COMPARE) is built at test
+// time by tests/data/e2e/make-state.sh; the sites are the synthetic ones of tests/data/e2e/site. The judge batches come
+// from the spec (spec-json.sh). nf-test closures cannot see top-level helpers, so each test carries its own few lines.
+
+nextflow_workflow {
+
+    name "Test Workflow JUDGE_PAGE"
+    script "../main.nf"
+    workflow "JUDGE_PAGE"
+    config "./nextflow.config"
+    tag "subworkflows"
+    tag "subworkflows_local"
+    tag "judge"
+
+    test("GATA4: a judge per manifest, one ASSEMBLE on COMPARE's state and both judges', then PLACE, CHECKS and PAGE") {
+        def GENE = 'GATA4'
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def trace = { -> new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> def c = l.split('\t', -1); [name: c[3], status: c[4], exit: c[5] == '-' ? null : (c[5] as Integer)] } }
+        def dir = File.createTempDir()
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", GENE]*.toString().execute().text)
+        // the state after COMPARE, then COMPARE's own judge rows: the requests file and one file per row
+        def work = new File(dir, 'w').path
+        def made = ['bash', "${projectDir}/tests/data/e2e/make-state.sh", atlas, work, GENE, 'compare']*.toString().execute()
+        made.consumeProcessOutput(); made.waitFor()
+        assert made.exitValue() == 0
+        def asked = new ProcessBuilder(['bash', "${projectDir}/bin/in-scratch-root", '--atlas', atlas, '--gene', GENE, '--state', "${work}/state", '--',
+                'chd-curator', 'read-requests', GENE, '--run', spec.run, '--role', 'judge', '--out', "${dir}/judge-requests.jsonl", '--root', 'root']*.toString())
+            .directory(dir).redirectErrorStream(true).start()
+        asked.inputStream.text; asked.waitFor()
+        assert asked.exitValue() == 0
+        new File(dir, 'rows').mkdirs()
+        new File(dir, 'judge-requests.jsonl').readLines().findAll { it.trim() }.eachWithIndex { line, i -> new File(dir, String.format('rows/row-%03d.jsonl', i)).text = line + '\n' }
+        def meta = "[gene: '${GENE}', typed: '${GENE}', mode: 'new', fields: null, start_at: 'search', run_id: '${spec.run}', shadow: true, base: 'b', key_env: [:]]"
+        when {
+            workflow {
+                """
+                input[0] = channel.of([${meta}, file('${work}/state')])
+                input[1] = channel.of([${meta}, file('${dir}/judge-requests.jsonl')])
+                input[2] = channel.of([${meta}, file('${dir}/rows')])
+                input[3] = '${atlas}'
+                input[4] = file('${projectDir}/tests/data/e2e/site/shadow.GATA4.yaml')
+                input[5] = '${dir}/cache'
+                input[6] = 'Synthetic Test Reviewer'
+                """
+            }
+        }
+        then {
+            assert workflow.success
+            def names = trace().collect { it.name.replaceAll(/ \(.*/, '').tokenize(':')[-1] }   // the process, without its subworkflow or tag
+            def count = { String p -> names.count { it == p } }
+            assert spec.judges == ['01', '02']
+            assert count('JUDGE') == spec.judges.size()
+            assert count('ASSEMBLE') == 1 && count('PLACE') == 1 && count('CHECKS') == 1 && count('PAGE') == 1
+            assert trace().every { it.status == 'COMPLETED' }
+            // the page and the assembled findings are in the state PAGE emits
+            def state = workflow.out.state[0][1].toString()
+            assert new File(state, "local/literature/runs/GATA4/${spec.run}/review.html").isFile()
+            assert new File(state, "local/literature/runs/GATA4/${spec.run}/quotes.json").isFile()
+            assert new File(state, "local/literature/runs/GATA4/${spec.run}/assemble.json").isFile()
+            assert new File(state, 'curation/literature/GATA4.yaml').length() > 0
+            // every judge's answers file, with its role
+            assert workflow.out.answers*.getAt(1) == ['judge', 'judge']
+        }
+    }
+
+    // GATA4's second judge manifest gets an answer check-batch refuses (three times: the attempt and its two retries), so
+    // its JUDGE exits 1 while the first judge succeeds. ASSEMBLE must not run: a group is complete at rows + 1 states.
+    test("a judge refused on content stops its gene before ASSEMBLE: no page is built from a partial judging") {
+        def GENE = 'GATA4'
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def trace = { -> new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> def c = l.split('\t', -1); [name: c[3], status: c[4], exit: c[5] == '-' ? null : (c[5] as Integer)] } }
+        def dir = File.createTempDir()
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", GENE]*.toString().execute().text)
+        // the state after COMPARE, then COMPARE's own judge rows: the requests file and one file per row
+        def work = new File(dir, 'w').path
+        def made = ['bash', "${projectDir}/tests/data/e2e/make-state.sh", atlas, work, GENE, 'compare']*.toString().execute()
+        made.consumeProcessOutput(); made.waitFor()
+        assert made.exitValue() == 0
+        def asked = new ProcessBuilder(['bash', "${projectDir}/bin/in-scratch-root", '--atlas', atlas, '--gene', GENE, '--state', "${work}/state", '--',
+                'chd-curator', 'read-requests', GENE, '--run', spec.run, '--role', 'judge', '--out', "${dir}/judge-requests.jsonl", '--root', 'root']*.toString())
+            .directory(dir).redirectErrorStream(true).start()
+        asked.inputStream.text; asked.waitFor()
+        assert asked.exitValue() == 0
+        new File(dir, 'rows').mkdirs()
+        new File(dir, 'judge-requests.jsonl').readLines().findAll { it.trim() }.eachWithIndex { line, i -> new File(dir, String.format('rows/row-%03d.jsonl', i)).text = line + '\n' }
+        def meta = "[gene: '${GENE}', typed: '${GENE}', mode: 'new', fields: null, start_at: 'search', run_id: '${spec.run}', shadow: true, base: 'b', key_env: [:]]"
+        // the site with batch 02's judge answer replaced by one that decides nothing, three times
+        def lines = new File("${projectDir}/tests/data/e2e/site/shadow.GATA4.yaml").readLines()
+        def out = []; def inJudge = false; def i = 0
+        while (i < lines.size()) {
+            def l = lines[i]
+            if (l ==~ /^  [a-z-]+:$/) { inJudge = (l == '  judge:') }
+            if (inJudge && l == "        '02':") {
+                out << l; out << "        - '{}'"; out << "        - '{}'"; out << "        - '{}'"; i += 2; continue
+            }
+            out << l; i++
+        }
+        assert out.size() == lines.size() + 2
+        def site = new File(dir, 'site.yaml'); site.text = out.join('\n') + '\n'
+        when {
+            workflow {
+                """
+                input[0] = channel.of([${meta}, file('${work}/state')])
+                input[1] = channel.of([${meta}, file('${dir}/judge-requests.jsonl')])
+                input[2] = channel.of([${meta}, file('${dir}/rows')])
+                input[3] = '${atlas}'
+                input[4] = file('${site}')
+                input[5] = '${dir}/cache'
+                input[6] = 'Synthetic Test Reviewer'
+                """
+            }
+        }
+        then {
+            assert spec.judges == ['01', '02']
+            assert workflow.success   // the failing task is ignored, as the pipeline does for exit 1
+            def tasks = trace()
+            def judges = tasks.findAll { it.name.contains('JUDGE (') }
+            assert judges.size() == 2
+            assert judges.count { it.exit == 1 } == 1 && judges.count { it.exit == 0 } == 1
+            def ran = tasks.collect { it.name.replaceAll(/ \(.*/, '').tokenize(':')[-1] }
+            assert ran.sort() == ['JUDGE', 'JUDGE']   // no ASSEMBLE, PLACE, CHECKS or PAGE
+            assert workflow.out.state.isEmpty()
+        }
+    }
+
+    test("NKX2-5: no judge row, so COMPARE's state goes straight to ASSEMBLE and a page") {
+        def GENE = 'NKX2-5'
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def trace = { -> new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> def c = l.split('\t', -1); [name: c[3], status: c[4], exit: c[5] == '-' ? null : (c[5] as Integer)] } }
+        def dir = File.createTempDir()
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", GENE]*.toString().execute().text)
+        // the state after COMPARE, then COMPARE's own judge rows: the requests file and one file per row
+        def work = new File(dir, 'w').path
+        def made = ['bash', "${projectDir}/tests/data/e2e/make-state.sh", atlas, work, GENE, 'compare']*.toString().execute()
+        made.consumeProcessOutput(); made.waitFor()
+        assert made.exitValue() == 0
+        def asked = new ProcessBuilder(['bash', "${projectDir}/bin/in-scratch-root", '--atlas', atlas, '--gene', GENE, '--state', "${work}/state", '--',
+                'chd-curator', 'read-requests', GENE, '--run', spec.run, '--role', 'judge', '--out', "${dir}/judge-requests.jsonl", '--root', 'root']*.toString())
+            .directory(dir).redirectErrorStream(true).start()
+        asked.inputStream.text; asked.waitFor()
+        assert asked.exitValue() == 0
+        new File(dir, 'rows').mkdirs()
+        new File(dir, 'judge-requests.jsonl').readLines().findAll { it.trim() }.eachWithIndex { line, i -> new File(dir, String.format('rows/row-%03d.jsonl', i)).text = line + '\n' }
+        def meta = "[gene: '${GENE}', typed: '${GENE}', mode: 'new', fields: null, start_at: 'search', run_id: '${spec.run}', shadow: true, base: 'b', key_env: [:]]"
+        when {
+            workflow {
+                """
+                input[0] = channel.of([${meta}, file('${work}/state')])
+                input[1] = channel.of([${meta}, file('${dir}/judge-requests.jsonl')])
+                input[2] = channel.of([${meta}, file('${dir}/rows')])
+                input[3] = '${atlas}'
+                input[4] = file('${projectDir}/tests/data/e2e/site/shadow.NKX2-5.yaml')
+                input[5] = '${dir}/cache'
+                input[6] = 'Synthetic Test Reviewer'
+                """
+            }
+        }
+        then {
+            assert workflow.success
+            assert spec.judges == [] && new File(dir, 'judge-requests.jsonl').length() == 0
+            def names = trace().collect { it.name.replaceAll(/ \(.*/, '').tokenize(':')[-1] }
+            assert !names.contains('JUDGE')
+            assert names.count { it == 'ASSEMBLE' } == 1 && names.count { it == 'PAGE' } == 1
+            assert new File(workflow.out.state[0][1].toString(), "local/literature/runs/NKX2-5/${spec.run}/review.html").isFile()
+            assert workflow.out.answers.isEmpty()
+        }
+    }
+}

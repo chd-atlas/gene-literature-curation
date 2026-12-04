@@ -1,0 +1,7 @@
+{
+  "content_type": "application/json",
+  "method": "GET",
+  "reason": "OK",
+  "status": 200,
+  "url": "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=EXT_ID:93000001%20AND%20SRC:MED&resultType=core&format=json"
+}

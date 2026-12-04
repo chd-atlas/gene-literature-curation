@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# A fake `scancel`: logs its argv; cancels nothing.
+: "${FAKE_CLUSTER:?FAKE_CLUSTER: the folder standing in for the cluster}"
+mkdir -p "$FAKE_CLUSTER/.fake"
+{ printf 'scancel'; printf ' [%s]' "$@"; printf '\n'; } >> "$FAKE_CLUSTER/.fake/argv.log"

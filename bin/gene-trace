@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# One gene's rows of a Nextflow trace file, for `chd-curator report --trace`: the finished (COMPLETED) tasks of the
+# five model processes whose tag is the gene or starts with `<gene>:`, under the trace's own header. curator's report
+# sums a trace without asking whose tasks they are, so the whole trace would give every gene every gene's wall time.
+# Exit 0 with the file written when at least one row matched; exit 3 and no file otherwise (no trace, an empty
+# trace, a trace without the process, tag, status, realtime or cpus column, or no row of this gene).
+# Exit 4, no file and one line on stderr naming the gene, the process, the tag and the column, when a row it would keep has no
+# value curator's `report --trace` can parse in cpus (an integer) or realtime (Nextflow's duration: whole milliseconds, or
+# parts like `1m 2.5s`): Nextflow wrote `-` for a COMPLETED task in one CI run, and curator refuses it (exit 2). The row is
+# not dropped with the rest kept: a partial sum is a guess, so the caller reports the wall time as not measured. Exit 4 too
+# for a kept row with fewer cells than the header (curator refuses it). Exit 2: usage.
+# It reads a trace as curator v0.1.3 `report._read_trace` does: a trailing \r on a line is dropped, a column name repeated in
+# the header means its first column, and the process and status cells, cpus and realtime are matched after stripping the spaces around them.
+#
+#   gene-trace <trace file> <gene> <out>
+set -euo pipefail
+[ "$#" -eq 3 ] || { echo "gene-trace: usage: gene-trace <trace file> <gene> <out>" >&2; exit 2; }
+trace="$1" gene="$2" out="$3"
+[ -n "$trace" ] && [ -s "$trace" ] || exit 3
+rc=0
+awk -F'\t' -v gene="$gene" -v out="$out" '
+  function duration(v,   n, k, parts) {
+    if (v ~ /^[0-9]+$/) return 1
+    n = split(v, parts, " ")
+    if (n == 0) return 0
+    for (k = 1; k <= n; k++) if (parts[k] !~ /^[0-9]+(\.[0-9]+)?(ms|s|m|h|d)$/) return 0
+    return 1
+  }
+  { sub(/\r$/, "") }
+  function strip(v) { gsub(/^ +| +$/, "", v); return v }
+  NR == 1 {
+    nh = NF
+    for (i = 1; i <= NF; i++) if (!($i in col)) col[$i] = i
+    if (!(("process" in col) && ("tag" in col) && ("status" in col) && ("realtime" in col) && ("cpus" in col))) exit 3
+    header = $0; next
+  }
+  {
+    n = split(strip($col["process"]), parts, ":"); p = parts[n]
+    t = $col["tag"]
+    if (strip($col["status"]) == "COMPLETED" && (p == "TRIAGE_SCREEN" || p == "TRIAGE_CHECK" || p == "EXTRACT" || p == "BLIND_READ" || p == "JUDGE") \
+        && (t == gene || index(t, gene ":") == 1)) {
+      bad = ""; cpus = strip($col["cpus"]); realtime = strip($col["realtime"])
+      if (NF < nh) {
+        print "gene-trace: " gene ", " p " (" t "): the trace row has " NF " cells, fewer cells than the header (" nh ")" > "/dev/stderr"
+        failed = 4; exit
+      }
+      if (cpus !~ /^[0-9]+$/) bad = "cpus"
+      else if (!duration(realtime)) bad = "realtime"
+      if (bad != "") {
+        print "gene-trace: " gene ", " p " (" t "): the trace row has no value curator can parse in column " bad " (value: \"" (bad == "cpus" ? cpus : realtime) "\")" > "/dev/stderr"
+        failed = 4; exit
+      }
+      if (!kept) print header > out
+      print $0 >> out; kept = 1
+    }
+  }
+  END { if (failed) exit failed; exit kept ? 0 : 3 }
+' "$trace" || rc=$?
+if [ "$rc" -eq 4 ]; then rm -f -- "$out"; fi
+exit "$rc"

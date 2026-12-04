@@ -1,7 +1,7 @@
 {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "$id": "https://raw.githubusercontent.com/chd-atlas/literature-pipeline/master/nextflow_schema.json",
-    "title": "chd-atlas/literature-pipeline pipeline parameters",
+    "$id": "https://raw.githubusercontent.com/chd-atlas/gene-literature-curation/dev/nextflow_schema.json",
+    "title": "chd-atlas/gene-literature-curation pipeline parameters",
     "description": "Takes a gene from PubMed search to a curation proposal for the CHD atlas",
     "type": "object",
     "$defs": {
@@ -10,7 +10,7 @@
             "type": "object",
             "fa_icon": "fas fa-terminal",
             "description": "Define where the pipeline should find input data and save output data.",
-            "required": ["input", "outdir"],
+            "required": ["outdir", "atlas", "site_config", "reviewer"],
             "properties": {
                 "input": {
                     "type": "string",
@@ -19,15 +19,236 @@
                     "schema": "assets/schema_input.json",
                     "mimetype": "text/csv",
                     "pattern": "^\\S+\\.csv$",
-                    "description": "Path to comma-separated file containing information about the samples in the experiment.",
-                    "help_text": "You will need to create a design file with information about the samples in your experiment before running the pipeline. Use this parameter to specify its location. It has to be a comma-separated file with 3 columns, and a header row.",
+                    "description": "Path to the comma-separated samplesheet: one row per gene.",
+                    "help_text": "Columns: gene (required), mode (new only), start_at (search|batch), state (start_at batch only).",
                     "fa_icon": "fas fa-file-csv"
+                },
+                "gene": {
+                    "type": "string",
+                    "description": "One gene symbol to run, instead of --input: the same as a samplesheet with that one row. Give --gene or --input, not both.",
+                    "help_text": "The symbol is checked by the samplesheet's own gene pattern before anything runs.",
+                    "fa_icon": "fas fa-dna"
+                },
+                "study_types": {
+                    "type": "string",
+                    "pattern": "^PMID:[0-9]+=[a-z_]+(;PMID:[0-9]+=[a-z_]+)*$",
+                    "description": "With --gene: the study type of each paper the readers left without one, as PMID:<n>=<StudyType>, several joined by ';'. A samplesheet names them in its study_types column instead.",
+                    "help_text": "A reader leaves a paper's study type null when no type fits its design (curator's rules: ask the curator), and MERGE then stops the gene, naming the paper. The value is passed to curator's merge as --study-type; merge refuses an entry for any other paper and a type the atlas does not list.",
+                    "fa_icon": "fas fa-tags"
                 },
                 "outdir": {
                     "type": "string",
                     "format": "directory-path",
-                    "description": "The output directory where the results will be saved. You have to use absolute paths to storage on Cloud infrastructure.",
+                    "description": "The output directory where the results will be saved. With --gene and no --outdir, the site file's results + /<SYMBOL>; a --input run has no default and is refused without it. A local directory only: the failure record is written through java.io.File, so remote storage is not supported.",
                     "fa_icon": "fas fa-folder-open"
+                },
+                "atlas": {
+                    "type": "string",
+                    "format": "directory-path",
+                    "exists": true,
+                    "description": "The atlas checkout the pipeline reads (never written). Its code runs from here.",
+                    "help_text": "A directory holding curation/, mirrors/ and src/. It is made absolute once at launch and bound read-only into containers.",
+                    "fa_icon": "fas fa-folder"
+                },
+                "site_config": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "description": "The site config YAML that maps each model role to a backend. Keep it outside every repository; it holds no key.",
+                    "fa_icon": "fas fa-file-code"
+                },
+                "reviewer": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The name the review page shows as its reviewer. Required; its default is the site file's reviewer, and with neither the run is refused: the page names who reviews it, never a guess.",
+                    "fa_icon": "fas fa-user-check"
+                },
+                "answer_cache": {
+                    "type": "string",
+                    "format": "directory-path",
+                    "description": "A directory of validated model answers, reused across runs. Default: <outdir>/answer-cache.",
+                    "fa_icon": "fas fa-database"
+                },
+                "max_model_tasks": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "default": 4,
+                    "description": "How many tasks of each model process may run at once (maxForks of each of the five model processes, so up to six times this many model tasks in all (TRIAGE_CHECK is two processes)).",
+                    "fa_icon": "fas fa-tasks"
+                },
+                "run_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+                    "description": "The run id, one path component. Default: nf- plus the first 12 hex digits of the Nextflow session id, which -resume keeps.",
+                    "fa_icon": "fas fa-fingerprint"
+                },
+                "triage_shadow": {
+                    "type": "string",
+                    "enum": ["auto", "always"],
+                    "default": "auto",
+                    "description": "auto: run the triage screen in shadow only when its model is not qualified; always: always shadow.",
+                    "fa_icon": "fas fa-clone"
+                },
+                "allow_multi_gene_runs": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Allow a samplesheet of more than one gene: the packages of one run share one base, so once the first is integrated and has changed the shared files (`curation/publications.yaml`, `curation/.id_registry.yaml`) `chd-curator integrate` refuses the others.",
+                    "fa_icon": "fas fa-dna"
+                },
+                "screen_route": {
+                    "type": "string",
+                    "enum": ["ask", "llama", "cluster"],
+                    "description": "Where the triage screen runs: ask (the site's own backend, which for an openai_compat entry needs a settings.base_url), llama (a local server in the pipeline's llama container) or cluster (a job over ssh). Not given: cluster when the site file has a cluster: section, else ask.",
+                    "fa_icon": "fas fa-route"
+                },
+                "run_on": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "description": "The date the search records, YYYY-MM-DD. Today when unset.",
+                    "fa_icon": "fas fa-calendar"
+                },
+                "http_cassette": {
+                    "type": "string",
+                    "hidden": true,
+                    "description": "Tests only: a folder of recorded HTTP answers that curator replays instead of reaching the network.",
+                    "fa_icon": "fas fa-vial"
+                },
+                "batch_budget_kb": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "The text budget per reading batch, in kilobytes. Curator's own default when unset.",
+                    "fa_icon": "fas fa-layer-group"
+                }
+            }
+        },
+        "container_options": {
+            "title": "Container options",
+            "type": "object",
+            "fa_icon": "fas fa-box",
+            "description": "The curator release the pipeline pins (one commit) and the container images the processes run in, pinned by digest.",
+            "hidden": true,
+            "properties": {
+                "curator_commit": {
+                    "type": "string",
+                    "default": "ebdc2b66045a889692b660b6b193a8e5c2a3d513",
+                    "pattern": "^[0-9a-f]{40}$",
+                    "description": "The commit of the curator release tag the pipeline pins (v0.1.6.11): `-profile conda` installs curator from it. Not to be set: the conda environment carries its own copy of the sha, so another value moves the cluster curator's path and the git ref of the install command CLUSTER_ASK prints, and nothing else.",
+                    "fa_icon": "fas fa-code-branch",
+                    "hidden": true
+                },
+                "curator_container": {
+                    "type": "string",
+                    "default": "ghcr.io/chd-atlas/curator@sha256:c3fa81d8902d719e26863470851029ac64f64734f708cd1142b707f924971cce",
+                    "description": "The curator image every process but LLAMA_ASK, CLUSTER_ASK and RUN_STATUS runs in, pinned by digest.",
+                    "fa_icon": "fas fa-box",
+                    "hidden": true
+                },
+                "curator_llama_container": {
+                    "type": "string",
+                    "default": "ghcr.io/chd-atlas/curator-llama@sha256:82924dddc46882384d12ae29ff8159f07adf03019bb0db3cddee122069f32380",
+                    "description": "The curator image with the llama.cpp server a local triage screen runs in, pinned by digest.",
+                    "fa_icon": "fas fa-box",
+                    "hidden": true
+                }
+            }
+        },
+        "local_model_options": {
+            "title": "Local model options",
+            "type": "object",
+            "fa_icon": "fas fa-server",
+            "description": "Where a local model for the triage screen runs: a llama-server inside a task (route 2) or a Slurm job over ssh (route 3). Site-specific; set only in a private config.",
+            "hidden": true,
+            "properties": {
+                "local_model_file": {
+                    "type": "string",
+                    "description": "Route 2 (LLAMA_ASK): the GGUF file the local llama-server loads. Set in a site's private config.",
+                    "fa_icon": "fas fa-server",
+                    "hidden": true
+                },
+                "cluster_host": {
+                    "type": "string",
+                    "description": "Route 3 (CLUSTER_ASK): the ssh alias of the cluster's login node.",
+                    "fa_icon": "fas fa-server",
+                    "hidden": true
+                },
+                "cluster_dir": {
+                    "type": "string",
+                    "description": "Route 3: the remote working folder; each task uses <cluster_dir>/<run id>/<gene>/<task hash>/.",
+                    "fa_icon": "fas fa-server",
+                    "hidden": true
+                },
+                "cluster_sbatch_args": {
+                    "type": "string",
+                    "description": "Route 3: the sbatch options (partition, account, cpus, memory, time), one string, used as given. Optional: without it the request is built from cluster_partition, cluster_memory, cluster_job_hours and the screen entry's settings.cores.",
+                    "fa_icon": "fas fa-server",
+                    "hidden": true
+                },
+                "cluster_curator": {
+                    "type": "string",
+                    "description": "Route 3: the chd-curator executable on the cluster, a venv's bin/chd-curator, as an absolute path or one starting $WORK/ or ~/. By default <cluster_dir>/curator-<12 hex of the pinned curator commit>/bin/chd-curator, where chd-curator check-setup --fix installs it when this machine's curator was installed from the pinned tag with git.",
+                    "fa_icon": "fas fa-server",
+                    "hidden": true
+                },
+                "cluster_llama_server": {
+                    "type": "string",
+                    "description": "Route 3: the llama-server executable on the cluster.",
+                    "fa_icon": "fas fa-server",
+                    "hidden": true
+                },
+                "cluster_model_file": {
+                    "type": "string",
+                    "description": "Route 3: the GGUF file on the cluster.",
+                    "fa_icon": "fas fa-server",
+                    "hidden": true
+                },
+                "cluster_modules": {
+                    "type": "string",
+                    "description": "Route 3: space-separated environment modules the job loads first (optional; no commas).",
+                    "fa_icon": "fas fa-server",
+                    "hidden": true
+                },
+                "cluster_partition": {
+                    "type": "string",
+                    "description": "Route 3: the Slurm partition (site file: cluster.partition).",
+                    "fa_icon": "fas fa-server",
+                    "hidden": true
+                },
+                "cluster_memory": {
+                    "type": "string",
+                    "description": "Route 3: the job's memory, a number with an optional K, M, G or T (site file: cluster.memory).",
+                    "fa_icon": "fas fa-server",
+                    "hidden": true
+                },
+                "cluster_job_hours": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "Route 3: the time, in hours, the cluster job asks for (site file: cluster.max_hours). Not cluster_max_hours, which is how long the task waits for the job.",
+                    "fa_icon": "fas fa-server",
+                    "hidden": true
+                },
+                "cluster_poll_seconds": {
+                    "type": "number",
+                    "minimum": 0,
+                    "default": 120,
+                    "description": "Route 3: seconds between sacct polls.",
+                    "fa_icon": "fas fa-server",
+                    "hidden": true
+                },
+                "cluster_max_empty_polls": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "default": 30,
+                    "description": "Route 3: how many sacct polls in a row may return no state before the job is cancelled and the task fails.",
+                    "fa_icon": "fas fa-server",
+                    "hidden": true
+                },
+                "cluster_max_hours": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "default": 24,
+                    "description": "Route 3: the longest, in hours, the task waits for the job after submitting it; after that it cancels the job and fails. The task's own time limit is this plus one hour, unless process.resourceLimits caps it lower; the task then waits at most that cap less ten minutes.",
+                    "fa_icon": "fas fa-server",
+                    "hidden": true
                 }
             }
         },
@@ -145,6 +366,12 @@
     "allOf": [
         {
             "$ref": "#/$defs/input_output_options"
+        },
+        {
+            "$ref": "#/$defs/container_options"
+        },
+        {
+            "$ref": "#/$defs/local_model_options"
         },
         {
             "$ref": "#/$defs/institutional_config_options"

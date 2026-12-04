@@ -1,0 +1,648 @@
+// The whole pipeline on the synthetic data of tests/data/e2e, offline: HTTP from the recorded cassette, every model role on
+// the scripted fake backend. Needs CHD_ATLAS_ROOT (an atlas checkout at the pin tests/data/e2e/atlas-commit names), the
+// curator venv's bin on PATH, and the scratch Nextflow home of tests/with-test-home.sh. The error strategy under test is
+// the production one of conf/base.config: tests/nextflow.config sets none.
+// One site holds one gene's answers (README, "One site per scenario and gene"), so a run of one gene uses that gene's
+// shadow site and the run of two genes uses site/mixed.yaml. Every list (PMIDs, batches) comes from the spec at test time.
+// nf-test closures cannot see top-level helpers, so each block carries its own few lines.
+
+nextflow_pipeline {
+
+    name "Whole pipeline"
+    script "../main.nf"
+    tag "pipeline"
+    tag "e2e"
+
+    test("GATA4 on its shadow site is packaged: proposal and package.json pinned, the triage decisions reach the readers") {
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
+        when {
+            def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene\nGATA4\n"
+            params {
+                input           = sheet.toString()
+                atlas           = System.getenv('CHD_ATLAS_ROOT')
+                site_config     = "${projectDir}/tests/data/e2e/site/shadow.GATA4.yaml"
+                reviewer        = "Synthetic O'Brien Reviewer"   // an apostrophe: PAGE must quote the name for the shell
+                run_id          = 'r1'
+                run_on          = '2026-01-15'
+                batch_budget_kb = 1
+                http_cassette   = "${projectDir}/tests/data/e2e/cassette"
+                outdir          = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.success
+            def rows = new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> def c = l.split('\t', -1); [name: c[3], status: c[4], exit: c[5] == '-' ? null : (c[5] as Integer), submit: c[6]] }
+            assert rows.every { it.status == 'COMPLETED' }
+            def of = { String p -> rows.findAll { it.name.replaceAll(/ \(.*/, '').tokenize(':')[-1] == p } }
+            // the whole chain ran once per step, and per batch for the readers and per judge manifest for the judge
+            assert of('PREFLIGHT').size() == 1 && of('BASE').size() == 1 && of('SEARCH').size() == 1
+            assert of('TRIAGE_APPLY').size() == 1 && of('TEXTS').size() == 1 && of('BATCH').size() == 1
+            assert of('EXTRACT').size() == spec.batches.size() && of('BLIND_READ').size() == spec.batches.size()
+            assert of('JUDGE').size() == spec.judges.size()
+            ['MERGE', 'COMPARE', 'ASSEMBLE', 'PLACE', 'CHECKS', 'PAGE', 'PACKAGE', 'REPORT'].each { p -> assert of(p).size() == 1, p }
+            // TRIAGE hands READ its state: TEXTS starts after TRIAGE_APPLY, and reads exactly the papers triage included
+            assert of('TEXTS')[0].submit > of('TRIAGE_APPLY')[0].submit
+            def gene = new File("$outputDir/GATA4")
+            def texts = new groovy.json.JsonSlurper().parseText(new File(gene, "run/texts.json").text)
+            assert texts.toString().contains(spec.included[0].toString())
+            spec.included.each { p -> assert new File(gene, "run/texts.json").text.contains(p.toString()) }
+            spec.pmids.findAll { !(it in spec.included) }.each { p -> assert !new File(gene, "run/texts.json").text.contains(p.toString()) }
+            // the proposal carries the triage decision of every hit
+            def literature = new File(gene, 'proposal/curation/literature/GATA4.yaml').text
+            spec.pmids.each { p -> assert literature.contains("PMID:${p}") }
+            // what is published: the package, the report, BASE's file and the triage record, and no intermediate state
+            assert gene.list().sort() == ['base.json', 'package.json', 'proposal', 'report.json', 'report.md', 'review.html', 'run', 'texts', 'triage']
+            // the reviewer's name reached the page whole (it has an apostrophe, which unquoted would end PAGE's shell string)
+            assert new File(gene, 'review.html').text.contains("Brien Reviewer")
+            // the triage record, which no package carries: the requests, the screen's answers, the check's answers and what the
+            // combine decided in each round. The fake backend holds a synthetic `reference` entry in curator's register, so
+            // the screen is not shadowed here and the check answers only the hits the combine owed it (9 of 18, measured).
+            def triage = new File(gene, 'triage')
+            assert triage.list().sort() == ['GATA4.triage-check-1.answers.jsonl', 'GATA4.triage-screen.answers.jsonl', 'decisions.round-0.json', 'decisions.round-1.json', 'triage-requests.jsonl']
+            def keysOf = { String name -> new File(triage, name).readLines().findAll { it.trim() }.collect { new groovy.json.JsonSlurper().parseText(it).key } }
+            def want = spec.pmids.collect { "PMID:${it}".toString() }
+            assert keysOf('triage-requests.jsonl').sort() == want.sort() && keysOf('GATA4.triage-screen.answers.jsonl').sort() == want.sort()
+            def round0 = new groovy.json.JsonSlurper().parseText(new File(triage, 'decisions.round-0.json').text)
+            def round1 = new groovy.json.JsonSlurper().parseText(new File(triage, 'decisions.round-1.json').text)
+            assert round0.awaiting_check.size() > 0 && round0.awaiting_check.size() < want.size()
+            assert keysOf('GATA4.triage-check-1.answers.jsonl').sort() == round0.awaiting_check.sort()
+            assert round1.awaiting_check == [] && round1.decisions.keySet().sort() == want.sort()
+            // the model roles' qualified process names that checkSite tries a site's selectors against are the names of this run's
+            // trace (the follow-up check round does not run here)
+            def prefix = 'CHDATLAS_GENE_LITERATURE_CURATION:GENE_LITERATURE_CURATION:'
+            def traced = rows.collect { it.name.replaceAll(/ \(.*/, '') }.findAll { it.tokenize(':')[-1] in ['TRIAGE_SCREEN', 'TRIAGE_CHECK', 'EXTRACT', 'BLIND_READ', 'JUDGE'] }.collect { it - prefix }.toSet()
+            def declared = (new File("${projectDir}/subworkflows/local/utils_nfcore_gene-literature-curation_pipeline/main.nf").text =~ /(?s)def roleProcesses\(\) \{(.*?)\n\}/)[0][1]
+            def listed = (declared =~ /'([A-Z_]+(?::[A-Z_]+)+)'/).collect { it[1] }.toSet()
+            assert traced == listed - ['TRIAGE:CHECK_FOLLOWUP:TRIAGE_CHECK']
+            assert traced.size() == 5
+            // the summary
+            assert new File("$outputDir/pipeline_info/genes.tsv").readLines()*.split('\t', -1)*.toList() == [
+                ['gene', 'status', 'process', 'kind', 'exit', 'work_dir'], ['GATA4', 'packaged', '-', '-', '-', '-']]
+            // the pinned files: md5 of every proposal file, and package.json read as data. The data shows nothing run-dependent to
+            // strip: the pinned files (the proposal and package.json) come out byte for byte from curator's own commands run by
+            // hand (run-chain.sh); the package as a whole does not (review.html differs in built_on and in the reviewer's name).
+            def md5 = { File f -> java.security.MessageDigest.getInstance('MD5').digest(f.bytes).encodeHex().toString() }
+            def proposal = [:]
+            new File(gene, 'proposal').eachFileRecurse(groovy.io.FileType.FILES) { f -> proposal[new File(gene, 'proposal').toPath().relativize(f.toPath()).toString()] = md5(f) }
+            assert snapshot(new TreeMap(proposal), new groovy.json.JsonSlurper().parseText(new File(gene, 'package.json').text)).match()
+        }
+    }
+
+    // The escalation site makes the first check include an audited exclusion, so a follow-up check round runs (tests/data/e2e/README.md);
+    // the cassette has no answer for the changed included set, so the gene stops after triage (TEXTS exits 1: a content failure). The
+    // record is published all the same, and the second round's files must have names of their own: a name shared with round 1
+    // would overwrite the first round's record and pass every other test.
+    test("a follow-up check round publishes its own files beside the first round's") {
+        when {
+            def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene\nGATA4\n"
+            params {
+                input           = sheet.toString()
+                atlas           = System.getenv('CHD_ATLAS_ROOT')
+                site_config     = "${projectDir}/tests/data/e2e/site/escalation.GATA4.yaml"
+                reviewer        = 'Synthetic Test Reviewer'
+                run_id          = 'r1'
+                run_on          = '2026-01-15'
+                batch_budget_kb = 1
+                http_cassette   = "${projectDir}/tests/data/e2e/cassette"
+                outdir          = "$outputDir"
+            }
+        }
+        then {
+            def triage = new File("$outputDir/GATA4/triage")
+            assert triage.list().sort() == ['GATA4.triage-check-1.answers.jsonl', 'GATA4.triage-check-2.answers.jsonl', 'GATA4.triage-screen.answers.jsonl',
+                'decisions.round-0.json', 'decisions.round-1.json', 'decisions.round-2.json', 'triage-requests.jsonl']
+            def rows = { String n -> new File(triage, n).readLines().findAll { it.trim() } }
+            def keys = { String n -> rows(n).collect { new groovy.json.JsonSlurper().parseText(it).key } }
+            def j = { String n -> new groovy.json.JsonSlurper().parseText(new File(triage, n).text) }
+            // the follow-up asks only what round 1 still owed, and the rounds' decisions differ
+            def owed1 = j('decisions.round-1.json').awaiting_check
+            assert owed1.size() > 0
+            assert keys('GATA4.triage-check-2.answers.jsonl').sort() == owed1.sort()
+            assert keys('GATA4.triage-check-1.answers.jsonl') != keys('GATA4.triage-check-2.answers.jsonl')
+            assert new File(triage, 'decisions.round-1.json').text != new File(triage, 'decisions.round-2.json').text
+            assert new File(triage, 'decisions.round-0.json').text != new File(triage, 'decisions.round-1.json').text
+        }
+    }
+
+    test("NKX2-5 on its shadow site is packaged: one batch, no judge") {
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'NKX2-5']*.toString().execute().text)
+        when {
+            def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene\nNKX2-5\n"
+            params {
+                input           = sheet.toString()
+                atlas           = System.getenv('CHD_ATLAS_ROOT')
+                site_config     = "${projectDir}/tests/data/e2e/site/shadow.NKX2-5.yaml"
+                reviewer        = 'Synthetic Test Reviewer'
+                run_id          = 'r1'
+                run_on          = '2026-01-15'
+                batch_budget_kb = 1
+                http_cassette   = "${projectDir}/tests/data/e2e/cassette"
+                outdir          = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.success
+            def names = new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> l.split('\t', -1)[3] }
+            assert spec.batches.size() == 1 && spec.judges == []
+            assert !names.any { it.contains(':JUDGE (') }
+            assert names.count { it.contains(':EXTRACT (') } == 1 && names.count { it.contains(':PACKAGE (') } == 1
+            def gene = new File("$outputDir/NKX2-5")
+            assert gene.list().sort() == ['base.json', 'package.json', 'proposal', 'report.json', 'report.md', 'review.html', 'run', 'texts', 'triage']
+            def md5 = { File f -> java.security.MessageDigest.getInstance('MD5').digest(f.bytes).encodeHex().toString() }
+            def proposal = [:]
+            new File(gene, 'proposal').eachFileRecurse(groovy.io.FileType.FILES) { f -> proposal[new File(gene, 'proposal').toPath().relativize(f.toPath()).toString()] = md5(f) }
+            assert snapshot(new TreeMap(proposal), new groovy.json.JsonSlurper().parseText(new File(gene, 'package.json').text)).match()
+        }
+    }
+
+    // One site serves both genes (site/mixed.yaml): GATA4's readers get their own answers, NKX2-5's get GATA4's batch 01
+    // answer, which check-batch refuses on all three attempts (exit 1). Under the production strategy (conf/base.config:
+    // exit 1 ends that gene and the run goes on) GATA4 is packaged and the summary names NKX2-5, its process and `content`;
+    // then RUN_STATUS fails the run with exit 1.
+    test("one gene failing on content leaves the other packaged, names it in the summary, and fails the run's exit status") {
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
+        when {
+            def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene\nGATA4\nNKX2-5\n"
+            params {
+                allow_multi_gene_runs = true   // two genes in one run, to test one's failure beside the other's package
+                input           = sheet.toString()
+                atlas           = System.getenv('CHD_ATLAS_ROOT')
+                site_config     = "${projectDir}/tests/data/e2e/site/mixed.yaml"
+                reviewer        = 'Synthetic Test Reviewer'
+                run_id          = 'r1'
+                run_on          = '2026-01-15'
+                batch_budget_kb = 1
+                http_cassette   = "${projectDir}/tests/data/e2e/cassette"
+                outdir          = "$outputDir"
+            }
+        }
+        then {
+            // the log names the failed genes (nf-test does not hand a pipeline's log lines to stdout: read the log file)
+            def text = new File("${metaDir}/nextflow.log").text
+            // the run exits 1, and the error of its RUN_STATUS task names the failed gene and the summary (the gene's failed
+            // processes are listed in the order they failed)
+            assert workflow.failed && workflow.exitStatus == 1
+            def said = (workflow.stdout + workflow.stderr).join('\n')
+            // the whole list, literally: NKX2-5 failed in EXTRACT and BLIND_READ (both read batch 01), and which of the two failed first
+            // is not fixed (measured: BLIND_READ first in the one run read), so both orders are literals
+            def tail = " -- see ${outputDir}/pipeline_info/genes.tsv".toString()
+            assert said.contains('1 of 2 gene(s) failed: NKX2-5 (EXTRACT, content), NKX2-5 (BLIND_READ, content)' + tail) || said.contains('1 of 2 gene(s) failed: NKX2-5 (BLIND_READ, content), NKX2-5 (EXTRACT, content)' + tail)
+            assert said.contains("see ${outputDir}/pipeline_info/genes.tsv")
+            // RUN_STATUS ran once, after the genes, and failed with its exit 1: conf/base.config, which ignores exit 1 and records
+            // each failure in failed_tasks.tsv, did not apply to it (its own errorStrategy 'finish' did)
+            def trace = new File("${metaDir}/trace.csv").readLines()
+            def head = trace[0].split('\t').toList()
+            def rows = trace.drop(1).collect { l -> def c = l.split('\t', -1); [name: c[head.indexOf('name')], status: c[head.indexOf('status')], exit: c[head.indexOf('exit')], hash: c[head.indexOf('hash')]] }
+            assert rows.findAll { it.name.contains(':RUN_STATUS (') }.collect { [it.name.replaceAll(/.*:/, ''), it.status, it.exit] } == [['RUN_STATUS (1 of 2 gene(s) failed)', 'FAILED', '1']]
+            assert !new File("$outputDir/pipeline_info/failed_tasks.tsv").text.contains('RUN_STATUS')
+            // every file PACKAGE and REPORT wrote for GATA4 is published with the same bytes (this cannot tell `finish` from
+            // an abort: the final code review measured this test's 63 files published in full under the abort too)
+            def taskDir = { String name ->
+                def parts = rows.find { it.name.endsWith(":${name}") }.hash.tokenize('/')
+                new File("${launchDir}/work/${parts[0]}").listFiles().find { it.name.startsWith(parts[1]) }
+            }
+            def packaged = new File(taskDir('PACKAGE (GATA4)'), 'package')
+            def published = []
+            packaged.eachFileRecurse(groovy.io.FileType.FILES) { f ->
+                def rel = packaged.toPath().relativize(f.toPath()).toString()
+                assert new File("$outputDir/GATA4/${rel}").bytes == f.bytes, rel
+                published << rel
+            }
+            ['report.json', 'report.md'].each { n ->
+                assert new File("$outputDir/GATA4/${n}").bytes == new File(taskDir('REPORT (GATA4)'), n).bytes, n
+                published << n
+            }
+            assert published.size() > 10 && published.any { it.startsWith('texts/') } && published.contains('package.json')
+            def summary = new File("$outputDir/pipeline_info/genes.tsv").readLines().drop(1).collect { it.split('\t', -1).toList() }
+            assert summary.findAll { it[0] == 'GATA4' } == [['GATA4', 'packaged', '-', '-', '-', '-']]
+            def failed = summary.findAll { it[0] == 'NKX2-5' }
+            assert failed.size() >= 1 && failed.every { it[1] == 'failed' && it[3] == 'content' && it[4] == '1' }
+            assert 'EXTRACT' in failed*.getAt(2)
+            // GATA4's package is there; NKX2-5 has none
+            // and its published files are the same as in a run that exits 0 (the check must not cut publishing short)
+            assert new File("$outputDir/GATA4").list().sort() == ['base.json', 'package.json', 'proposal', 'report.json', 'report.md', 'review.html', 'run', 'texts', 'triage']
+            assert new File("$outputDir/GATA4/package.json").isFile() && new File("$outputDir/GATA4/proposal").isDirectory()
+            assert new File("$outputDir/GATA4/report.md").isFile() && new File("$outputDir/GATA4/review.html").isFile()
+            assert !new File("$outputDir/NKX2-5/package.json").exists()
+            // the failed gene's triage was published when it finished, whatever came after
+            assert new File("$outputDir/NKX2-5/triage/triage-requests.jsonl").isFile() && new File("$outputDir/NKX2-5/triage/NKX2-5.triage-screen.answers.jsonl").isFile()
+            assert text.contains('genes failed: NKX2-5 (EXTRACT, content; BLIND_READ, content) -- see ') || text.contains('genes failed: NKX2-5 (BLIND_READ, content; EXTRACT, content) -- see ')
+            // one packaged gene shares its base with no other: no warning (the two-package warning is tested on both.yaml below)
+            assert !text.contains('against one base')
+            // the failed extract never reached MERGE: one MERGE in the run, and it is GATA4's
+            def names = new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> l.split('\t', -1)[3] }
+            assert names.count { it.contains(':MERGE (') } == 1 && names.any { it.contains(':MERGE (GATA4)') }
+            assert !names.any { it.contains('(NKX2-5') && (it.contains(':MERGE (') || it.contains(':COMPARE (') || it.contains(':PACKAGE (')) }
+            assert spec.batches.size() == 3
+        }
+    }
+
+    // Shadow mode: the check decides every hit, so a screen that fails (here an ssh that cannot make the remote folder, exit 75,
+    // which base.config ignores) costs the gene nothing but the screen's answers. genes.tsv and the log say so.
+    test("on the cluster route, a shadowed screen that fails leaves its gene packaged, and genes.tsv and the log name the failure") {
+        config "./cluster-fakes.config"
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
+        when {
+            def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene\nGATA4\n"
+            def fake = new File("$outputDir/cluster/.fake"); fake.mkdirs()
+            new File(fake, 'ssh_fail').text = 'mkdir'
+            params {
+                input           = sheet.toString()
+                atlas           = System.getenv('CHD_ATLAS_ROOT')
+                site_config     = "${projectDir}/tests/data/e2e/site/shadow.GATA4.yaml"
+                reviewer        = 'Synthetic Test Reviewer'
+                run_id          = 'r1'
+                run_on          = '2026-01-15'
+                batch_budget_kb = 1
+                http_cassette   = "${projectDir}/tests/data/e2e/cassette"
+                outdir          = "$outputDir/out"
+                triage_shadow   = 'always'
+                screen_route    = 'cluster'
+                cluster_host         = 'testcluster'
+                cluster_dir          = "$outputDir/cluster"
+                cluster_sbatch_args  = '--partition=p1'
+                // absolute, as CLUSTER_ASK requires after expansion (the ssh fails at mkdir, before any is used)
+                cluster_curator      = "$outputDir/venv/bin/chd-curator"
+                cluster_llama_server = "$outputDir/llama-server"
+                cluster_model_file   = "$outputDir/model.gguf"
+            }
+        }
+        then {
+            def text = new File("${metaDir}/nextflow.log").text
+            assert workflow.success
+            def out = new File("$outputDir/out")
+            assert new File(out, 'GATA4/package.json').isFile() && new File(out, 'GATA4/proposal').isDirectory()
+            def rows = new File(out, 'pipeline_info/genes.tsv').readLines().drop(1).collect { it.split('\t', -1).toList() }
+            assert rows.size() == 1 && rows[0][0..4] == ['GATA4', 'packaged', 'TRIAGE_SCREEN', 'infrastructure', '75']
+            assert rows[0][5].startsWith('/') && new File(rows[0][5]).isDirectory()
+            assert text.contains("packaged without their screen's answers: GATA4 (TRIAGE_SCREEN, infrastructure, exit 75): the check decided every hit, and qualify triage has no screen answers to score for them -- see ${out}/pipeline_info/genes.tsv")
+            assert !text.contains('genes failed')
+            // the check decided every hit, and the triage record holds no screen answers
+            def triage = new File(out, 'GATA4/triage')
+            assert !triage.list().any { it.contains('triage-screen') }
+            def want = spec.pmids.collect { "PMID:${it}".toString() }.sort()
+            def round0 = new groovy.json.JsonSlurper().parseText(new File(triage, 'decisions.round-0.json').text)
+            def round1 = new groovy.json.JsonSlurper().parseText(new File(triage, 'decisions.round-1.json').text)
+            assert round0.shadow == true && round0.awaiting_check.sort() == want
+            assert round1.awaiting_check == [] && round1.decisions.keySet().sort() == want && round1.decisions.values()*.tier.unique() == ['check']
+        }
+    }
+
+    // The `nothing` scenario: all five NKX2-5 hits are excluded, so curator's batch refuses with "no paper to read".
+    // That is a result: the gene finishes (its triaged state is published, genes.tsv names the outcome), the run exits 0.
+    test("a gene whose hits are all excluded finishes as 'nothing to read': decisions published, no package, run exit 0") {
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'NKX2-5']*.toString().execute().text)
+        when {
+            def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene\nNKX2-5\n"
+            params {
+                input           = sheet.toString()
+                atlas           = System.getenv('CHD_ATLAS_ROOT')
+                site_config     = "${projectDir}/tests/data/e2e/site/nothing.NKX2-5.yaml"
+                reviewer        = 'Synthetic Test Reviewer'
+                run_id          = 'r1'
+                run_on          = '2026-01-15'
+                batch_budget_kb = 1
+                http_cassette   = "${projectDir}/tests/data/e2e/cassette"
+                outdir          = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.success
+            def rows = new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> def c = l.split('\t', -1); [name: c[3], status: c[4]] }
+            assert rows.every { it.status == 'COMPLETED' }
+            def ran = rows.collect { it.name.replaceAll(/ \(.*/, '').tokenize(':')[-1] }
+            // it was searched, triaged and given to TEXTS and BATCH; nothing after BATCH started
+            ['PREFLIGHT', 'BASE', 'SEARCH', 'TRIAGE_APPLY', 'TEXTS', 'BATCH'].each { p -> assert ran.count(p) == 1, p }
+            ['EXTRACT', 'BLIND_READ', 'MERGE', 'COMPARE', 'JUDGE', 'ASSEMBLE', 'PLACE', 'CHECKS', 'PAGE', 'PACKAGE', 'REPORT'].each { p -> assert !(p in ran), p }
+            // the summary names the outcome, and the failure log is empty
+            assert new File("$outputDir/pipeline_info/genes.tsv").readLines()*.split('\t', -1)*.toList() == [
+                ['gene', 'status', 'process', 'kind', 'exit', 'work_dir'], ['NKX2-5', 'nothing to read', 'BATCH', '-', '-', '-']]
+            assert !new File("$outputDir/pipeline_info/failed_tasks.tsv").exists() || new File("$outputDir/pipeline_info/failed_tasks.tsv").text.trim() == ''
+            // what is published: BASE's file, the triaged state (every hit's decision) and the note; no package
+            def gene = new File("$outputDir/NKX2-5")
+            assert gene.list().sort() == ['base.json', 'curation', 'local', 'nothing-to-read.txt', 'triage']
+            def literature = new File(gene, 'curation/literature/NKX2-5.yaml').text
+            spec.pmids.each { p -> assert literature.contains("PMID:${p}") }
+            assert new File(gene, 'nothing-to-read.txt').text.contains('no paper to read')
+            // the triage record is published for a gene that never reaches a package: all five hits excluded
+            assert new File(gene, 'triage').list().toList().containsAll(['NKX2-5.triage-screen.answers.jsonl', 'decisions.round-0.json', 'triage-requests.jsonl'])
+            assert new File("${metaDir}/nextflow.log").text.contains('no paper to read')
+        }
+    }
+
+    // One site serves both genes (site/nothing.yaml): GATA4 runs the whole chain, NKX2-5 has nothing to read. GATA4 is
+    // packaged, and the summary names both genes.
+    test("a gene with nothing to read does not stop the other gene, which is packaged") {
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
+        when {
+            def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene\nNKX2-5\nGATA4\n"
+            params {
+                allow_multi_gene_runs = true   // two genes in one run, to test one gene's nothing-to-read outcome beside the other's package
+                input           = sheet.toString()
+                atlas           = System.getenv('CHD_ATLAS_ROOT')
+                site_config     = "${projectDir}/tests/data/e2e/site/nothing.yaml"
+                reviewer        = 'Synthetic Test Reviewer'
+                run_id          = 'r1'
+                run_on          = '2026-01-15'
+                batch_budget_kb = 1
+                http_cassette   = "${projectDir}/tests/data/e2e/cassette"
+                outdir          = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.success
+            def summary = new File("$outputDir/pipeline_info/genes.tsv").readLines().drop(1).collect { it.split('\t', -1).toList() }
+            assert summary.sort { it[0] } == [['GATA4', 'packaged', '-', '-', '-', '-'], ['NKX2-5', 'nothing to read', 'BATCH', '-', '-', '-']]
+            assert new File("$outputDir/GATA4").list().sort() == ['base.json', 'package.json', 'proposal', 'report.json', 'report.md', 'review.html', 'run', 'texts', 'triage']
+            assert new File("$outputDir/NKX2-5").list().sort() == ['base.json', 'curation', 'local', 'nothing-to-read.txt', 'triage']
+            def names = new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> l.split('\t', -1)[3] }
+            assert names.count { it.contains(':EXTRACT (') } == spec.batches.size() && names.count { it.contains(':PACKAGE (') } == 1
+            assert !names.any { it.contains('(NKX2-5') && (it.contains(':EXTRACT') || it.contains(':MERGE') || it.contains(':PACKAGE') || it.contains(':REPORT')) }
+        }
+    }
+
+    // One site serves both genes to a package (site/both.yaml). The two packages share one base, so the end-of-run warning says so.
+    // The call site of the warning (the workflow's onComplete) was reached by no test before this one.
+    test("two genes both packaged: the end-of-run warning names both and says what integrate will refuse") {
+        when {
+            def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene\nGATA4\nNKX2-5\n"
+            params {
+                allow_multi_gene_runs = true   // two genes in one run, to reach the shared-base warning
+                input           = sheet.toString()
+                atlas           = System.getenv('CHD_ATLAS_ROOT')
+                site_config     = "${projectDir}/tests/data/e2e/site/both.yaml"
+                reviewer        = 'Synthetic Test Reviewer'
+                run_id          = 'r1'
+                run_on          = '2026-01-15'
+                batch_budget_kb = 1
+                http_cassette   = "${projectDir}/tests/data/e2e/cassette"
+                outdir          = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.success
+            def text = new File("${metaDir}/nextflow.log").text
+            assert text.contains('2 genes were packaged (GATA4, NKX2-5) against one base. chd-curator integrate refuses a package when publications.yaml, .id_registry.yaml or the gene\'s literature file changed since its run started. Once integrating the first package has changed publications.yaml or .id_registry.yaml, integrate refuses the others: integrate one, then re-run each remaining gene from the updated atlas')
+            assert new File("$outputDir/pipeline_info/genes.tsv").readLines()*.split('\t', -1)*.toList() == [
+                ['gene', 'status', 'process', 'kind', 'exit', 'work_dir'], ['GATA4', 'packaged', '-', '-', '-', '-'], ['NKX2-5', 'packaged', '-', '-', '-', '-']]
+            assert new File("$outputDir/GATA4/package.json").isFile() && new File("$outputDir/NKX2-5/package.json").isFile()
+        }
+    }
+
+    // A stop during REPORT: NKX2-5's REPORT exits 2 (the double's rule), but only once GATA4's REPORT has started, so GATA4's PACKAGE
+    // has emitted. A gene counts as packaged when its PACKAGE has emitted, not when a channel completes at the end of the run, which a
+    // stopped run never reaches: before, genes.tsv listed both genes as failed. Both packages were written, and both are named.
+    test("a run stopped by one gene's REPORT (exit 2) still lists the genes whose package was written as packaged") {
+        config "./curator-double.config"
+        when {
+            def RULES = 'report NKX2-5 2 GATA4\n'
+            // a chd-curator double first on PATH (tests/curator-double.config) that refuses the rules above and runs the real one otherwise
+            def made = ['bash', "${projectDir}/tests/data/curator-double/install.sh", "$launchDir/curator-double", RULES]*.toString().execute()
+            made.consumeProcessOutput(); made.waitFor()
+            assert made.exitValue() == 0
+            def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene\nGATA4\nNKX2-5\n"
+            params {
+                allow_multi_gene_runs = true
+                input           = sheet.toString()
+                atlas           = System.getenv('CHD_ATLAS_ROOT')
+                site_config     = "${projectDir}/tests/data/e2e/site/both.yaml"
+                reviewer        = 'Synthetic Test Reviewer'
+                run_id          = 'r1'
+                run_on          = '2026-01-15'
+                batch_budget_kb = 1
+                http_cassette   = "${projectDir}/tests/data/e2e/cassette"
+                outdir          = "$outputDir"
+            }
+        }
+        then {
+            // the run stopped on REPORT's exit 2. The evidence of that exit 2 is NKX2-5's genes.tsv row below, not Nextflow's own exit
+            // status, which is not 2 for a run aborted this way (measured while this test was written)
+            assert workflow.failed
+            def text = new File("${metaDir}/nextflow.log").text
+            def summary = new File("$outputDir/pipeline_info/genes.tsv").readLines().drop(1).collect { it.split('\t', -1).toList() }
+            assert summary.findAll { it[0] == 'GATA4' }.collect { it[0..4] } == [['GATA4', 'packaged', '-', '-', '-']]
+            def b = summary.findAll { it[0] == 'NKX2-5' }
+            assert b.size() == 1 && b[0][0..4] == ['NKX2-5', 'packaged', 'REPORT', 'infrastructure', '2']
+            assert text.contains('2 genes were packaged (GATA4, NKX2-5) against one base.')
+            assert text.contains('packaged, then a task failed: NKX2-5 (REPORT, infrastructure, exit 2) -- see ')
+            assert !text.contains('genes failed')
+        }
+    }
+
+    // A packaged gene with two failure rows: in shadow the check decides every hit, so the gene survives its failed screen
+    // (exit 1: the double's rule on the ask of the screen role) and goes on to a package; its REPORT then fails (exit 1) too.
+    // genes.tsv lists the gene as packaged once per failed process, the log warns once for each kind of failure, and the run
+    // exits 1 because the gene's REPORT did not finish.
+    test("a packaged gene whose shadowed screen and REPORT both failed has two packaged rows, two warnings, and fails the run") {
+        config "./curator-double.config"
+        when {
+            def RULES = 'ask triage-screen 1\nreport GATA4 1\n'
+            // a chd-curator double first on PATH (tests/curator-double.config) that refuses the rules above and runs the real one otherwise
+            def made = ['bash', "${projectDir}/tests/data/curator-double/install.sh", "$launchDir/curator-double", RULES]*.toString().execute()
+            made.consumeProcessOutput(); made.waitFor()
+            assert made.exitValue() == 0
+            def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene\nGATA4\n"
+            params {
+                input           = sheet.toString()
+                atlas           = System.getenv('CHD_ATLAS_ROOT')
+                site_config     = "${projectDir}/tests/data/e2e/site/shadow.GATA4.yaml"
+                reviewer        = 'Synthetic Test Reviewer'
+                run_id          = 'r1'
+                run_on          = '2026-01-15'
+                batch_budget_kb = 1
+                http_cassette   = "${projectDir}/tests/data/e2e/cassette"
+                outdir          = "$outputDir"
+                triage_shadow   = 'always'
+            }
+        }
+        then {
+            assert workflow.failed && workflow.exitStatus == 1
+            def text = new File("${metaDir}/nextflow.log").text
+            def rows = new File("$outputDir/pipeline_info/genes.tsv").readLines().drop(1).collect { it.split('\t', -1).toList() }
+            assert rows.collect { it[0..4] } == [['GATA4', 'packaged', 'TRIAGE_SCREEN', 'content', '1'], ['GATA4', 'packaged', 'REPORT', 'content', '1']]
+            assert text.contains("packaged without their screen's answers: GATA4 (TRIAGE_SCREEN, content, exit 1): ")
+            assert text.contains('packaged, then a task failed: GATA4 (REPORT, content, exit 1) -- see ')
+            assert !text.contains('genes failed')
+            assert (workflow.stdout + workflow.stderr).join('\n').contains("1 of 1 gene(s) failed: GATA4 (TRIAGE_SCREEN, content), GATA4 (REPORT, content) -- see ${outputDir}/pipeline_info/genes.tsv")
+            assert new File("$outputDir/GATA4/package.json").isFile() && !new File("$outputDir/GATA4/report.md").exists()
+        }
+    }
+
+    // The error strategy of conf/base.config, through a whole run (no test config overrides it): a task that exits 143 once (a
+    // killed task, one of the codes it retries) is resubmitted once, and the gene goes on to its package. The double refuses the first
+    // `report` call for GATA4 with 143 and runs the real command afterwards. A retried task is not a failure: no failed_tasks.tsv row.
+    test("a task killed once (exit 143) is retried once and the gene is packaged, with no failure recorded") {
+        config "./curator-double.config"
+        when {
+            def RULES = 'report GATA4 143 once\n'
+            // a chd-curator double first on PATH (tests/curator-double.config) that refuses the rules above and runs the real one otherwise
+            def made = ['bash', "${projectDir}/tests/data/curator-double/install.sh", "$launchDir/curator-double", RULES]*.toString().execute()
+            made.consumeProcessOutput(); made.waitFor()
+            assert made.exitValue() == 0
+            def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene\nGATA4\n"
+            params {
+                input           = sheet.toString()
+                atlas           = System.getenv('CHD_ATLAS_ROOT')
+                site_config     = "${projectDir}/tests/data/e2e/site/shadow.GATA4.yaml"
+                reviewer        = 'Synthetic Test Reviewer'
+                run_id          = 'r1'
+                run_on          = '2026-01-15'
+                batch_budget_kb = 1
+                http_cassette   = "${projectDir}/tests/data/e2e/cassette"
+                outdir          = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.success
+            def rows = new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> def c = l.split('\t', -1); [name: c[3].replaceAll(/ \(.*/, '').tokenize(':')[-1], status: c[4], exit: c[5]] }
+            assert rows.findAll { it.name == 'REPORT' }.collect { [it.status, it.exit] } == [['FAILED', '143'], ['COMPLETED', '0']]
+            assert new File("$outputDir/pipeline_info/genes.tsv").readLines()*.split('\t', -1)*.toList() == [
+                ['gene', 'status', 'process', 'kind', 'exit', 'work_dir'], ['GATA4', 'packaged', '-', '-', '-', '-']]
+            def failed = new File("$outputDir/pipeline_info/failed_tasks.tsv")
+            assert !failed.exists() || failed.readLines().findAll { it.trim() }.isEmpty()
+            assert new File("$outputDir/GATA4/package.json").isFile()
+        }
+    }
+
+    // And a task that exits 2 through the same strategy stops the whole run, not only its own gene: NKX2-5's COMPARE exits 2 (the
+    // double's rule), recorded as infrastructure, and GATA4 never gets a package. That does not rest on timing: FINISH groups every
+    // gene's answers with `groupTuple()` and no size (subworkflows/local/finish/main.nf), which emits only once its input channel has
+    // completed, so no gene is packaged while another gene's model task is unfinished, and a stop ends the run before then. With
+    // exit 2 ignored like exits 1 and 75 (measured: the mutant in conf/base.config) NKX2-5 would be dropped, the channel would
+    // complete and GATA4 would be packaged.
+    test("a task that exits 2 stops the whole run: recorded as infrastructure, the other gene is not packaged") {
+        tag "compare-exit2"
+        config "./curator-double.config"
+        when {
+            def RULES = 'compare NKX2-5 2\n'
+            // a chd-curator double first on PATH (tests/curator-double.config) that refuses the rules above and runs the real one otherwise
+            def made = ['bash', "${projectDir}/tests/data/curator-double/install.sh", "$launchDir/curator-double", RULES]*.toString().execute()
+            made.consumeProcessOutput(); made.waitFor()
+            assert made.exitValue() == 0
+            def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene\nGATA4\nNKX2-5\n"
+            params {
+                allow_multi_gene_runs = true
+                input           = sheet.toString()
+                atlas           = System.getenv('CHD_ATLAS_ROOT')
+                site_config     = "${projectDir}/tests/data/e2e/site/both.yaml"
+                reviewer        = 'Synthetic Test Reviewer'
+                run_id          = 'r1'
+                run_on          = '2026-01-15'
+                batch_budget_kb = 1
+                http_cassette   = "${projectDir}/tests/data/e2e/cassette"
+                outdir          = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.failed
+            def failed = new File("$outputDir/pipeline_info/failed_tasks.tsv").readLines().findAll { it.trim() }.collect { it.split('\t', -1).toList() }
+            assert failed.collect { it[0..3] } == [['NKX2-5', 'COMPARE', '2', 'infrastructure']]
+            assert !new File("$outputDir/GATA4/package.json").exists() && !new File("$outputDir/NKX2-5/package.json").exists()
+        }
+    }
+
+    // A PubMed outage is infrastructure, not content (curator v0.1.2 exits 75 for it; v0.1.1 exited 1 and the gene read `content`).
+    // The recorded answer to GATA4's search is replaced by HTTP 503 in a copy of the cassette (the cassette serves any status of 400
+    // or above as an HTTPError; curator reads a 503 as PubMed unavailable, a 400 would be a PubMedError and exit 1): SEARCH exits 75, the gene is dropped with `kind`
+    // `infrastructure`, TRIAGE_REQUESTS, TRIAGE_APPLY and TEXTS do not run, and the run exits 1 because its gene failed.
+    test("a PubMed outage (HTTP 503) makes SEARCH exit 75 and genes.tsv reads infrastructure") {
+        tag "pubmed-503"
+        when {
+            def cassette = new File("$outputDir/cassette-503"); cassette.mkdirs()
+            new File("${projectDir}/tests/data/e2e/cassette").listFiles().each { java.nio.file.Files.copy(it.toPath(), new File(cassette, it.name).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING) }
+            def searches = cassette.listFiles().findAll { it.name.endsWith('.json') && it.text.contains('esearch.fcgi') && it.text.contains('%22GATA4%22') }
+            assert searches.size() == 1
+            def meta = new groovy.json.JsonSlurper().parseText(searches[0].text)
+            meta.status = 503; meta.reason = 'Service Unavailable'
+            searches[0].text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(meta))
+            def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene\nGATA4\n"
+            params {
+                input           = sheet.toString()
+                atlas           = System.getenv('CHD_ATLAS_ROOT')
+                site_config     = "${projectDir}/tests/data/e2e/site/shadow.GATA4.yaml"
+                reviewer        = 'Synthetic Test Reviewer'
+                run_id          = 'r1'
+                run_on          = '2026-01-15'
+                batch_budget_kb = 1
+                http_cassette   = cassette.toString()
+                outdir          = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.failed && workflow.exitStatus == 1
+            def failed = new File("$outputDir/pipeline_info/failed_tasks.tsv").readLines().findAll { it.trim() }.collect { it.split('\t', -1).toList() }
+            assert failed.collect { it[0..3] } == [['GATA4', 'SEARCH', '75', 'infrastructure']]
+            def rows = new File("$outputDir/pipeline_info/genes.tsv").readLines()*.split('\t', -1)*.toList()
+            assert rows.drop(1).collect { it[0..4] } == [['GATA4', 'failed', 'SEARCH', 'infrastructure', '75']]
+            def ran = new File("${metaDir}/trace.csv").readLines().drop(1).collect { it.split('\t', -1)[3].replaceAll(/ \(.*/, '').tokenize(':')[-1] }
+            assert ran.contains('SEARCH') && !ran.contains('TRIAGE_REQUESTS') && !ran.contains('TEXTS') && !ran.contains('TRIAGE_APPLY')
+            assert !new File("$outputDir/GATA4/package.json").exists()
+        }
+    }
+
+    // One gene has nothing to read and the other fails (its COMPARE exits 1, the double's rule): the run exits 1, and the count is of
+    // the genes that failed out of the sheet, so the nothing-to-read gene is neither in the numerator nor taken out of the denominator.
+    test("a gene with nothing to read beside a failed gene: the run exits 1 and counts 1 of 2 failed") {
+        config "./curator-double.config"
+        when {
+            def RULES = 'compare GATA4 1\n'
+            // a chd-curator double first on PATH (tests/curator-double.config) that refuses the rules above and runs the real one otherwise
+            def made = ['bash', "${projectDir}/tests/data/curator-double/install.sh", "$launchDir/curator-double", RULES]*.toString().execute()
+            made.consumeProcessOutput(); made.waitFor()
+            assert made.exitValue() == 0
+            def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene\nNKX2-5\nGATA4\n"
+            params {
+                allow_multi_gene_runs = true
+                input           = sheet.toString()
+                atlas           = System.getenv('CHD_ATLAS_ROOT')
+                site_config     = "${projectDir}/tests/data/e2e/site/nothing.yaml"
+                reviewer        = 'Synthetic Test Reviewer'
+                run_id          = 'r1'
+                run_on          = '2026-01-15'
+                batch_budget_kb = 1
+                http_cassette   = "${projectDir}/tests/data/e2e/cassette"
+                outdir          = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.failed && workflow.exitStatus == 1
+            def said = (workflow.stdout + workflow.stderr).join('\n')
+            assert said.contains("1 of 2 gene(s) failed: GATA4 (COMPARE, content) -- see ${outputDir}/pipeline_info/genes.tsv")
+            def summary = new File("$outputDir/pipeline_info/genes.tsv").readLines().drop(1).collect { it.split('\t', -1).toList() }.sort { it[0] }
+            assert summary.collect { it[0..3] } == [['GATA4', 'failed', 'COMPARE', 'content'], ['NKX2-5', 'nothing to read', 'BATCH', '-']]
+            assert new File("${metaDir}/nextflow.log").text.contains('genes failed: GATA4 (COMPARE, content) -- see ')
+        }
+    }
+
+    test("start_at batch takes a state folder (made by the chain up to TEXTS) to a package, with no search and no TEXTS task") {
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def dir = File.createTempDir()
+        def work = new File(dir, 'w').path
+        def made = ['bash', "${projectDir}/tests/data/e2e/make-state.sh", atlas, work, 'NKX2-5', 'texts']*.toString().execute()
+        made.consumeProcessOutput(); made.waitFor()
+        assert made.exitValue() == 0
+        when {
+            def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene,start_at,state\nNKX2-5,batch,${work}/state\n"
+            params {
+                input           = sheet.toString()
+                atlas           = System.getenv('CHD_ATLAS_ROOT')
+                site_config     = "${projectDir}/tests/data/e2e/site/shadow.NKX2-5.yaml"
+                reviewer        = 'Synthetic Test Reviewer'
+                run_id          = 'r1'
+                run_on          = '2026-01-15'
+                batch_budget_kb = 1
+                http_cassette   = "${projectDir}/tests/data/e2e/cassette"
+                outdir          = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.success
+            def names = new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> l.split('\t', -1)[3] }
+            assert !names.any { it.contains(':SEARCH (') || it.contains('TRIAGE') || it.contains(':TEXTS (') }
+            assert names.any { it.contains(':BATCH (') } && names.any { it.contains(':PACKAGE (') }
+            assert new File("$outputDir/NKX2-5/package.json").isFile()
+            assert !new File("$outputDir/NKX2-5/triage").exists()   // it did not triage here
+            assert new File("$outputDir/pipeline_info/genes.tsv").readLines()[1].split('\t').toList() == ['NKX2-5', 'packaged', '-', '-', '-', '-']
+        }
+    }
+}

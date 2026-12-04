@@ -1,0 +1,149 @@
+// Needs CHD_ATLAS_ROOT (an atlas checkout at the pin of tests/data/e2e) and the curator venv's bin on PATH.
+// The state each test starts from is built at test time by tests/data/e2e/make-state.sh (curator's own
+// commands over the synthetic data, offline); the PMID lists come from the spec (spec-json.sh).
+
+nextflow_process {
+
+    name "Test Process TRIAGE_COMBINE"
+    script "../main.nf"
+    process "TRIAGE_COMBINE"
+    config "./nextflow.config"
+    tag "modules"
+    tag "modules_local"
+    tag "triage_combine"
+
+    test("in shadow the check is owed every hit, and with its answers the check decides every hit") {
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def work = new File(File.createTempDir(), 'w').path
+        def made = ['bash', "${projectDir}/tests/data/e2e/make-state.sh", atlas, work, 'GATA4', 'decisions']*.toString().execute()
+        made.consumeProcessOutput(); made.waitFor()
+        assert made.exitValue() == 0
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
+        def a = "${work}/answers"
+        when {
+            process {
+                """
+                input[0] = [[gene: 'GATA4', shadow: true, run_id: '${spec.run}'], file('${a}/triage-requests.jsonl'), file('${a}/screen.jsonl'), []]
+                """
+            }
+        }
+        then {
+            assert process.success
+            def (meta, decisions) = process.out.decisions[0]
+            def d = new groovy.json.JsonSlurper().parseText(new File(decisions.toString()).text)
+            def want = spec.pmids.collect { "PMID:${it}".toString() }
+            assert d.gene == 'GATA4' && d.shadow == true && d.run == spec.run
+            assert d.awaiting_check == want && d.decisions == [:]
+            def owed = new File(process.out.check_requests[0][1].toString()).readLines().collect { new groovy.json.JsonSlurper().parseText(it).key }
+            assert owed == want
+        }
+    }
+
+    test("with the check's answers nothing is awaited, the file of owed requests is empty, and every hit is decided by the check") {
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def work = new File(File.createTempDir(), 'w').path
+        def made = ['bash', "${projectDir}/tests/data/e2e/make-state.sh", atlas, work, 'GATA4', 'decisions']*.toString().execute()
+        made.consumeProcessOutput(); made.waitFor()
+        assert made.exitValue() == 0
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
+        def a = "${work}/answers"
+        when {
+            process {
+                """
+                input[0] = [[gene: 'GATA4', shadow: true, run_id: '${spec.run}'], file('${a}/triage-requests.jsonl'), file('${a}/screen.jsonl'), [file('${a}/check-answers-1.jsonl')]]
+                """
+            }
+        }
+        then {
+            assert process.success
+            def d = new groovy.json.JsonSlurper().parseText(new File(process.out.decisions[0][1].toString()).text)
+            assert d.awaiting_check == []
+            assert d.decisions.keySet().sort() == spec.pmids.collect { "PMID:${it}".toString() }
+            assert d.decisions.values()*.tier.unique() == ['check']
+            assert d.decisions.findAll { it.value.decision == 'included' }.keySet().sort() == spec.included.collect { "PMID:${it}".toString() }
+            assert new File(process.out.check_requests[0][1].toString()).length() == 0
+        }
+    }
+
+    test("outside shadow only the hits that need a check are owed one, and fewer than every hit") {
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def work = new File(File.createTempDir(), 'w').path
+        def made = ['bash', "${projectDir}/tests/data/e2e/make-state.sh", atlas, work, 'GATA4', 'decisions']*.toString().execute()
+        made.consumeProcessOutput(); made.waitFor()
+        assert made.exitValue() == 0
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
+        def a = "${work}/answers"
+        when {
+            process {
+                """
+                input[0] = [[gene: 'GATA4', shadow: false, run_id: '${spec.run}'], file('${a}/triage-requests.jsonl'), file('${a}/screen.jsonl'), []]
+                """
+            }
+        }
+        then {
+            assert process.success
+            def d = new groovy.json.JsonSlurper().parseText(new File(process.out.decisions[0][1].toString()).text)
+            def all = spec.pmids.collect { "PMID:${it}".toString() }
+            assert d.shadow == false
+            assert d.awaiting_check.size() < all.size() && all.containsAll(d.awaiting_check) && d.awaiting_check.size() > 0
+            def owed = new File(process.out.check_requests[0][1].toString()).readLines().collect { new groovy.json.JsonSlurper().parseText(it).key }
+            assert owed == d.awaiting_check
+            // the screen's trusted exclusions are decided without the check
+            assert d.decisions.keySet().every { !(it in d.awaiting_check) }
+            // the control of the next test: these two hits (trusted `not_human_genetics` exclusions the audit does not sample at
+            // run r1, measured with curator 3e9c7b9) are decided by the screen alone when it answered them
+            assert ['PMID:92000008', 'PMID:92000009'].every { it in d.decisions.keySet() && !(it in d.awaiting_check) }
+        }
+    }
+
+    // A screen answer that is an error row, or no row at all, is no answer: the hit goes to the check, never dropped. Both hits
+    // below are decided by the screen alone in the test above, so they reach the check only because their answer is missing.
+    test("a hit whose screen answer is an error row, and a hit with no screen row at all, are both sent to the check") {
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def work = new File(File.createTempDir(), 'w').path
+        def made = ['bash', "${projectDir}/tests/data/e2e/make-state.sh", atlas, work, 'GATA4', 'decisions']*.toString().execute()
+        made.consumeProcessOutput(); made.waitFor()
+        assert made.exitValue() == 0
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
+        def a = "${work}/answers"
+        def slurper = new groovy.json.JsonSlurper()
+        def damaged = new File("${work}/screen-damaged.jsonl")
+        damaged.text = new File("${a}/screen.jsonl").readLines().findAll { it.trim() }.collect { slurper.parseText(it) }
+            .findAll { it.key != 'PMID:92000009' }
+            .collect { it.key == 'PMID:92000008' ? [key: it.key, error: 'the backend did not answer', attempts: 3, usage: [:], seconds: 0.0] : it }
+            .collect { groovy.json.JsonOutput.toJson(it) + '\n' }.join('')
+        when {
+            process {
+                """
+                input[0] = [[gene: 'GATA4', shadow: false, run_id: '${spec.run}'], file('${a}/triage-requests.jsonl'), file('${damaged}'), []]
+                """
+            }
+        }
+        then {
+            assert process.success
+            def d = new groovy.json.JsonSlurper().parseText(new File(process.out.decisions[0][1].toString()).text)
+            def both = ['PMID:92000008', 'PMID:92000009']
+            assert both.every { it in d.awaiting_check && !(it in d.decisions.keySet()) }
+            def owed = new File(process.out.check_requests[0][1].toString()).readLines().collect { new groovy.json.JsonSlurper().parseText(it).key }
+            assert owed == d.awaiting_check && both.every { it in owed }
+        }
+    }
+
+    test("a gene whose screen never ran still gets a decisions file naming it, with nothing decided and nothing owed") {
+        def dir = File.createTempDir()
+        new File(dir, 'requests.jsonl').text = ''
+        when {
+            process {
+                """
+                input[0] = [[gene: 'GATA4', shadow: true, run_id: 'r1'], file('${dir}/requests.jsonl'), [], []]
+                """
+            }
+        }
+        then {
+            assert process.success
+            def d = new groovy.json.JsonSlurper().parseText(new File(process.out.decisions[0][1].toString()).text)
+            assert d.gene == 'GATA4' && d.decisions == [:] && d.awaiting_check == []
+            assert new File(process.out.check_requests[0][1].toString()).length() == 0
+        }
+    }
+}

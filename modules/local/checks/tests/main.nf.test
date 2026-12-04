@@ -1,0 +1,67 @@
+// CHECKS on the real pinned atlas's `validate`, over a scratch root whose one approved finding was edited after it was
+// approved (tests/data/e2e/make-void-state.sh: the approval is the atlas's own `literature review --approve`, the edit a
+// plain sed). Needs CHD_ATLAS_ROOT (an atlas checkout at the pin of tests/data/e2e) and the curator venv's bin on PATH.
+// Each test builds its own state with run-chain.sh, which took about 15 s.
+
+nextflow_process {
+
+    name "Test Process CHECKS"
+    script "../main.nf"
+    process "CHECKS"
+    config "./nextflow.config"
+    tag "modules"
+    tag "modules_local"
+    tag "checks"
+
+    test("a finding edited after its approval (LIT015, the one error review-page accepts) passes, and the state exports") {
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def work = new File(File.createTempDir(), 'w').path
+        def made = ['bash', "${projectDir}/tests/data/e2e/make-void-state.sh", atlas, work, 'GATA4']*.toString().execute()
+        made.consumeProcessOutput(); made.waitFor()
+        assert made.exitValue() == 0
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
+        when {
+            process {
+                """
+                input[0] = [[gene: 'GATA4', run_id: '${spec.run}'], file('${work}/state')]
+                input[1] = '${atlas}'
+                """
+            }
+        }
+        then {
+            assert process.success
+            def state = process.out.state[0][1].toString()
+            // the LIT015 path ran: check-validate found errors and accepted them as void approvals, which a state with no error
+            // at all would not print (that case exits before the line)
+            assert new File(new File(state).parentFile, '.command.out').text.contains('check-validate: only void approvals (LIT015), which review-page shows as cards')
+            assert new File(state, "local/literature/runs/GATA4/${spec.run}/quotes.json").isFile()
+            assert new File(state, 'curation/literature/GATA4.yaml').text.contains('One synthetic family had four')
+        }
+    }
+
+    test("the same edit with a second, unrelated validator error (LIT004: a finding cites a PMID not in the file's triage) fails with exit 1 and exports nothing") {
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def work = new File(File.createTempDir(), 'w').path
+        def made = ['bash', "${projectDir}/tests/data/e2e/make-void-state.sh", atlas, work, 'GATA4', 'extra']*.toString().execute()
+        made.consumeProcessOutput(); made.waitFor()
+        assert made.exitValue() == 0
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
+        when {
+            process {
+                """
+                input[0] = [[gene: 'GATA4', run_id: '${spec.run}'], file('${work}/state')]
+                input[1] = '${atlas}'
+                """
+            }
+        }
+        then {
+            assert process.failed
+            assert process.errorReport.contains('terminated with an error exit status (1)')
+            assert process.errorReport.contains('errors review-page does not accept')
+            // the code of the unrelated error check-validate lists (stderr, so the error report carries it): LIT004, not only the generic line
+            assert process.errorReport.contains('ERROR [LIT004]')
+            def dir = new File((process.errorReport =~ /Work dir:\s+(\S+)/)[0][1])
+            assert !new File(dir, 'state_out').exists()
+        }
+    }
+}

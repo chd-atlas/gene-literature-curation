@@ -1,0 +1,62 @@
+name: "Native test environment"
+description: >-
+  The environment the tests run in, with no container: the atlas at the commit tests/data/e2e/atlas-commit
+  names (checked out to atlas/ and installed), and chd-curator installed non-editable on PATH.
+  The container images the pipeline pins are curator v0.1.6.11's (the packages are public since 2026-11-28; the one container run measured, of the v0.1.1 images, did not complete); the
+  tests run natively on the same version, so a native test and a container run use one curator.
+runs:
+  using: "composite"
+  steps:
+    - name: Read the atlas pin
+      id: pin
+      shell: bash
+      run: |
+        sha="$(tr -d '[:space:]' < tests/data/e2e/atlas-commit)"
+        [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "tests/data/e2e/atlas-commit is not a full commit sha: $sha" >&2; exit 1; }
+        echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+    - name: Check out the atlas at the pin
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        repository: chd-atlas/chd-atlas.github.io
+        ref: ${{ steps.pin.outputs.sha }}
+        path: atlas
+        persist-credentials: false
+
+    - name: Set up Python
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+      with:
+        python-version: "3.12"
+
+    - name: Setup uv
+      uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+
+    - name: Install the atlas
+      shell: bash
+      working-directory: atlas
+      run: uv sync --locked
+
+    # Curator is public. The sha is the commit the v0.1.6.11 tag points at (a sha, not the tag, so a moved tag cannot change CI).
+    - name: Install chd-curator
+      shell: bash
+      run: |
+        python -m venv "$RUNNER_TEMP/curator"
+        "$RUNNER_TEMP/curator/bin/pip" install "git+https://github.com/chd-atlas/curator@ebdc2b66045a889692b660b6b193a8e5c2a3d513"
+        echo "$RUNNER_TEMP/curator/bin" >> "$GITHUB_PATH"
+
+    - name: Point the tests at the atlas
+      shell: bash
+      run: |
+        echo "CHD_ATLAS_ROOT=$GITHUB_WORKSPACE/atlas" >> "$GITHUB_ENV"
+        echo "CHD_ATLAS_CLI=$GITHUB_WORKSPACE/atlas/.venv/bin/chd-atlas" >> "$GITHUB_ENV"
+        echo "CHD_ATLAS_PYTHON=$GITHUB_WORKSPACE/atlas/.venv/bin/python" >> "$GITHUB_ENV"
+
+    - name: Show what is installed
+      shell: bash
+      run: |
+        # No pipe into head: under pipefail an early close fails the step (curator v0.1.3 has no --version, measured).
+        "$RUNNER_TEMP/curator/bin/python" -c 'import importlib.metadata as m; print("chd-curator", m.version("chd-curator"))'
+        chd-curator --help > /dev/null
+        echo "atlas $(git -C atlas rev-parse HEAD)"
+        "$CHD_ATLAS_CLI" --help > /dev/null
+        echo "chd-curator and chd-atlas both run"

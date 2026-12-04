@@ -1,0 +1,7 @@
+{
+  "content_type": "application/json",
+  "method": "GET",
+  "reason": "OK",
+  "status": 200,
+  "url": "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&term=%28%22NKX2-5%22%5Btiab%5D+OR+%22CSX%22%5Btiab%5D+OR+%22NKX2E%22%5Btiab%5D%29+AND+%28%22Heart+Defects%2C+Congenital%22%5Bmh%5D+OR+%22congenital+heart%22%5Btiab%5D+OR+%22heart+defect%22%5Btiab%5D+OR+%22heart+defects%22%5Btiab%5D+OR+%22cardiac+defect%22%5Btiab%5D+OR+%22cardiac+defects%22%5Btiab%5D+OR+%22heart+malformation%22%5Btiab%5D+OR+%22heart+malformations%22%5Btiab%5D+OR+%22cardiac+malformation%22%5Btiab%5D+OR+%22cardiac+malformations%22%5Btiab%5D+OR+%22septal+defect%22%5Btiab%5D+OR+%22septal+defects%22%5Btiab%5D+OR+%22tetralogy+of+Fallot%22%5Btiab%5D+OR+%22transposition+of+the+great+arteries%22%5Btiab%5D+OR+%22hypoplastic+left+heart%22%5Btiab%5D+OR+%22heterotaxy%22%5Btiab%5D+OR+%22conotruncal%22%5Btiab%5D+OR+%22outflow+tract%22%5Btiab%5D+OR+%22atrioventricular+septal+defect%22%5Btiab%5D+OR+%22coarctation%22%5Btiab%5D+OR+%22NKX2.5-related+congenital%2C+conduction+and+myopathic+heart+disease%22%5Btiab%5D+OR+%22atrial+septal+defect+7%22%5Btiab%5D+OR+%22conotruncal+heart+malformations%22%5Btiab%5D+OR+%22familial+bicuspid+aortic+valve%22%5Btiab%5D+OR+%22tetralogy+of+fallot%22%5Btiab%5D%29+NOT+preprint%5Bpt%5D+NOT+review%5Bpt%5D&retmode=json&retmax=500&retstart=0&tool=chd-curator"
+}

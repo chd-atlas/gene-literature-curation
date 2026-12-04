@@ -1,0 +1,67 @@
+// How BASE finds the interpreter of the environment chd-curator lives in when the launcher is pip's long-path form
+// (a /bin/sh shebang with an exec line); the layouts are covered in full by modules/local/preflight/tests/launcher.nf.test,
+// which runs the same bin/curator-python. Needs CHD_ATLAS_ROOT (an atlas checkout) and the curator venv's bin on PATH.
+
+nextflow_process {
+
+    name "BASE finds curator's interpreter"
+    script "../main.nf"
+    process "BASE"
+    config "./launcher.config"
+    tag "modules"
+    tag "modules_local"
+    tag "base"
+
+    def realLauncher = { ['bash', '-c', 'command -v chd-curator'].execute().text.trim() }
+    def pipLongPath = { File dir ->
+        def f = new File(dir, 'chd-curator')
+        f.text = "#!/bin/sh\n'''exec' '${realLauncher()}' \"\$@\"\n' '''\n"
+        f.setExecutable(true)
+    }
+
+    test("pip's long-path launcher is run through the python beside it") {
+        def dir = File.createTempDir()
+        pipLongPath(dir)
+        def py = new File(dir, 'python')
+        py.text = "#!/bin/sh\nexec '${new File(realLauncher()).withReader { it.readLine() }.substring(2).trim()}' \"\$@\"\n"
+        py.setExecutable(true)
+        when {
+            params {
+                launcher_dir = dir.path
+            }
+            process {
+                """
+                input[0] = [gene: 'MMP21']
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = ''
+                """
+            }
+        }
+        then {
+            assert process.success
+            assert new groovy.json.JsonSlurper().parse(process.out.base[0][1] as File).digests.size() == 3
+        }
+    }
+
+    test("a /bin/sh launcher with no python beside it stops the run, naming the launcher") {
+        def dir = File.createTempDir()
+        pipLongPath(dir)
+        when {
+            params {
+                launcher_dir = dir.path
+            }
+            process {
+                """
+                input[0] = [gene: 'MMP21']
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = ''
+                """
+            }
+        }
+        then {
+            assert process.failed
+            assert process.errorReport.contains('terminated with an error exit status (2)')
+            assert process.errorReport.contains("chd-curator at ${dir}/chd-curator: no python interpreter was found for it")
+        }
+    }
+}

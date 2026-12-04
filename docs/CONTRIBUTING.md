@@ -3,15 +3,15 @@ title: Contributing
 markdownPlugin: checklist
 ---
 
-# `chd-atlas/literature-pipeline`: Contributing guidelines
+# `chd-atlas/gene-literature-curation`: Contributing guidelines
 
 Hi there!
-Thanks for taking an interest in improving chd-atlas/literature-pipeline.
+Thanks for taking an interest in improving chd-atlas/gene-literature-curation.
 
-This page describes the recommended nf-core way to contribute to both chd-atlas/literature-pipeline and nf-core pipelines in general, including:
+This page describes the recommended nf-core way to contribute to both chd-atlas/gene-literature-curation and nf-core pipelines in general, including:
 
 - [General contribution guidelines](#general-contribution-guidelines): common procedures or guides across all nf-core pipelines.
-- [Pipeline-specific contribution guidelines](#pipeline-specific-contribution-guidelines): procedures or guides specific to the development conventions of chd-atlas/literature-pipeline.
+- [Pipeline-specific contribution guidelines](#pipeline-specific-contribution-guidelines): procedures or guides specific to the development conventions of chd-atlas/gene-literature-curation.
 
 ## General contribution guidelines
 
@@ -20,8 +20,8 @@ This page describes the recommended nf-core way to contribute to both chd-atlas/
 To contribute code to any nf-core pipeline:
 
 - [ ] Ensure you have Nextflow, nf-core tools, and nf-test installed. See the [nf-core/tools repository](https://github.com/nf-core/tools) for instructions.
-- [ ] Check whether a GitHub [issue](https://github.com/chd-atlas/literature-pipeline/issues) about your idea already exists. If an issue does not exist, create one so that others are aware you are working on it.
-- [ ] [Fork](https://help.github.com/en/github/getting-started-with-github/fork-a-repo) the [chd-atlas/literature-pipeline repository](https://github.com/chd-atlas/literature-pipeline) to your GitHub account.
+- [ ] Check whether a GitHub [issue](https://github.com/chd-atlas/gene-literature-curation/issues) about your idea already exists. If an issue does not exist, create one so that others are aware you are working on it.
+- [ ] [Fork](https://help.github.com/en/github/getting-started-with-github/fork-a-repo) the [chd-atlas/gene-literature-curation repository](https://github.com/chd-atlas/gene-literature-curation) to your GitHub account.
 - [ ] Create a branch on your forked repository and make your changes following [pipeline conventions](#pipeline-contribution-conventions) (if applicable).
 - [ ] To fix major bugs, name your branch `patch` and follow the [patch release](#patch-release) process.
 - [ ] Update relevant documentation within the `docs/` folder, use nf-core/tools to update `nextflow_schema.json`, and update `CITATIONS.md`.
@@ -31,24 +31,21 @@ To contribute code to any nf-core pipeline:
 
 If you are not used to this workflow with Git, see the [GitHub documentation](https://help.github.com/en/github/collaborating-with-issues-and-pull-requests) or [Git resources](https://try.github.io/) for more information.
 
-
-
-
-
 ### Testing
 
-Once you have made your changes, run the pipeline with nf-test to test them locally.
-For additional information, use the `--verbose` flag to view the Nextflow console log output.
+Once you have made your changes, run the tests natively, one shard at a time, with `chd-curator` on the `PATH`:
 
 ```bash
-nf-test test --tag test --profile +docker --verbose
+CHD_ATLAS_ROOT=<atlas checkout> tests/ci-shard.sh <shard>
 ```
+
+`tests/ci-shard.sh --list` names the shards. Docker is not supported, and no test carries a `test` tag.
 
 If you have added new functionality, ensure you update the test assertions in the `.nf.test` files in the `tests/` directory.
 Update the snapshots with the following command:
 
 ```bash
-nf-test test --tag test --profile +docker --verbose --update-snapshots
+CHD_ATLAS_ROOT=<atlas checkout> tests/with-test-home.sh nf-test test <test file> --update-snapshots
 ```
 
 When you create a pull request with changes, GitHub Actions will run automatic tests.
@@ -73,7 +70,7 @@ For more information about linting tests, see [nf-core/tools API documentation](
 Each nf-core pipeline should be set up with a minimal set of test data.
 GitHub Actions runs the pipeline on this data to ensure it runs through and exits successfully.
 If there are any failures then the automated tests fail.
-These tests are run with the latest available version of Nextflow and the minimum required version specified in the pipeline code.
+CI runs them on Nextflow 25.10.4 only.
 
 ### Patch release
 
@@ -86,7 +83,7 @@ These tests are run with the latest available version of Nextflow and the minimu
 
 ### Pipeline contribution conventions
 
-nf-core semi-standardises how you write code and other contributions to make the chd-atlas/literature-pipeline code and processing logic more understandable for new contributors and to ensure quality.
+nf-core semi-standardises how you write code and other contributions to make the chd-atlas/gene-literature-curation code and processing logic more understandable for new contributors and to ensure quality.
 
 #### Add a new pipeline step
 

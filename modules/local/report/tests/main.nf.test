@@ -1,0 +1,96 @@
+// REPORT's handling of the run's trace (bin/gene-trace), with a stand-in `chd-curator` and planted traces, and then with curator's own
+// report. The first test records the exact flag a good trace gives (`--trace gene-trace.txt`); the last test runs the real report on
+// that same good trace and computes `wall_seconds` only when the flag was passed, so it shows the first test's ground as well. The
+// second test is the one the real report cannot show: a trace row with no value, which the real report would refuse and REPORT
+// answers by leaving the flag out. Synthetic traces and answers only. The last test needs the real chd-curator on PATH.
+
+nextflow_process {
+
+    name "Test Process REPORT"
+    script "../main.nf"
+    process "REPORT"
+    tag "modules"
+    tag "modules_local"
+    tag "report"
+
+    test("a trace whose rows of the gene all have values is handed to the report") {
+        config "./good.config"
+        def dir = File.createTempDir()
+        new File(dir, 'run').mkdirs()
+        new File(dir, 'run/x.txt').text = 'x'
+        when {
+            process {
+                """
+                input[0] = [[gene: 'GATA4', run_id: 'r1'], file('${dir}/run'), ['extract'], file('${projectDir}/LICENSE'), []]
+                """
+            }
+        }
+        then {
+            assert process.success
+            def summary = new File(process.out.summary[0][1].toString()).text
+            assert summary.contains('--trace gene-trace.txt')
+            assert !summary.contains('wall time not measured')
+            assert new File(process.out.report[0][1].toString()).exists()
+        }
+    }
+
+    test("a kept trace row with no value (Nextflow wrote -) gives no --trace and wall time not measured, with the reason, and the gene is still reported") {
+        config "./bad.config"
+        def dir = File.createTempDir()
+        new File(dir, 'run').mkdirs()
+        new File(dir, 'run/x.txt').text = 'x'
+        when {
+            process {
+                """
+                input[0] = [[gene: 'GATA4', run_id: 'r1'], file('${dir}/run'), ['extract'], file('${projectDir}/LICENSE'), []]
+                """
+            }
+        }
+        then {
+            assert process.success
+            def summary = new File(process.out.summary[0][1].toString()).text
+            assert !summary.contains('--trace')
+            assert summary.contains('wall time not measured: gene-trace: GATA4, JUDGE (GATA4:01): the trace row has no value curator can parse in column realtime (value: "-")')
+            assert new File(process.out.report[0][1].toString()).exists()
+        }
+    }
+
+    // The two tests above run a stand-in report, which cannot refuse an input the real one refuses, nor compute what it computes.
+    // This one runs curator's own `report` on a one-row screen file and a two-row extract file (one of them an error row; synthetic rows), a local-usage sidecar and the good
+    // trace: the flags REPORT builds must be ones the real command accepts, and what it writes must be what the trace and the
+    // answers say. The run folder holds no assemble.json, so no finding is counted (a warning says so).
+    test("the real report reads the answers, the sidecar and the gene's trace rows, and counts what they say") {
+        config "./real.config"
+        def dir = File.createTempDir()
+        new File(dir, 'run').mkdirs()
+        new File(dir, 'run/x.txt').text = 'x'
+        new File(dir, 'screen.jsonl').text = '{"key": "PMID:90000001", "attempts": 1, "model_key": "fake:synthetic", "parsed": true, "seconds": 2.0, "usage": {"total_tokens": 10}}\n'
+        new File(dir, 'extract.jsonl').text = '{"key": "PMID:90000001", "attempts": 1, "model_key": "fake:synthetic", "parsed": true, "seconds": 4.0, "usage": {"total_tokens": 30}}\n' +
+            '{"key": "PMID:90000002", "attempts": 2, "model_key": "fake:synthetic", "error": "synthetic", "seconds": 1.0, "usage": {"total_tokens": 5}}\n'
+        new File(dir, 'screen.usage.json').text = '{"cpus": 4, "seconds": 900, "job_id": null}\n'
+        when {
+            process {
+                """
+                input[0] = [[gene: 'GATA4', run_id: 'r1'], file('${dir}/run'), ['triage-screen', 'extract'], [file('${dir}/screen.jsonl'), file('${dir}/extract.jsonl')], [file('${dir}/screen.usage.json')]]
+                """
+            }
+        }
+        then {
+            assert process.success
+            def report = new groovy.json.JsonSlurper().parseText(new File(process.out.report[0][1].toString()).text)
+            def byRole = report.processes.collectEntries { [(it.role): it] }
+            assert byRole.keySet() == ['triage-screen', 'extract', 'judge'] as Set
+            // the answers files reached the role they were given for: one row, and two rows of which one is an error row
+            assert byRole['triage-screen'].answers == 1 && byRole['triage-screen'].tokens == 10
+            assert byRole['extract'].answers == 2 && byRole['extract'].failed == 1 && byRole['extract'].tokens == 35
+            // the gene's own trace rows reach the report (EXTRACT 1.5 s, JUDGE 2m 3s); NKX2-5's row, which has no value, is not read
+            assert byRole['extract'].wall_seconds == 1.5 && byRole['judge'].wall_seconds == 123.0
+            // the sidecar reached the local tier: 4 cpus x 900 s = 1 core-hour
+            assert report.local_core_hours == 1.0 && byRole['triage-screen'].core_hours == 1.0
+            assert report.run == [symbol: 'GATA4', run_id: 'r1']
+            assert report.warnings.any { it.contains('no assemble.json') }
+            def summary = new File(process.out.summary[0][1].toString()).text
+            assert !summary.contains('wall time not measured')
+        }
+    }
+}

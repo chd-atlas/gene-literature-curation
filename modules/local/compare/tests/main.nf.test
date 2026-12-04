@@ -1,0 +1,64 @@
+// Needs CHD_ATLAS_ROOT (an atlas checkout at the pin of tests/data/e2e) and the curator venv's bin on PATH.
+// The state each test starts from is built at test time by tests/data/e2e/make-state.sh (curator's own
+// commands over the synthetic data, offline); the PMID lists come from the spec (spec-json.sh).
+
+nextflow_process {
+
+    name "Test Process COMPARE"
+    script "../main.nf"
+    process "COMPARE"
+    config "./nextflow.config"
+    tag "modules"
+    tag "modules_local"
+    tag "compare"
+
+    test("one judge request per batch with something to judge, keyed by the batch id") {
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def work = new File(File.createTempDir(), 'w').path
+        def made = ['bash', "${projectDir}/tests/data/e2e/make-state.sh", atlas, work, 'GATA4', 'merge']*.toString().execute()
+        made.consumeProcessOutput(); made.waitFor()
+        assert made.exitValue() == 0
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
+        def walk = { String dir -> new File(dir).toPath().with { root -> java.nio.file.Files.walk(root).filter { java.nio.file.Files.isRegularFile(it) }.collect { root.relativize(it).toString() }.sort() } }
+        when {
+            process {
+                """
+                input[0] = [[gene: 'GATA4', run_id: '${spec.run}'], file('${work}/state')]
+                input[1] = '${atlas}'
+                """
+            }
+        }
+        then {
+            assert process.success
+            def rows = new File(process.out.judge_requests[0][1].toString()).readLines().collect { new groovy.json.JsonSlurper().parseText(it) }
+            assert rows*.key == spec.judges && spec.judges.size() == 2
+            def state = process.out.state[0][1].toString()
+            assert walk(state).findAll { it.contains('/judging/judge-') }.sort() == spec.judges.collect { "local/literature/runs/GATA4/${spec.run}/judging/judge-${it}.md".toString() }
+            assert walk(state).contains("local/literature/runs/GATA4/${spec.run}/comparison.json".toString())
+        }
+    }
+
+    test("when the readers agree there is no judge manifest and the judge requests file is empty") {
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def work = new File(File.createTempDir(), 'w').path
+        def made = ['bash', "${projectDir}/tests/data/e2e/make-state.sh", atlas, work, 'NKX2-5', 'merge']*.toString().execute()
+        made.consumeProcessOutput(); made.waitFor()
+        assert made.exitValue() == 0
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'NKX2-5']*.toString().execute().text)
+        def walk = { String dir -> new File(dir).toPath().with { root -> java.nio.file.Files.walk(root).filter { java.nio.file.Files.isRegularFile(it) }.collect { root.relativize(it).toString() }.sort() } }
+        when {
+            process {
+                """
+                input[0] = [[gene: 'NKX2-5', run_id: '${spec.run}'], file('${work}/state')]
+                input[1] = '${atlas}'
+                """
+            }
+        }
+        then {
+            assert process.success
+            assert spec.judges == []
+            assert new File(process.out.judge_requests[0][1].toString()).length() == 0
+            assert !walk(process.out.state[0][1].toString()).any { it.contains('/judging/') }
+        }
+    }
+}

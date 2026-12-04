@@ -1,0 +1,12 @@
+# What `-profile conda` installs for every process but LLAMA_ASK and RUN_STATUS: curator, from the one pinned commit (the same sha as
+# params.curator_commit in nextflow.config and the native-env action; tests/test_curator_pin.py compares the three).
+# LLAMA_ASK has no conda environment: the llama.cpp server it runs ships only in the curator-llama image.
+name: chd-curator
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - pip
+  - git
+  - pip:
+      - git+https://github.com/chd-atlas/curator@ebdc2b66045a889692b660b6b193a8e5c2a3d513

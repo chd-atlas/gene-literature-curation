@@ -1,0 +1,144 @@
+// Needs CHD_ATLAS_ROOT (an atlas checkout at the pin of tests/data/e2e) and the curator venv's bin on PATH.
+// The state each test starts from is built at test time by tests/data/e2e/make-state.sh (curator's own
+// commands over the synthetic data, offline); the PMID lists come from the spec (spec-json.sh).
+
+nextflow_process {
+
+    name "Test Process BATCH"
+    script "../main.nf"
+    process "BATCH"
+    config "./nextflow.config"
+    tag "modules"
+    tag "modules_local"
+    tag "batch"
+
+    test("one request row per batch, in its own file, and the blind reader's rows are the extractor's") {
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def work = new File(File.createTempDir(), 'w').path
+        def made = ['bash', "${projectDir}/tests/data/e2e/make-state.sh", atlas, work, 'GATA4', 'texts']*.toString().execute()
+        made.consumeProcessOutput(); made.waitFor()
+        assert made.exitValue() == 0
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
+        when {
+            process {
+                """
+                input[0] = [[gene: 'GATA4', mode: 'new', fields: null, run_id: '${spec.run}'], file('${work}/state')]
+                input[1] = '${atlas}'
+                """
+            }
+        }
+        then {
+            assert process.success
+            def (meta, state) = process.out.state[0]
+            def rows = process.out.rows[0][1]
+            assert rows instanceof List && rows.size() == spec.batches.size()
+            // the budget (params.batch_budget_kb = 1 in ./nextflow.config) reaches curator's batch: without it the three batches would be one
+            def script = new File(rows[0].toString()).parentFile.toPath().resolve('.command.sh').toFile().text
+            assert script.contains(' --budget-kb 1 ')
+            def parsed = rows.collect { new groovy.json.JsonSlurper().parseText(new File(it.toString()).text) }
+            assert parsed*.key == spec.batches.keySet().sort()
+            assert parsed.every { it.gene == 'GATA4' && it.mode == 'new' }
+            // the run's batches are the spec's: papers per batch, in order
+            def planned = new groovy.json.JsonSlurper().parseText(new File(state.toString(), "local/literature/runs/GATA4/${spec.run}/batches.json").text).batches
+            assert planned.collectEntries { [it.id, it.papers.collect { p -> p.substring(5) as Long }] } == spec.batches
+            // the same rows come out of `read-requests --role blind-read`, so one file serves both roles
+            def out = new File(work, 'blind.jsonl').path
+            def blind = ['bash', "${projectDir}/bin/in-scratch-root", '--atlas', atlas, '--gene', 'GATA4', '--state', state.toString(), '--',
+                'chd-curator', 'read-requests', 'GATA4', '--run', spec.run, '--role', 'blind-read', '--out', out, '--root', 'root']*.toString()
+            def pb = new ProcessBuilder(blind); pb.directory(new File(work).parentFile); pb.redirectErrorStream(true)
+            def p = pb.start(); p.inputStream.text; p.waitFor()
+            assert p.exitValue() == 0
+            assert new File(out).text == rows.collect { new File(it.toString()).text }.join('')
+        }
+    }
+
+    // Backfill passes --mode backfill and --fields to curator. This state has no finding, so curator refuses at
+    // the plan ("no paper to read"), which it reaches only when the flags were given (mode new would plan batches);
+    // the refusal is the nothing-to-read outcome, so the process finishes and the task's script is what shows the flags.
+    test("a backfill is planned with --mode backfill and the sheet's fields") {
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def work = new File(File.createTempDir(), 'w').path
+        def made = ['bash', "${projectDir}/tests/data/e2e/make-state.sh", atlas, work, 'GATA4', 'texts']*.toString().execute()
+        made.consumeProcessOutput(); made.waitFor()
+        assert made.exitValue() == 0
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
+        when {
+            process {
+                """
+                input[0] = [[gene: 'GATA4', mode: 'backfill', fields: 'screened', run_id: '${spec.run}'], file('${work}/state')]
+                input[1] = '${atlas}'
+                """
+            }
+        }
+        then {
+            assert process.success
+            def (meta, files) = process.out.nothing[0]
+            def script = new File(files[0].toString()).parentFile.parentFile.toPath().resolve('.command.sh').toFile().text
+            assert script.contains("--mode 'backfill' --fields 'screened'")
+        }
+    }
+
+    // Every hit excluded (the `nothing` scenario): curator's batch refuses with "<GENE>: no paper to read" (exit 2). That
+    // is a result, not a failure: the process finishes with the triaged state's files and no state or rows, so nothing
+    // downstream starts for the gene.
+    test("a gene with no paper to read finishes with its triaged state and emits no rows") {
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def work = new File(File.createTempDir(), 'w').path
+        def made = ['bash', "${projectDir}/tests/data/e2e/make-state.sh", atlas, work, 'NKX2-5', 'texts', 'nothing']*.toString().execute()
+        made.consumeProcessOutput(); made.waitFor()
+        assert made.exitValue() == 0
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'NKX2-5']*.toString().execute().text)
+        when {
+            process {
+                """
+                input[0] = [[gene: 'NKX2-5', mode: 'new', fields: null, run_id: '${spec.run}'], file('${work}/state')]
+                input[1] = '${atlas}'
+                """
+            }
+        }
+        then {
+            assert process.success
+            assert process.out.state == [] && process.out.rows == []
+            def (meta, files) = process.out.nothing[0]
+            def names = files.collect { it.toString().replaceAll('.*/nothing_to_read/', '') }.sort()
+            assert names == ['curation', 'local', 'nothing-to-read.txt']
+            def folder = new File(files[0].toString()).parentFile
+            def literature = new File(folder, 'curation/literature/NKX2-5.yaml').text
+            spec.pmids.each { p -> assert literature.contains("PMID:${p}") }
+            assert new File(folder, 'nothing-to-read.txt').text.contains('NKX2-5')
+            // The recognition rests on curator's own words, so they are pinned against the real curator here: a change
+            // of its wording or exit code fails this test, not a production run (where the gene would stop the run again).
+            def cmd = ['bash', "${projectDir}/bin/in-scratch-root", '--atlas', atlas, '--gene', 'NKX2-5', '--state', "${work}/state", '--',
+                'chd-curator', 'batch', 'NKX2-5', '--run', spec.run, '--mode', 'new', '--root', 'root']*.toString()
+            def pb = new ProcessBuilder(cmd); pb.directory(new File(work).parentFile); pb.redirectErrorStream(true)
+            def p = pb.start(); def out = p.inputStream.text; p.waitFor()
+            assert p.exitValue() == 2
+            assert out.readLines().contains('error: NKX2-5: no paper to read')
+        }
+    }
+
+    // Any other refusal of curator's (here a usage error, exit 2) is not the outcome: the process fails and the
+    // error strategy of the run stops it.
+    test("another exit 2 of curator's batch still fails the process") {
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def work = new File(File.createTempDir(), 'w').path
+        def made = ['bash', "${projectDir}/tests/data/e2e/make-state.sh", atlas, work, 'GATA4', 'texts']*.toString().execute()
+        made.consumeProcessOutput(); made.waitFor()
+        assert made.exitValue() == 0
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
+        when {
+            process {
+                """
+                input[0] = [[gene: 'GATA4', mode: 'not_a_mode', fields: null, run_id: '${spec.run}'], file('${work}/state')]
+                input[1] = '${atlas}'
+                """
+            }
+        }
+        then {
+            assert process.failed
+            assert process.errorReport.contains('terminated with an error exit status (2)')
+            // curator's own refusal, which is not 'no paper to read', is what the task printed
+            assert process.errorReport.contains("error: --mode 'not_a_mode' is not new or backfill")
+        }
+    }
+}

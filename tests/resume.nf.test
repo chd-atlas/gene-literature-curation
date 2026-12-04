@@ -1,0 +1,203 @@
+// The pipeline resumed (nested `nextflow run -resume` runs in the launch folder of the test's own run), on the synthetic
+// data of tests/data/e2e, offline. Needs CHD_ATLAS_ROOT, the curator venv's bin on PATH and the scratch Nextflow home of
+// tests/with-test-home.sh, and `nextflow` on the PATH. The error strategy is the production one of conf/base.config.
+
+nextflow_pipeline {
+
+    name "Whole pipeline, resumed"
+    script "../main.nf"
+    tag "pipeline"
+    tag "e2e"
+
+    // The atlas and the site's register are read by value, so Nextflow cannot see them change: PREFLIGHT and BASE never cache
+    // (a resume asks the atlas and the register again), and `meta.base` (the sha256 of base.json's bytes) rides in every later
+    // task's inputs. The atlas here is a COPY (the shared checkout is never edited).
+    // Run 1 is this test's own run; runs 2 and 3 are nested `nextflow run -resume` in its launch folder and work folder.
+    test("resume with the atlas unchanged re-runs only PREFLIGHT and BASE; after an atlas change it re-runs the gene from BASE and the package records the new base") {
+        def dir = File.createTempDir()
+        def copy = new File(dir, 'atlas')
+        def sh = { List cmd, File cwd = dir -> def p = new ProcessBuilder(cmd*.toString()).directory(cwd).redirectErrorStream(true).start(); def out = p.inputStream.text; p.waitFor(); assert p.exitValue() == 0, out; out }
+        sh(['cp', '-a', System.getenv('CHD_ATLAS_ROOT'), copy.path])
+        // a repository of its own: `.git` is a file pointing into the shared checkout's git directory in a worktree, which
+        // must stay untouched, and a directory (a clone) elsewhere, e.g. CI; `rm -rf` removes either, File.delete() only the file
+        sh(['rm', '-rf', new File(copy, '.git').path])
+        sh(['git', 'init', '-q'], copy)
+        sh(['git', 'add', '-A'], copy)
+        sh(['git', '-c', 'user.name=test', '-c', 'user.email=test@example.invalid', 'commit', '-q', '-m', 'the atlas copy'], copy)
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
+        when {
+            def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene\nGATA4\n"
+            params {
+                input           = sheet.toString()
+                atlas           = copy.path
+                site_config     = "${projectDir}/tests/data/e2e/site/shadow.GATA4.yaml"
+                reviewer        = 'Synthetic Test Reviewer'
+                run_id          = 'r1'
+                run_on          = '2026-01-15'
+                batch_budget_kb = 1
+                http_cassette   = "${projectDir}/tests/data/e2e/cassette"
+                outdir          = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.success
+            def package1 = new groovy.json.JsonSlurper().parseText(new File("$outputDir/GATA4/package.json").text)
+            def simple = { String name -> name.replaceAll(/ \(.*/, '').tokenize(':')[-1] + (name.contains(' (') ? name.substring(name.indexOf(' (')) : '') }   // PROCESS (tag), without the workflow path
+            // the tasks of one run, from the newest trace file of the outdir
+            def lastRun = { ->
+                def trace = new File("$outputDir/pipeline_info").listFiles().findAll { it.name.startsWith('execution_trace_') }.max { it.name }
+                def lines = trace.readLines(); def head = lines[0].split('\t').toList()
+                lines.drop(1).findAll { it.trim() }.collect { l -> def c = l.split('\t', -1); [name: c[head.indexOf('name')], status: c[head.indexOf('status')]] }
+            }
+            def resume = { ->
+                def cmd = ['nextflow', 'run', "${projectDir}/main.nf", '-resume', '-profile', 'test', '-c', "${projectDir}/tests/nextflow.config",
+                           '-params-file', "${metaDir}/params.json", '-work-dir', "${launchDir}/work"]
+                def p = new ProcessBuilder(cmd*.toString()).directory(new File(launchDir.toString())).redirectErrorStream(true).start()
+                def out = p.inputStream.text; p.waitFor()
+                assert p.exitValue() == 0, out
+                lastRun()
+            }
+            // the first run's tasks, as the resumed runs will name them
+            def firstNames = workflow.trace.tasks().collect { it.name }
+            assert firstNames.size() > 20
+
+            // 1. nothing changed: only PREFLIGHT and BASE (neither caches) run again
+            def again = resume()
+            assert again.size() == firstNames.size()
+            assert again.findAll { it.status != 'CACHED' }.collect { simple(it.name) }.sort() == ['BASE (GATA4)', 'PREFLIGHT']
+            // the resume moved the gene's folder aside and the cached tasks published it again (Nextflow's behaviour, measured on 25.10.4)
+            assert new File("$outputDir/GATA4/package.json").exists()
+            def aside = new File("$outputDir/superseded").listFiles().toList()
+            assert aside.size() == 1 && new File(aside[0], 'GATA4/package.json').exists()
+
+            // 2. one of the gene's three base files changes in the copy
+            def edited = new File(copy, 'curation/publications.yaml')
+            edited.text = edited.text + '\n# edited between two runs by the resume test\n'
+            def changed = resume()
+            def rerun = changed.findAll { it.status != 'CACHED' }*.name
+            // every task of the run ran again: PREFLIGHT and BASE never cache, and the new base is in every later task's inputs
+            assert rerun.collect { simple(it) }.sort() == firstNames.collect { simple(it) }.sort()
+            assert changed.findAll { it.status == 'CACHED' } == []
+            // and the package records the new base: the edited file's digest, the other two unchanged
+            def package3 = new groovy.json.JsonSlurper().parseText(new File("$outputDir/GATA4/package.json").text)
+            def sha = { File f -> java.security.MessageDigest.getInstance('SHA-256').digest(f.bytes).encodeHex().toString() }
+            assert package3.base['curation/publications.yaml'] == sha(edited)
+            assert package1.base['curation/publications.yaml'] != package3.base['curation/publications.yaml']
+            assert package3.base.findAll { k, v -> k != 'curation/publications.yaml' } == package1.base.findAll { k, v -> k != 'curation/publications.yaml' }
+        }
+    }
+
+    // The reviewer's case E1b: run 1 packages NKX2-5, then the same command is resumed with a site that leaves the gene nothing to
+    // read. Before the move, the earlier package (package.json, proposal/, review.html, report.*) stayed in <outdir>/NKX2-5/ beside the
+    // new outcome, and `chd-curator integrate` took it. Now the resume moves the folder to <outdir>/superseded/<start>/NKX2-5/
+    // before BASE, and the cached tasks publish into the emptied place. Run 2 is a nested `nextflow run -resume` in run 1's launch folder.
+    test("a resume that ends the gene as nothing to read moves the earlier package to superseded/, so the gene's folder holds only the new outcome") {
+        when {
+            def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene\nNKX2-5\n"
+            params {
+                input           = sheet.toString()
+                atlas           = System.getenv('CHD_ATLAS_ROOT')
+                site_config     = "${projectDir}/tests/data/e2e/site/shadow.NKX2-5.yaml"
+                reviewer        = 'Synthetic Test Reviewer'
+                run_id          = 'r1'
+                run_on          = '2026-01-15'
+                batch_budget_kb = 1
+                http_cassette   = "${projectDir}/tests/data/e2e/cassette"
+                outdir          = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File("$outputDir/NKX2-5/package.json").exists()
+            def cmd = ['nextflow', 'run', "${projectDir}/main.nf", '-resume', '-profile', 'test', '-c', "${projectDir}/tests/nextflow.config",
+                       '-params-file', "${metaDir}/params.json", '--site_config', "${projectDir}/tests/data/e2e/site/nothing.NKX2-5.yaml",
+                       '-work-dir', "${launchDir}/work"]
+            def p = new ProcessBuilder(cmd*.toString()).directory(new File(launchDir.toString())).redirectErrorStream(true).start()
+            def out = p.inputStream.text; p.waitFor()
+            assert p.exitValue() == 0, out
+            assert out.contains('moved ') && out.contains('superseded')
+            assert new File("$outputDir/pipeline_info/genes.tsv").readLines()*.split('\t', -1)*.toList() == [
+                ['gene', 'status', 'process', 'kind', 'exit', 'work_dir'], ['NKX2-5', 'nothing to read', 'BATCH', '-', '-', '-']]
+            // the gene's folder lists exactly the nothing-to-read outcome's entries: none of the earlier package's
+            def gene = new File("$outputDir/NKX2-5")
+            assert gene.list().sort() == ['base.json', 'curation', 'local', 'nothing-to-read.txt', 'triage']
+            ['package.json', 'proposal', 'review.html', 'report.json', 'report.md'].each { f -> assert !new File(gene, f).exists(), f }
+            // and the earlier package is kept, under the run's start time
+            def moved = new File("$outputDir/superseded").listFiles().toList()
+            assert moved.size() == 1 && moved[0].name ==~ /\d{8}T\d{6}Z/
+            assert new File(moved[0], 'NKX2-5/package.json').exists()
+        }
+    }
+
+    // A resume reuses cached tasks that an earlier curator ran. The record of that curator is pipeline_info/curator_version.txt
+    // in --outdir. Run 2 resumes run 1 into a new --outdir, which holds no record, so nothing says which curator ran the tasks
+    // it would reuse (before this refusal, such a resume reused run 1's cached SEARCH and TRIAGE_REQUESTS: measured on 25.10.4):
+    // it is refused, and writes no record there. Then run 1's record is overwritten with another version, as if
+    // the curator had been upgraded between the runs, and run 3 is refused for that. Each refusal comes before checkOutdir
+    // would move the gene's folder aside, and run 1's record is left as run 1 wrote it until the test overwrites it.
+    test("a -resume into an --outdir with no curator record is refused, a -resume after a curator change is refused, and the earlier record is kept") {
+        when {
+            def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene\nNKX2-5\n"
+            params {
+                input           = sheet.toString()
+                atlas           = System.getenv('CHD_ATLAS_ROOT')
+                site_config     = "${projectDir}/tests/data/e2e/site/shadow.NKX2-5.yaml"
+                reviewer        = 'Synthetic Test Reviewer'
+                run_id          = 'r1'
+                run_on          = '2026-01-15'
+                batch_budget_kb = 1
+                http_cassette   = "${projectDir}/tests/data/e2e/cassette"
+                outdir          = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.success
+            def record = new File("$outputDir/pipeline_info/curator_version.txt")
+            def written = record.text
+            assert written ==~ /chd-curator \S+\n/
+            def resume = { List extra ->
+                def cmd = ['nextflow', 'run', "${projectDir}/main.nf", '-resume', '-profile', 'test', '-c', "${projectDir}/tests/nextflow.config",
+                           '-params-file', "${metaDir}/params.json", '-work-dir', "${launchDir}/work"] + extra
+                def p = new ProcessBuilder(cmd*.toString()).directory(new File(launchDir.toString())).redirectErrorStream(true).start()
+                def out = p.inputStream.text; p.waitFor()
+                [p.exitValue(), out]
+            }
+            // run 2: a new --outdir, no record there
+            def second = new File("$outputDir/second")
+            def (code2, out2) = resume(['--outdir', second.path])
+            assert code2 != 0, out2
+            assert out2.contains('this -resume finds no pipeline_info/curator_version.txt in its --outdir, so it cannot check which curator its cached tasks came from. Resume with the --outdir of the run it resumes, or start a new run without -resume'), out2
+            assert !new File(second, 'pipeline_info/curator_version.txt').exists() && !new File(second, 'NKX2-5').exists()
+            assert record.text == written
+            // run 3: the record in --outdir names another curator
+            record.text = 'chd-curator 0.0.0\n'
+            def (code3, out3) = resume([])
+            assert code3 != 0, out3
+            assert out3.contains('this -resume runs chd-curator ') && out3.contains(' but the earlier attempt ran chd-curator 0.0.0 (pipeline_info/curator_version.txt)'), out3
+            assert record.text == 'chd-curator 0.0.0\n'
+            // run 4: the record is there and empty (a write cut short, say): refused like a missing one, naming the file and saying
+            // it is empty; and run 5: it exists but cannot be read, refused naming the file with the exception's class, where it
+            // used to stop on a raw IOException. Both exit 1 (measured: the status a start-up refusal thrown from the workflow gives, not 2), and leave the record as it was.
+            record.text = ''
+            def (code4, out4) = resume([])
+            assert code4 == 1, out4
+            assert out4.contains('this -resume finds pipeline_info/curator_version.txt in its --outdir empty, so it cannot check which curator its cached tasks came from'), out4
+            assert record.text == ''
+            record.text = 'chd-curator 0.0.0\n'
+            record.setReadable(false, false)
+            // File permissions do not bind the superuser: when the file is still readable after the chmod (a root CI container) run 5
+            // cannot exist, so it is skipped rather than failed
+            if (java.nio.file.Files.isReadable(record.toPath())) {
+                record.setReadable(true, false)
+            } else {
+                def (code5, out5) = resume([])
+                record.setReadable(true, false)
+                assert code5 == 1, out5
+                assert out5.contains('this -resume cannot read pipeline_info/curator_version.txt in its --outdir (java.nio.file.AccessDeniedException), so it cannot check which curator its cached tasks came from'), out5
+                assert record.text == 'chd-curator 0.0.0\n'
+            }
+            assert new File("$outputDir/NKX2-5/package.json").exists()
+            assert !new File("$outputDir/superseded").exists()
+        }
+    }
+}

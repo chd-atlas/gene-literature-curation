@@ -1,33 +1,69 @@
 {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "$id": "https://raw.githubusercontent.com/chd-atlas/literature-pipeline/master/assets/schema_input.json",
-    "title": "chd-atlas/literature-pipeline pipeline - params.input schema",
-    "description": "Schema for the file provided with params.input",
+    "$id": "https://raw.githubusercontent.com/chd-atlas/gene-literature-curation/dev/assets/schema_input.json",
+    "title": "chd-atlas/gene-literature-curation pipeline - params.input schema",
+    "description": "Schema for the file provided with params.input: one row per gene",
     "type": "array",
+    "minItems": 1,
     "items": {
         "type": "object",
         "properties": {
-            "sample": {
+            "gene": {
                 "type": "string",
-                "pattern": "^\\S+$",
-                "errorMessage": "Sample name must be provided and cannot contain spaces",
-                "meta": ["id"]
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+                "errorMessage": "column 'gene' must be a gene symbol as typed (approved, alias or previous), with no spaces or quotes",
+                "meta": ["gene"]
             },
-            "fastq_1": {
+            "mode": {
                 "type": "string",
-                "format": "file-path",
-                "exists": true,
-                "pattern": "^([\\S\\s]*\\/)?[^\\s\\/]+\\.f(ast)?q\\.gz$",
-                "errorMessage": "FastQ file for reads 1 must be provided, cannot contain spaces and must have extension '.fq.gz' or '.fastq.gz'"
+                "enum": ["new"],
+                "default": "new",
+                "errorMessage": "column 'mode' must be 'new': 'backfill' is not available (assemble needs --verifier for a backfill, because its blind pass records no extracted_by, and the pipeline has no source for that name yet) and 'reread' is not available (curator v0.1.2's batch cannot plan a reread yet)",
+                "meta": ["mode"]
             },
-            "fastq_2": {
+            "start_at": {
                 "type": "string",
-                "format": "file-path",
+                "enum": ["search", "batch"],
+                "default": "search",
+                "errorMessage": "column 'start_at' must be 'search' or 'batch' (fix rounds, start_at 'judge', are not part of this pipeline yet)",
+                "meta": ["start_at"]
+            },
+            "study_types": {
+                "type": "string",
+                "pattern": "^PMID:[0-9]+=[a-z_]+(;PMID:[0-9]+=[a-z_]+)*$",
+                "errorMessage": "column 'study_types' must be PMID:<n>=<StudyType>, several joined by ';': the study type of a paper the readers left without one, which merge cannot take from them",
+                "meta": ["study_types"]
+            },
+            "state": {
+                "type": "string",
+                "format": "directory-path",
                 "exists": true,
-                "pattern": "^([\\S\\s]*\\/)?[^\\s\\/]+\\.f(ast)?q\\.gz$",
-                "errorMessage": "FastQ file for reads 2 cannot contain spaces and must have extension '.fq.gz' or '.fastq.gz'"
+                "errorMessage": "column 'state' must be an existing folder that `chd-curator export-state` wrote"
             }
         },
-        "required": ["sample", "fastq_1"]
+        "required": ["gene"],
+        "additionalProperties": false,
+        "allOf": [
+            {
+                "if": {
+                    "properties": {
+                        "start_at": {
+                            "const": "batch"
+                        }
+                    },
+                    "required": ["start_at"]
+                },
+                "then": {
+                    "required": ["state"],
+                    "errorMessage": "column 'state' is required when start_at is 'batch'"
+                },
+                "else": {
+                    "not": {
+                        "required": ["state"]
+                    },
+                    "errorMessage": "column 'state' is allowed only when start_at is 'batch'"
+                }
+            }
+        ]
     }
 }

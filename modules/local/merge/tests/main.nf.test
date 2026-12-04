@@ -1,0 +1,118 @@
+// Needs CHD_ATLAS_ROOT (an atlas checkout at the pin of tests/data/e2e) and the curator venv's bin on PATH.
+// The state each test starts from is built at test time by tests/data/e2e/make-state.sh (curator's own
+// commands over the synthetic data, offline); the PMID lists come from the spec (spec-json.sh).
+
+nextflow_process {
+
+    name "Test Process MERGE"
+    script "../main.nf"
+    process "MERGE"
+    config "./nextflow.config"
+    tag "modules"
+    tag "modules_local"
+    tag "merge"
+
+    test("the readers' batches become findings with final ids, and the exported state holds the merge") {
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def work = new File(File.createTempDir(), 'w').path
+        def made = ['bash', "${projectDir}/tests/data/e2e/make-state.sh", atlas, work, 'GATA4', 'read']*.toString().execute()
+        made.consumeProcessOutput(); made.waitFor()
+        assert made.exitValue() == 0
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
+        when {
+            process {
+                """
+                input[0] = [[gene: 'GATA4', run_id: '${spec.run}'], [file('${work}/state'), file('${work}/state')]]
+                input[1] = '${atlas}'
+                """
+            }
+        }
+        then {
+            assert process.success
+            def state = process.out.state[0][1].toString()
+            // two states of one name are staged under in-1/ and in-2/ (the same state twice, which scratch-root accepts as it holds no
+            // differing file): without stageAs both would stage as `state` and the process would not start
+            def script = new File(state).parentFile.toPath().resolve('.command.sh').toFile().text
+            assert script.contains("--state 'in-1/state' --state 'in-2/state'")
+            def merge = new groovy.json.JsonSlurper().parseText(new File(state, "local/literature/runs/GATA4/${spec.run}/merge.json").text)
+            assert merge.ids.size() > 0 && merge.ids.values().every { it ==~ /CHDA:LIT:\d{7}/ }
+            def lit = new File(state, 'curation/literature/GATA4.yaml').text
+            merge.ids.values().each { assert lit.contains(it) }
+            // a paper newly cited gets a Publication, and only an included one can be cited
+            assert merge.publications_added.every { it.substring(5) in spec.included*.toString() }
+            def pubs = new File(state, 'curation/publications.yaml').text
+            merge.publications_added.each { assert pubs.contains(it) }
+        }
+    }
+
+    // A reader may leave a paper's study type null: curator's extract rules say "ask the curator; no StudyType is guessed"
+    // for a design no type fits. merge then needs the curator's --study-type, which a samplesheet's study_types column (or
+    // --study_types with --gene) carries in meta. Merge reads the first reader's papers.json only.
+    test("a paper the first reader left without a study type stops the merge, naming the paper") {
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def work = new File(File.createTempDir(), 'w').path
+        def made = ['bash', "${projectDir}/tests/data/e2e/make-state.sh", atlas, work, 'GATA4', 'read']*.toString().execute()
+        made.consumeProcessOutput(); made.waitFor()
+        assert made.exitValue() == 0
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
+        def unset = { String b, String pmid ->
+            def f = new File("${work}/state/local/literature/runs/GATA4/${spec.run}/extract/batch-${b}.papers.json")
+            def rows = new groovy.json.JsonSlurper().parse(f)
+            def row = rows.find { it.pmid == pmid }
+            assert row?.study_type
+            row.study_type = null
+            f.text = groovy.json.JsonOutput.toJson(rows)
+        }
+        unset('03', 'PMID:92000006')
+        when {
+            process {
+                """
+                input[0] = [[gene: 'GATA4', run_id: '${spec.run}'], [file('${work}/state')]]
+                input[1] = '${atlas}'
+                """
+            }
+        }
+        then {
+            assert process.failed
+            def report = process.errorReport
+            assert report.substring(report.indexOf('Command exit status:')).contains('PMID:92000006: the reader left its study type null')
+        }
+    }
+
+    test("meta.study_types names each such paper's study type, and its Publication carries it") {
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def work = new File(File.createTempDir(), 'w').path
+        def made = ['bash', "${projectDir}/tests/data/e2e/make-state.sh", atlas, work, 'GATA4', 'read']*.toString().execute()
+        made.consumeProcessOutput(); made.waitFor()
+        assert made.exitValue() == 0
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
+        def unset = { String b, String pmid ->
+            def f = new File("${work}/state/local/literature/runs/GATA4/${spec.run}/extract/batch-${b}.papers.json")
+            def rows = new groovy.json.JsonSlurper().parse(f)
+            def row = rows.find { it.pmid == pmid }
+            assert row?.study_type
+            row.study_type = null
+            f.text = groovy.json.JsonOutput.toJson(rows)
+        }
+        // two papers in two batches, each named with a type its reader did not give (cohort_sequencing, case_report)
+        unset('03', 'PMID:92000006')
+        unset('02', 'PMID:92000003')
+        when {
+            process {
+                """
+                input[0] = [[gene: 'GATA4', run_id: '${spec.run}', study_types: 'PMID:92000006=case_control;PMID:92000003=family_linkage'], [file('${work}/state')]]
+                input[1] = '${atlas}'
+                """
+            }
+        }
+        then {
+            assert process.success
+            def state = process.out.state[0][1].toString()
+            def pubs = new org.yaml.snakeyaml.Yaml().load(new File(state, 'curation/publications.yaml').text).publications
+            def typeOf = { String pmid -> pubs.find { it.id == pmid }?.study_type }
+            assert typeOf('PMID:92000006') == 'case_control'
+            assert typeOf('PMID:92000003') == 'family_linkage'
+            assert typeOf('PMID:92000004') == 'cohort_sequencing'   // a paper its reader typed keeps the reader's type
+        }
+    }
+}

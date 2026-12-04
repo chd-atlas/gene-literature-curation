@@ -1,0 +1,74 @@
+// Needs CHD_ATLAS_ROOT (an atlas checkout) and the curator venv's bin on PATH.
+
+nextflow_process {
+
+    name "Test Process BASE"
+    script "../main.nf"
+    process "BASE"
+    tag "modules"
+    tag "modules_local"
+    tag "base"
+
+    test("base records three digests and the atlas commit") {
+        when {
+            process {
+                """
+                input[0] = [gene: 'MMP21']
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = ''
+                """
+            }
+        }
+        then {
+            assert process.success
+            def base = new groovy.json.JsonSlurper().parse(process.out.base[0][1] as File)
+            assert base.digests.keySet().sort() == [
+                'curation/.id_registry.yaml',
+                'curation/literature/MMP21.yaml',
+                'curation/publications.yaml',
+            ]
+            base.digests.each { k, v -> assert v ==~ /[0-9a-f]{64}/ }
+            def head = ['git', '-C', System.getenv('CHD_ATLAS_ROOT'), 'rev-parse', 'HEAD'].execute().text.trim()
+            assert base.atlas_commit == head
+        }
+    }
+
+    test("a launch-host commit fills a null one and never replaces a real one") {
+        when {
+            process {
+                """
+                input[0] = [gene: 'MMP21']
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = 'ffffffffffffffffffffffffffffffffffffffff'
+                """
+            }
+        }
+        then {
+            assert process.success
+            def base = new groovy.json.JsonSlurper().parse(process.out.base[0][1] as File)
+            // the test atlas is a git checkout, so base printed its own HEAD and the given one is ignored
+            assert base.atlas_commit != 'ffffffffffffffffffffffffffffffffffffffff'
+        }
+    }
+
+    // The curator image has no git, so inside it `base` prints a null commit; the launch host's
+    // reading fills it. The stub is that image's `base`: a real one on a git checkout never prints null.
+    test("a null atlas_commit, as printed inside the git-less image, is filled from the launch host") {
+        config "./stub.config"
+        when {
+            process {
+                """
+                input[0] = [gene: 'MMP21']
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = 'ffffffffffffffffffffffffffffffffffffffff'
+                """
+            }
+        }
+        then {
+            assert process.success
+            def base = new groovy.json.JsonSlurper().parse(process.out.base[0][1] as File)
+            assert base.digests['curation/publications.yaml'] == '2' * 64   // the stub's base, not the atlas's
+            assert base.atlas_commit == 'ffffffffffffffffffffffffffffffffffffffff'
+        }
+    }
+}

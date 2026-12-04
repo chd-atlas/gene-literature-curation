@@ -1,0 +1,145 @@
+// Needs CHD_ATLAS_ROOT (an atlas checkout) and the curator venv's bin on PATH.
+
+nextflow_process {
+
+    name "Test Process PREFLIGHT"
+    script "../main.nf"
+    process "PREFLIGHT"
+    tag "modules"
+    tag "modules_local"
+    tag "preflight"
+
+    test("an alias resolves to its approved symbol, and auto gives no shadow on the fake site") {
+        when {
+            process {
+                """
+                input[0] = System.getenv('CHD_ATLAS_ROOT')
+                input[1] = file("\${projectDir}/tests/data/site/fake.yaml")
+                input[2] = ['HTX1', 'MMP21']
+                input[3] = 'auto'
+                """
+            }
+        }
+        then {
+            assert process.success
+            def pf = new groovy.json.JsonSlurper().parse(process.out.json[0] as File)
+            assert pf.genes == [HTX1: 'ZIC3', MMP21: 'MMP21']
+            assert pf.shadow == false
+            assert pf.roles.keySet().sort() == ['blind-read', 'extract', 'judge', 'triage-check', 'triage-screen']
+            assert pf.roles.extract == [kind: 'fake', model: 'fake-reader-a', key_env: null]
+            // which curator ran, from the metadata of the environment chd-curator lives in
+            def py = ['bash', '-c', 'head -n 1 "$(command -v chd-curator)" | sed "s/^#!//" | cut -d" " -f1'].execute().text.trim()
+            def version = [py, '-c', "import importlib.metadata as m; print(m.version('chd-curator'))"].execute().text.trim()
+            assert version =~ /^\d+(\.\d+)+$/   // curator's tags have four numbers from v0.1.6.10
+            assert new File(process.out.curator_version[0].toString()).text == "chd-curator ${version}\n"
+        }
+    }
+
+    test("triage_shadow always records shadow") {
+        when {
+            process {
+                """
+                input[0] = System.getenv('CHD_ATLAS_ROOT')
+                input[1] = file("\${projectDir}/tests/data/site/fake.yaml")
+                input[2] = ['MMP21']
+                input[3] = 'always'
+                """
+            }
+        }
+        then {
+            assert process.success
+            assert new groovy.json.JsonSlurper().parse(process.out.json[0] as File).shadow == true
+        }
+    }
+
+    // `chd-curator search` refuses a gene outside the publication gate (exit 2, measured on RXRA
+    // against the test atlas), so a samplesheet naming one must stop here and not at the search.
+    test("a gene the atlas does not publish is refused before any work") {
+        when {
+            process {
+                """
+                input[0] = System.getenv('CHD_ATLAS_ROOT')
+                input[1] = file("\${projectDir}/tests/data/site/fake.yaml")
+                input[2] = ['MMP21', 'RXRA']
+                input[3] = 'auto'
+                """
+            }
+        }
+        then {
+            // the precondition: this test needs RXRA to stay outside the gate. If the pinned atlas ever publishes it, the
+            // process succeeds and this says why, instead of an assertion about an exit status.
+            if (process.success) {
+                assert false, 'RXRA is now published at the pinned atlas: pick another unpublished symbol'
+            }
+            assert process.failed
+            assert process.errorReport.contains('terminated with an error exit status (2)')
+            assert process.errorReport.contains('gene RXRA: not published in the atlas')
+        }
+    }
+
+    // Every openai_compat entry in curator's register is a local llama.cpp model with no base_url, so on route `ask` a site
+    // written by `site-init` stops at TRIAGE_SCREEN after the search. PREFLIGHT refuses it first, naming the fixes.
+    test("route ask with an openai_compat screen that has no base_url is refused, naming the fixes") {
+        when {
+            params {
+                screen_route = 'ask'
+            }
+            process {
+                """
+                input[0] = System.getenv('CHD_ATLAS_ROOT')
+                input[1] = file("\${projectDir}/tests/data/site/screen-no-base-url.yaml")
+                input[2] = ['MMP21']
+                input[3] = 'auto'
+                """
+            }
+        }
+        then {
+            assert process.failed
+            assert process.errorReport.contains('terminated with an error exit status (2)')
+            assert process.errorReport.contains('role triage-screen is an openai_compat entry with no base_url, and --screen_route is ask')
+            assert process.errorReport.contains('add a cluster: section to the site file')
+            assert process.errorReport.contains('--screen_route cluster')
+            assert process.errorReport.contains('--screen_route llama')
+            assert process.errorReport.contains('settings.base_url')
+        }
+    }
+
+    test("route ask with a screen that has a base_url is accepted") {
+        when {
+            params {
+                screen_route = 'ask'
+            }
+            process {
+                """
+                input[0] = System.getenv('CHD_ATLAS_ROOT')
+                input[1] = file("\${projectDir}/tests/data/site/screen-base-url.yaml")
+                input[2] = ['MMP21']
+                input[3] = 'auto'
+                """
+            }
+        }
+        then {
+            assert process.success
+            assert new groovy.json.JsonSlurper().parse(process.out.json[0] as File).roles['triage-screen'].kind == 'openai_compat'
+        }
+    }
+
+    test("route cluster accepts a screen with no base_url: the screen runs as a cluster job, not at the entry's address") {
+        when {
+            params {
+                screen_route = 'cluster'
+            }
+            process {
+                """
+                input[0] = System.getenv('CHD_ATLAS_ROOT')
+                input[1] = file("\${projectDir}/tests/data/site/screen-no-base-url.yaml")
+                input[2] = ['MMP21']
+                input[3] = 'auto'
+                """
+            }
+        }
+        then {
+            assert process.success
+        }
+    }
+}

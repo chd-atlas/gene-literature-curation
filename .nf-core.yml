@@ -8,27 +8,38 @@ lint:
     - assets/sendmail_template.txt
     - docs/CONTRIBUTING.md
     - CODE_OF_CONDUCT.md
-    - assets/nf-core-literature-pipeline_logo_light.png
-    - docs/images/nf-core-literature-pipeline_logo_light.png
-    - docs/images/nf-core-literature-pipeline_logo_dark.png
+    - assets/nf-core-gene-literature-curation_logo_light.png
+    - docs/images/nf-core-gene-literature-curation_logo_light.png
+    - docs/images/nf-core-gene-literature-curation_logo_dark.png
     - .github/ISSUE_TEMPLATE/bug_report.yml
     - .github/PULL_REQUEST_TEMPLATE.md
     - assets/email_template.txt
     - docs/README.md
     - .prettierignore
-    - .prettierignore
+    # "Run nf-test" is dropped from the workflows it listens to: nf-test.yml uploads no pr-comment artifact
+    - .github/workflows/pr-comment.yml
   nextflow_config:
     - manifest.name
     - manifest.homePage
+  # These pipeline tests assert on a package, a summary or the module files, each on its own terms; none snapshots
+  # a versions.yml (the curator's version, which changes with the pin, is written by the workflow into
+  # pipeline_info/curator_version.txt once the start-up checks pass), and network.nf.test is a function test.
+  nf_test_content:
+    - tests/default.nf.test
+    - tests/network.nf.test
+    - tests/pipeline.nf.test
+    - tests/resume.nf.test
   multiqc_config: false
   files_exist:
     - LICENSE
     - assets/multiqc_config.yml
-    - CITATIONS.md
+    # the template's nf-test composite actions: nf-test.yml runs the shards natively and uses neither
+    - .github/actions/nf-test/action.yml
+    - .github/actions/get-shards/action.yml
     - CODE_OF_CONDUCT.md
-    - assets/nf-core-literature-pipeline_logo_light.png
-    - docs/images/nf-core-literature-pipeline_logo_light.png
-    - docs/images/nf-core-literature-pipeline_logo_dark.png
+    - assets/nf-core-gene-literature-curation_logo_light.png
+    - docs/images/nf-core-gene-literature-curation_logo_light.png
+    - docs/images/nf-core-gene-literature-curation_logo_dark.png
     - .github/ISSUE_TEMPLATE/config.yml
     - .github/workflows/awstest.yml
     - .github/workflows/awsfulltest.yml
@@ -40,7 +51,7 @@ lint:
 
 template:
   org: chd-atlas
-  name: literature-pipeline
+  name: gene-literature-curation
   description: Takes a gene from PubMed search to a curation proposal for the CHD
     atlas
   author: chd-atlas
