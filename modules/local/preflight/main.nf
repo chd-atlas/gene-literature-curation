@@ -26,8 +26,7 @@ process PREFLIGHT {
     """
     export PYTHONPATH=${sq(atlas + '/src')}
     export CHD_ATLAS_SRC=${sq(atlas + '/src')}
-    ATLAS_CLI="\${CHD_ATLAS_CLI:-}"
-    [ -n "\$ATLAS_CLI" ] || ATLAS_CLI=${sq(atlas + '/.venv/bin/chd-atlas')}
+    ATLAS_CLI=${sq(atlas + '/.venv/bin/chd-atlas')}
 
     # The interpreter of the environment chd-curator lives in, so the site is read by curator's own loader.
     CURATOR="\$(command -v chd-curator)"

@@ -210,7 +210,7 @@ replaces the samplesheet of step 1.
 2. **Write a site config**, the YAML that says which backend answers each of the five model roles
    (`triage-screen`, `triage-check`, `extract`, `blind-read`, `judge`). Keep it outside every repository and never
    commit it. It names, but never holds, the environment variable of a key (`key_env`). `chd-curator site-init` writes it
-   (see the Quick start), and the run reads it from `~/.config/chd-curator/site.yaml`, or from `$CHD_CURATOR_SITE`, or from
+   (see the Quick start), and the run reads it from `~/.config/chd-curator/site.yaml`, or from
    the file `--site_config` names. See [docs/usage.md](docs/usage.md#the-site-file).
 
 3. **Store the one secret the site's `key_env` names**, as a Nextflow secret, never in a file or a parameter. The
@@ -252,19 +252,19 @@ replaces the samplesheet of step 1.
 5. **Try it first with `-profile test`.** It runs one gene (GATA4) from search to a package, natively, on synthetic data,
    with no network request from any task (the launcher itself may fetch nf-core/configs and the nf-schema plugin unless
    `NXF_OFFLINE` is set and the plugin cached): HTTP is answered from a recorded cassette, and every model role runs on the scripted fake backend of
-   `tests/data/e2e/site/shadow.GATA4.yaml`. It needs `chd-curator` on the `PATH` and `CHD_ATLAS_ROOT` naming an atlas
+   `tests/data/e2e/site/shadow.GATA4.yaml`. It needs `chd-curator` on the `PATH` and `--atlas` naming an atlas
    checkout at the commit `tests/data/e2e/atlas-commit` pins. The site names no key, and a run with no Nextflow secret defined completed normally, so it needs no secret.
    The profile takes no value from your own site file (`--reviewer`, `--outdir` and the cluster values are reset; the file is still parsed): give
-   both flags, so a test run writes only where you say.
+   `--reviewer` and `--outdir`, so a test run writes only where you say.
 
    ```bash
    # from a checkout of this repository (the measured form: 27 tasks, 2 m 5 s)
-   CHD_ATLAS_ROOT=<atlas checkout> nextflow run . -profile test --reviewer "<name>" --outdir <OUTDIR>
+   nextflow run . -profile test --atlas <atlas checkout> --reviewer "<name>" --outdir <OUTDIR>
    ```
 
    The remote form, `nextflow run chd-atlas/gene-literature-curation -r <revision> -profile test ...`, fetches that revision from
    GitHub; it was not run.
-   Without `CHD_ATLAS_ROOT` the run stops at start with `Missing required parameter(s): atlas`.
+   Without `--atlas` the run stops at start with `Missing required parameter(s): atlas`.
 
 What a run leaves for each gene is a proposal package under `<OUTDIR>/<GENE>/` (with `--gene` and no `--outdir`, `<OUTDIR>` is `<results>/<SYMBOL>`). A gene whose every triaged hit is
 excluded (or whose included papers are all already cited) finishes as `nothing to read` instead: its triage decisions are published under `<OUTDIR>/<GENE>/`, and it

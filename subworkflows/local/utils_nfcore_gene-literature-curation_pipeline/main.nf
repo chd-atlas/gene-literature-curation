@@ -67,14 +67,10 @@ workflow PIPELINE_INITIALISATION {
     }
 
     // The run's own start-up refusals, before the schema's: each names the action that fixes it. Not for a help request.
-    // The site file is the one of the configuration (nextflow.config): --site_config, else $CHD_CURATOR_SITE, else curator's
-    // default path, when that file exists.
+    // The site file is the one of the configuration (nextflow.config): --site_config, else curator's default
+    // path, when that file exists.
     if (!help && !help_full) {
         if (!site_config) {
-            def named = System.getenv('CHD_CURATOR_SITE')
-            if (named) {
-                error "CHD_CURATOR_SITE names ${named}, which is not a file: fix the variable (or unset it), run `chd-curator site-init` to write a site file, or pass --site_config <site.yaml>"
-            }
             error "no site file: run `chd-curator site-init` to write one, or pass --site_config <site.yaml>"
         }
         def problem = siteFileProblem(site_config)

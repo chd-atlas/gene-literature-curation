@@ -88,7 +88,7 @@ workflow GENE_LITERATURE_CURATION {
             }
             // after the rows: a claude_code role placed under a non-local executor or a container, or a
             // key that is not a defined secret, stops the run before any gene process (BASE) starts
-            def refusal = checkSite(preflight, modelLabels, nextflow.Global.session.config, 'CHDATLAS_GENE_LITERATURE_CURATION:GENE_LITERATURE_CURATION', { name -> secretDefined(name) }, System.getenv('NXF_EXECUTOR'))
+            def refusal = checkSite(preflight, modelLabels, nextflow.Global.session.config, 'CHDATLAS_GENE_LITERATURE_CURATION:GENE_LITERATURE_CURATION', { name -> secretDefined(name) }, null)
             if (refusal) {
                 throw new nextflow.exception.AbortOperationException(refusal)
             }

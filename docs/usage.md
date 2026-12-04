@@ -93,7 +93,7 @@ for a cluster, how to reach it. `chd-curator site-init` writes it and `chd-curat
 ([Site config](https://github.com/chd-atlas/curator/blob/v0.1.6.11/README.md#site-config)) defines the roles (`use: ENTRY` from
 its register, or a full backend), the other sections and every check, and is not repeated here.
 
-The pipeline reads the file at `--site_config`, else at `$CHD_CURATOR_SITE` (set empty, it means no file), else at
+The pipeline reads the file at `--site_config`, else at
 `~/.config/chd-curator/site.yaml` when that exists, the order `chd-curator` uses. These values become the defaults of the
 parameters beside them, and a flag or `-params-file` value wins over each:
 
@@ -115,8 +115,8 @@ parameters beside them, and a flag or `-params-file` value wins over each:
 The parameter reads a scalar as text (`memory: 200` is "200"), but curator's loader, which `PREFLIGHT` runs, refuses a number
 there: quote it (`memory: "200G"`; `site-init` quotes every string). A file that is not valid YAML, is not a mapping, or has a
 section of the wrong shape is refused at start, naming the file and `chd-curator check-setup --site <that file>`, which says what is
-wrong with it. A `--site_config` that names no file, or one that cannot be read, is refused as such ("does not exist or cannot be read"), and a
-`$CHD_CURATOR_SITE` that names a missing file is refused naming the variable. With no site file and no `--site_config` the run is
+wrong with it. A `--site_config` that names no file, or one that cannot be read, is refused as such ("does not exist or cannot be read"), and
+with no site file and no `--site_config` the run is
 refused, naming `chd-curator site-init`. The roles are read by
 `PREFLIGHT` ([below](#the-site-config-and-its-backends)).
 
@@ -232,7 +232,7 @@ cluster-specific paths or institutional profiles in a parameter file you share.
 
 `--gene <SYMBOL>` or `--input <samplesheet>` (exactly one) has no default. `--outdir`, `--atlas` and `--reviewer` are
 required, and each takes its default from [the site file](#the-site-file) when you do not give it; `--site_config` is that file
-itself (`$CHD_CURATOR_SITE`, else the default path, when it exists). A run
+itself (else the default path, when it exists). A run
 with no value for one of them, because there is no site file and no flag, is refused at start, naming `chd-curator site-init`
 (or, for `--outdir`, `--outdir` itself: a `--input` run has no gene to name its folder after, and a `--gene` run needs the
 file's `results`). The site file's `results` is the folder of all your runs, and with `--gene` the run's `--outdir` is
@@ -264,7 +264,7 @@ command line or in a `-params-file`, never in a `-c` config file.
 | `--input`                 | none: give this or `--gene`                                                                                   | Path to the comma-separated samplesheet: one row per gene.                                                                                                                                                                                                                                                                                   |
 | `--outdir`                | with `--gene`: the site file's `results` + `/<SYMBOL>`; with `--input`: none, give it                         | The output directory. A local directory only: see [Failure records and `--outdir`](#failure-records-and---outdir).                                                                                                                                                                                                                           |
 | `--atlas`                 | the site file's `atlas`                                                                                       | The atlas checkout the pipeline reads (never written). Its code runs from here.                                                                                                                                                                                                                                                              |
-| `--site_config`           | `$CHD_CURATOR_SITE`, else `~/.config/chd-curator/site.yaml`, when that file exists (the site file's own path) | The site config YAML that maps each model role to a backend.                                                                                                                                                                                                                                                                                 |
+| `--site_config`           | `~/.config/chd-curator/site.yaml`, when that file exists (the site file's own path) | The site config YAML that maps each model role to a backend.                                                                                                                                                                                                                                                                                 |
 | `--reviewer`              | the site file's `reviewer`                                                                                    | The name the review page shows as its reviewer.                                                                                                                                                                                                                                                                                              |
 | `--answer_cache`          | `<outdir>/answer-cache`                                                                                       | A directory of validated model answers, reused across runs.                                                                                                                                                                                                                                                                                  |
 | `--max_model_tasks`       | 4                                                                                                             | `maxForks` of each model process: `TRIAGE_SCREEN`, `TRIAGE_CHECK` (twice: its first round and its follow-up are two processes), `EXTRACT`, `BLIND_READ`, `JUDGE`, and `LLAMA_ASK` and `CLUSTER_ASK` when used. Up to that many tasks of each run at once, so up to six times that many model tasks in all: a limit per process, not per run. |
