@@ -49,12 +49,10 @@ class SiteDefaults(unittest.TestCase):
     def tearDown(self):
         self._dir.cleanup()
 
-    def params(self, *flags, site_env="unset"):
+    def params(self, *flags):
         env = dict(os.environ, NXF_OFFLINE="true", NXF_HOME=str(self.d / "nxf-home"),
                    NXF_OPTS=f"-Duser.home={self.home}", NXF_VER=os.environ.get("NXF_VER", "25.10.4"))
-        env.pop("CHD_CURATOR_SITE", None)
-        if site_env != "unset":
-            env["CHD_CURATOR_SITE"] = site_env
+        env.pop("CHD_CURATOR_SITE", None)   # the pipeline no longer reads it: a stray one must change nothing
         done = subprocess.run(["nextflow", "run", "main.nf", *flags], cwd=self.proj, capture_output=True, text=True, env=env)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         # 26.x prints its "Downloading nextflow dependencies" progress on the same line, so the marker is searched, not anchored
@@ -95,25 +93,11 @@ class SiteDefaults(unittest.TestCase):
         # a flag given an empty file's worth of defaults still wins over a populated default file
         self.assertEqual(self.params("--atlas", "/flag-atlas")["atlas"], "/flag-atlas")
 
-    def test_an_empty_CHD_CURATOR_SITE_reads_no_file(self):
-        p = self.params(site_env="")
-        self.assertEqual([p[k] for k in ("site_config", "reviewer", "atlas", "outdir", "cluster_host", "cluster_modules", "cluster_job_hours")], [None] * 7)
-
-    def test_CHD_CURATOR_SITE_names_the_default_file(self):
-        named = self.d / "named.yaml"
-        named.write_text("reviewer: Named\n")
-        p = self.params(site_env=str(named))
-        self.assertEqual((p["site_config"], p["reviewer"]), (str(named), "Named"))
-        # a named file that does not exist is no default: no site_config, nothing read
-        p = self.params(site_env=str(self.d / "absent.yaml"))
-        self.assertEqual((p["site_config"], p["reviewer"]), (None, None))
-
     def test_the_screen_route_follows_the_site_unless_a_flag_gives_it(self):
         # a site with a cluster: section runs the screen as a cluster job; any other asks the entry's own server
         self.assertEqual(self.params()["screen_route"], "cluster")
         (self.home / ".config" / "chd-curator" / "site.yaml").write_text("reviewer: R\nroles:\n  triage-screen: {use: x}\n")
         self.assertEqual(self.params()["screen_route"], "ask")
-        self.assertEqual(self.params(site_env="")["screen_route"], "ask")
         (self.home / ".config" / "chd-curator" / "site.yaml").write_text(SITE)
         self.assertEqual(self.params("--screen_route", "ask")["screen_route"], "ask")
         self.assertEqual(self.params("--screen_route", "llama")["screen_route"], "llama")

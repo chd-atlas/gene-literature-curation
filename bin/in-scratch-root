@@ -36,7 +36,7 @@ done
 [ "$#" -gt 0 ] || { echo "in-scratch-root: no command after --" >&2; exit 2; }
 
 export PYTHONPATH="$atlas/src" CHD_ATLAS_SRC="$atlas/src"
-export CHD_ATLAS_CLI="${CHD_ATLAS_CLI:-$atlas/.venv/bin/chd-atlas}"
+export CHD_ATLAS_CLI="$atlas/.venv/bin/chd-atlas"
 if [ -n "$network" ]; then unset NCBI_API_KEY CHD_CURATOR_HTTP_RECORD; fi
 if [ -n "$cassette" ]; then export CHD_CURATOR_HTTP_CASSETTE="$cassette"; fi
 
