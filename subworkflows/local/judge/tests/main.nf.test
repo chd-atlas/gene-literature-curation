@@ -31,7 +31,7 @@ nextflow_workflow {
         assert asked.exitValue() == 0
         new File(dir, 'rows').mkdirs()
         new File(dir, 'judge-requests.jsonl').readLines().findAll { it.trim() }.eachWithIndex { line, i -> new File(dir, String.format('rows/row-%03d.jsonl', i)).text = line + '\n' }
-        def meta = "[gene: '${GENE}', typed: '${GENE}', mode: 'new', fields: null, start_at: 'search', run_id: '${spec.run}', shadow: true, base: 'b', key_env: [:]]"
+        def meta = "[gene: '${GENE}', typed: '${GENE}', mode: 'new', fields: null, start_at: 'search', run_id: '${spec.run}', shadow: true, base: 'b', key_env: ['extract': 'TEST_KEY_EXTRACT', 'blind-read': 'TEST_KEY_BLIND_READ', 'judge': 'TEST_KEY_JUDGE']]"
         when {
             workflow {
                 """
@@ -61,6 +61,11 @@ nextflow_workflow {
             assert new File(state, 'curation/literature/GATA4.yaml').length() > 0
             // every judge's answers file, with its role
             assert workflow.out.answers*.getAt(1) == ['judge', 'judge']
+            // each judge, under the name it runs as in the pipeline, is given the judge's key and no other
+            workflow.out.answers.each { row ->
+                def run = new File(new File(row[2].toString()).canonicalFile.parentFile, '.command.run').text
+                assert (run =~ /TEST_KEY_[A-Z_]+/).collect { it }.unique() == [ 'TEST_KEY_JUDGE' ]
+            }
         }
     }
 

@@ -63,6 +63,24 @@ nextflow_function {
         }
     }
 
+    test("executorOf: a space after the ! of a selector is ignored (measured on Nextflow 25.10.4)") {
+        function "executorOf"
+        when {
+            function {
+                """
+                input[0] = ['EXTRACT']
+                input[1] = ['tier_capable']
+                input[2] = [executor: 'slurm', 'withLabel:! tier_capable': [executor: 'local']]
+                input[3] = null
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'slurm'
+        }
+    }
+
     test("executorOf: a ! name selector reaches a process through its qualified name, which is tried after the simple one") {
         function "executorOf"
         when {

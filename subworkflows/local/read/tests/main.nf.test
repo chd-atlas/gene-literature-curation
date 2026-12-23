@@ -26,7 +26,7 @@ nextflow_workflow {
         when {
             workflow {
                 """
-                input[0] = channel.of([[gene: 'GATA4', typed: 'GATA4', mode: 'new', fields: null, start_at: 'search', run_id: '${spec.run}', shadow: true, base: 'b', key_env: [:]], file('${work}/state')])
+                input[0] = channel.of([[gene: 'GATA4', typed: 'GATA4', mode: 'new', fields: null, start_at: 'search', run_id: '${spec.run}', shadow: true, base: 'b', key_env: ['extract': 'TEST_KEY_EXTRACT', 'blind-read': 'TEST_KEY_BLIND_READ', 'judge': 'TEST_KEY_JUDGE']], file('${work}/state')])
                 input[1] = '${atlas}'
                 input[2] = file('${projectDir}/tests/data/e2e/site/shadow.GATA4.yaml')
                 input[3] = '${dir}/cache'
@@ -51,6 +51,11 @@ nextflow_workflow {
             assert new File(state, "local/literature/runs/GATA4/${spec.run}/merge.json").isFile()
             // every answers file, with its role, for the package: n of each reader
             assert workflow.out.answers*.getAt(1).sort() == ((['extract'] * n) + (['blind-read'] * n)).sort()
+            // each reader, under the name it runs as in the pipeline, is given its own role's key and no other
+            workflow.out.answers.each { row ->
+                def run = new File(new File(row[2].toString()).canonicalFile.parentFile, '.command.run').text
+                assert (run =~ /TEST_KEY_[A-Z_]+/).collect { it }.unique() == [ row[1] == 'extract' ? 'TEST_KEY_EXTRACT' : 'TEST_KEY_BLIND_READ' ]
+            }
         }
     }
 
