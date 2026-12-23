@@ -1,9 +1,8 @@
 //
-// TRIAGE: from a gene to its hits decided. SEARCH, TRIAGE_REQUESTS, the screen (a route per site), the
+// TRIAGE: from a gene to its hits decided. SEARCH (which writes the triage requests), the screen (a route per site), the
 // combine, the check, a follow-up check when the combine still owes one, and APPLY.
 //
 include { SEARCH                                                              } from '../../../modules/local/search'
-include { TRIAGE_REQUESTS                                                     } from '../../../modules/local/triage_requests'
 include { TRIAGE_COMBINE; TRIAGE_COMBINE as TRIAGE_COMBINE_CHECKED
           TRIAGE_COMBINE as TRIAGE_COMBINE_FOLLOWED_UP                        } from '../../../modules/local/triage_combine'
 include { TRIAGE_APPLY                                                        } from '../../../modules/local/triage_apply'
@@ -22,11 +21,10 @@ workflow TRIAGE {
 
     main:
     SEARCH(ch_in, atlas)
-    TRIAGE_REQUESTS(SEARCH.out.state, atlas)
 
     // A gene with no pending hit never reaches a model step: its (empty) requests file goes straight to the
     // combine, which writes a decisions file with nothing in it, and APPLY applies nothing.
-    def requests = TRIAGE_REQUESTS.out.requests.branch { _meta, f ->
+    def requests = SEARCH.out.requests.branch { _meta, f ->
         pending: f.size() > 0
         none: true
     }

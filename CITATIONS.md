@@ -20,7 +20,7 @@ A service is listed only if a process of this pipeline runs a `chd-curator` comm
 by processes labelled `network`.
 
 - [PubMed E-utilities](https://www.ncbi.nlm.nih.gov/books/NBK25497/) (NCBI): the search, the records of the hits, and the
-  titles and identifiers of cited papers. Called by `SEARCH`, `TRIAGE_REQUESTS`, `TEXTS` and `MERGE`.
+  titles and identifiers of cited papers. Called by `SEARCH`, `TEXTS` and `MERGE`.
   NCBI's policies page requests that any subsequent use of NLM's public-domain information give NLM appropriate
   acknowledgment (<https://www.ncbi.nlm.nih.gov/home/about/policies/>); it names no citation for the E-utilities.
 

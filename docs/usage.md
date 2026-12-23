@@ -58,7 +58,7 @@ The samplesheet takes only the columns in this table: any other column is refuse
 gene); an `--input` path that does not match `^\S+\.csv$` (no space, ending in `.csv`); a Nextflow secrets store that cannot be
 read; a model-process executor the check cannot decide (see [An EBI gateway example](#an-ebi-gateway-example), where the placement refusal is described), and
 Nextflow's own refusal of a dynamic executor. One refusal is not at start: `LLAMA_ASK` exits 2 without `--local_model_file`,
-at the task, after `SEARCH` and `TRIAGE_REQUESTS`. At launch, a warning (not a refusal) says "could not read the atlas HEAD with
+at the task, after `SEARCH`. At launch, a warning (not a refusal) says "could not read the atlas HEAD with
 git" when the launch host cannot read the atlas's commit; `base.json` then carries a null commit unless the curator image has git.
 
 **Why a state must have the atlas's base, and what that allows.** Every scratch root of a `start_at: batch` gene takes the state's
@@ -598,15 +598,15 @@ every other status `infrastructure`), **not the cause**:
   recorded with `kind` `infrastructure` (the cluster, ssh, the job, the model server or a service the task calls failed,
   which says nothing about the gene). Two sources: curator's own status for an outage, and the pipeline's own mapping.
   Curator v0.1.3 exits 75 (read from its README and code at v0.1.2, and for `ask` from its `--help` at v0.1.3; measured for `SEARCH` only: see below) when PubMed is
-  unreachable or answers HTTP 429 or 5xx in `search` (`SEARCH`), `texts` (`TEXTS`, its PubMed step), `merge` (`MERGE`, when it adds a
-  Publication), `triage-requests` (`TRIAGE_REQUESTS`) and `abstracts` and `add-publication` (which the pipeline does not run);
+  unreachable or answers HTTP 429 or 5xx in `search` and `triage-requests` (`SEARCH`), `texts` (`TEXTS`, its PubMed step), `merge` (`MERGE`, when it adds a
+  Publication) and `abstracts` and `add-publication` (which the pipeline does not run);
   when VariantValidator is unreachable or answers HTTP 429 or 5xx in `normalise` (`PLACE`); and in `ask`, when `--allow-errors` is not
   given (`EXTRACT`, `BLIND_READ` and `JUDGE`) and every error row is an exhausted transient error (a backend unreachable, HTTP 429
   or 5xx, a `claude_code` call timing out or reporting an API error of 429, 5xx or a failed connection), or when the
   preflight's `claude --version` times out (with or without `--allow-errors`). One error row that is not transient makes it exit 1. The pipeline maps
   `CLUSTER_ASK`'s ssh, rsync, sbatch and job-state failures, and `LLAMA_ASK`'s exit 1 from `serve-and-ask.sh`, to 75 (below);
   a 75 that curator itself exits stays 75 in both: `LLAMA_ASK` maps only an exit 1 of `serve-and-ask.sh` to 75 and leaves other statuses as they are (measured with a curator double that exits 75), and `CLUSTER_ASK` maps a job that ends `FAILED` with any exit code but `2:` to 75, which includes a job whose own exit code is `75:0` (measured with a fake `sacct` reporting 75:0). Measured by `tests/pipeline.nf.test`: with GATA4's search answered by HTTP 503 from a copy of the test cassette, `SEARCH`
-  exits 75, `genes.tsv` lists GATA4 as `failed` at `SEARCH` with `kind` `infrastructure` and exit 75, `TRIAGE_REQUESTS`, `TRIAGE_APPLY` and `TEXTS` do not run, and
+  exits 75, `genes.tsv` lists GATA4 as `failed` at `SEARCH` with `kind` `infrastructure` and exit 75, `TRIAGE_APPLY` and `TEXTS` do not run, and
   the run exits 1 (the test asserts each); the same test failed at curator 3e9c7b9 (`SEARCH` exit 1, `content`).
   Every exit other than 1 and 75 that is not retried stops the run.
 - **Exit 2 stops the whole run**, whatever its cause, with the one exception below, and is recorded `infrastructure`. Curator
@@ -618,7 +618,7 @@ every other status `infrastructure`), **not the cause**:
   fails stops the run, unless it exits 1 or 75 (the gene is dropped). Any other exit stops the run. Measured by
   `tests/pipeline.nf.test`: a `REPORT` task that exits 143 once (a `chd-curator` double refuses its first call) is resubmitted
   once, the second attempt completes, the gene is `packaged` and `failed_tasks.tsv` records nothing; and a task that exits 2
-  (`COMPARE`, for one gene of two) stops the whole run, is recorded `infrastructure`, and a gene still in progress when the stop arrives is not packaged (not a matter of timing: `PACKAGE` takes every gene's answers grouped, so no gene is packaged while another has a model task unfinished; see below). A
+  (`MERGE`, for one gene of two) stops the whole run, is recorded `infrastructure`, and a gene still in progress when the stop arrives is not packaged (not a matter of timing: `PACKAGE` takes every gene's answers grouped, so no gene is packaged while another has a model task unfinished; see below). A
   retry that itself fails is **not measured** (read from the code); `CLUSTER_ASK`'s cancel test exits 143 under a test-only
   `terminate`, so it does not go through this strategy.
 - **A task that outlives its `time` stops the run.** On the local executor Nextflow kills it; the kill has no exit status
@@ -665,7 +665,7 @@ The cause is in the task's work folder, whose path `genes.tsv` gives: read its `
   2 from `BATCH` still stops the run.
 
 **No package appears until the run's last model task has finished.** `PACKAGE` takes each gene's model answers grouped across
-genes in one step (`subworkflows/local/finish/main.nf`), so it starts only when no gene has a model task left. By that code (measured for one case: `tests/pipeline.nf.test` stops the run at one gene's `COMPARE` exit 2 and asserts neither gene has a `package.json`; the Ctrl-C case is read, not measured): a stop before then (one gene's exit 2, a Ctrl-C) publishes no package for any gene, `genes.tsv` lists the genes
+genes in one step (`subworkflows/local/finish/main.nf`), so it starts only when no gene has a model task left. By that code (measured for one case: `tests/pipeline.nf.test` stops the run at one gene's `MERGE` exit 2 and asserts neither gene has a `package.json`; the Ctrl-C case is read, not measured): a stop before then (one gene's exit 2, a Ctrl-C) publishes no package for any gene, `genes.tsv` lists the genes
 that had finished as `failed` with kind `infrastructure`, and only `-resume` recovers them. A `-resume` first moves each gene's
 earlier folder in `--outdir` aside, to `<outdir>/superseded/<start>/<GENE>/` (see [What `--outdir` already
 holds](#what---outdir-already-holds)).
@@ -685,7 +685,7 @@ after that deletion, the `--outdir` refusal included, has therefore already dele
 cost of deleting them first. A run refused because a path, or its launch folder, lies inside `--atlas` is refused before
 the deletion and keeps them (tests plant both files for an `--outdir` inside the atlas, and `genes.tsv` alone for a
 launch folder inside it). `--help` deletes nothing.
-Tests cover a stop during `REPORT` (exit 2) with two packaged genes and a stop at one gene's `COMPARE` (exit 2, `tests/pipeline.nf.test`); the other stop cases above are not covered by a test.
+Tests cover a stop during `REPORT` (exit 2) with two packaged genes and a stop at one gene's `MERGE` (exit 2, `tests/pipeline.nf.test`); the other stop cases above are not covered by a test.
 
 ### Exit status
 

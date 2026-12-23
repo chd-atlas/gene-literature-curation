@@ -21,7 +21,7 @@ nextflow_pipeline {
                 input           = sheet.toString()
                 atlas           = System.getenv('CHD_ATLAS_ROOT')
                 site_config     = "${projectDir}/tests/data/e2e/site/shadow.GATA4.yaml"
-                reviewer        = "Synthetic O'Brien Reviewer"   // an apostrophe: PAGE must quote the name for the shell
+                reviewer        = "Synthetic O'Brien Reviewer"   // an apostrophe: CHECKS must quote the name for the shell
                 run_id          = 'r1'
                 run_on          = '2026-01-15'
                 batch_budget_kb = 1
@@ -39,7 +39,7 @@ nextflow_pipeline {
             assert of('TRIAGE_APPLY').size() == 1 && of('TEXTS').size() == 1 && of('BATCH').size() == 1
             assert of('EXTRACT').size() == spec.batches.size() && of('BLIND_READ').size() == spec.batches.size()
             assert of('JUDGE').size() == spec.judges.size()
-            ['MERGE', 'COMPARE', 'ASSEMBLE', 'PLACE', 'CHECKS', 'PAGE', 'PACKAGE', 'REPORT'].each { p -> assert of(p).size() == 1, p }
+            ['MERGE', 'ASSEMBLE', 'PLACE', 'CHECKS', 'PACKAGE', 'REPORT'].each { p -> assert of(p).size() == 1, p }
             // TRIAGE hands READ its state: TEXTS starts after TRIAGE_APPLY, and reads exactly the papers triage included
             assert of('TEXTS')[0].submit > of('TRIAGE_APPLY')[0].submit
             def gene = new File("$outputDir/GATA4")
@@ -52,7 +52,7 @@ nextflow_pipeline {
             spec.pmids.each { p -> assert literature.contains("PMID:${p}") }
             // what is published: the package, the report, BASE's file and the triage record, and no intermediate state
             assert gene.list().sort() == ['base.json', 'package.json', 'proposal', 'report.json', 'report.md', 'review.html', 'run', 'texts', 'triage']
-            // the reviewer's name reached the page whole (it has an apostrophe, which unquoted would end PAGE's shell string)
+            // the reviewer's name reached the page whole (it has an apostrophe, which unquoted would end CHECKS's shell string)
             assert new File(gene, 'review.html').text.contains("Brien Reviewer")
             // the triage record, which no package carries: the requests, the screen's answers, the check's answers and what the
             // combine decided in each round. The fake backend holds a synthetic `reference` entry in curator's register, so
@@ -232,7 +232,7 @@ nextflow_pipeline {
             // the failed extract never reached MERGE: one MERGE in the run, and it is GATA4's
             def names = new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> l.split('\t', -1)[3] }
             assert names.count { it.contains(':MERGE (') } == 1 && names.any { it.contains(':MERGE (GATA4)') }
-            assert !names.any { it.contains('(NKX2-5') && (it.contains(':MERGE (') || it.contains(':COMPARE (') || it.contains(':PACKAGE (')) }
+            assert !names.any { it.contains('(NKX2-5') && (it.contains(':MERGE (') || it.contains(':PACKAGE (')) }
             assert spec.batches.size() == 3
         }
     }
@@ -313,7 +313,7 @@ nextflow_pipeline {
             def ran = rows.collect { it.name.replaceAll(/ \(.*/, '').tokenize(':')[-1] }
             // it was searched, triaged and given to TEXTS and BATCH; nothing after BATCH started
             ['PREFLIGHT', 'BASE', 'SEARCH', 'TRIAGE_APPLY', 'TEXTS', 'BATCH'].each { p -> assert ran.count(p) == 1, p }
-            ['EXTRACT', 'BLIND_READ', 'MERGE', 'COMPARE', 'JUDGE', 'ASSEMBLE', 'PLACE', 'CHECKS', 'PAGE', 'PACKAGE', 'REPORT'].each { p -> assert !(p in ran), p }
+            ['EXTRACT', 'BLIND_READ', 'MERGE', 'JUDGE', 'ASSEMBLE', 'PLACE', 'CHECKS', 'PACKAGE', 'REPORT'].each { p -> assert !(p in ran), p }
             // the summary names the outcome, and the failure log is empty
             assert new File("$outputDir/pipeline_info/genes.tsv").readLines()*.split('\t', -1)*.toList() == [
                 ['gene', 'status', 'process', 'kind', 'exit', 'work_dir'], ['NKX2-5', 'nothing to read', 'BATCH', '-', '-', '-']]
@@ -504,8 +504,8 @@ nextflow_pipeline {
         }
     }
 
-    // And a task that exits 2 through the same strategy stops the whole run, not only its own gene: NKX2-5's COMPARE exits 2 (the
-    // double's rule), recorded as infrastructure, and GATA4 never gets a package. That does not rest on timing: FINISH groups every
+    // And a task that exits 2 through the same strategy stops the whole run, not only its own gene: NKX2-5's MERGE exits 2 (the
+    // double's rule for its compare command), recorded as infrastructure, and GATA4 never gets a package. That does not rest on timing: FINISH groups every
     // gene's answers with `groupTuple()` and no size (subworkflows/local/finish/main.nf), which emits only once its input channel has
     // completed, so no gene is packaged while another gene's model task is unfinished, and a stop ends the run before then. With
     // exit 2 ignored like exits 1 and 75 (measured: the mutant in conf/base.config) NKX2-5 would be dropped, the channel would
@@ -536,7 +536,7 @@ nextflow_pipeline {
         then {
             assert workflow.failed
             def failed = new File("$outputDir/pipeline_info/failed_tasks.tsv").readLines().findAll { it.trim() }.collect { it.split('\t', -1).toList() }
-            assert failed.collect { it[0..3] } == [['NKX2-5', 'COMPARE', '2', 'infrastructure']]
+            assert failed.collect { it[0..3] } == [['NKX2-5', 'MERGE', '2', 'infrastructure']]
             assert !new File("$outputDir/GATA4/package.json").exists() && !new File("$outputDir/NKX2-5/package.json").exists()
         }
     }
@@ -544,7 +544,7 @@ nextflow_pipeline {
     // A PubMed outage is infrastructure, not content (curator v0.1.2 exits 75 for it; v0.1.1 exited 1 and the gene read `content`).
     // The recorded answer to GATA4's search is replaced by HTTP 503 in a copy of the cassette (the cassette serves any status of 400
     // or above as an HTTPError; curator reads a 503 as PubMed unavailable, a 400 would be a PubMedError and exit 1): SEARCH exits 75, the gene is dropped with `kind`
-    // `infrastructure`, TRIAGE_REQUESTS, TRIAGE_APPLY and TEXTS do not run, and the run exits 1 because its gene failed.
+    // `infrastructure`, TRIAGE_APPLY and TEXTS do not run, and the run exits 1 because its gene failed.
     test("a PubMed outage (HTTP 503) makes SEARCH exit 75 and genes.tsv reads infrastructure") {
         tag "pubmed-503"
         when {
@@ -575,12 +575,50 @@ nextflow_pipeline {
             def rows = new File("$outputDir/pipeline_info/genes.tsv").readLines()*.split('\t', -1)*.toList()
             assert rows.drop(1).collect { it[0..4] } == [['GATA4', 'failed', 'SEARCH', 'infrastructure', '75']]
             def ran = new File("${metaDir}/trace.csv").readLines().drop(1).collect { it.split('\t', -1)[3].replaceAll(/ \(.*/, '').tokenize(':')[-1] }
-            assert ran.contains('SEARCH') && !ran.contains('TRIAGE_REQUESTS') && !ran.contains('TEXTS') && !ran.contains('TRIAGE_APPLY')
+            assert ran.contains('SEARCH') && !ran.contains('TEXTS') && !ran.contains('TRIAGE_APPLY')
             assert !new File("$outputDir/GATA4/package.json").exists()
         }
     }
 
-    // One gene has nothing to read and the other fails (its COMPARE exits 1, the double's rule): the run exits 1, and the count is of
+    // The same outage in SEARCH's second command: the search is answered, and PubMed's records of its 18 hits are not.
+    test("a PubMed outage (HTTP 503) after the search itself, in the triage requests, makes SEARCH exit 75 too") {
+        tag "pubmed-503-records"
+        when {
+            def cassette = new File("$outputDir/cassette-503"); cassette.mkdirs()
+            new File("${projectDir}/tests/data/e2e/cassette").listFiles().each { java.nio.file.Files.copy(it.toPath(), new File(cassette, it.name).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING) }
+            def records = cassette.listFiles().findAll { it.name.endsWith('.json') && it.text.contains('efetch.fcgi') && it.text.contains('92000007%2C92000008') }
+            assert records.size() == 1
+            def meta = new groovy.json.JsonSlurper().parseText(records[0].text)
+            meta.status = 503; meta.reason = 'Service Unavailable'
+            records[0].text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(meta))
+            def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene\nGATA4\n"
+            params {
+                input           = sheet.toString()
+                atlas           = System.getenv('CHD_ATLAS_ROOT')
+                site_config     = "${projectDir}/tests/data/e2e/site/shadow.GATA4.yaml"
+                reviewer        = 'Synthetic Test Reviewer'
+                run_id          = 'r1'
+                run_on          = '2026-01-15'
+                batch_budget_kb = 1
+                http_cassette   = cassette.toString()
+                outdir          = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.failed && workflow.exitStatus == 1
+            def failed = new File("$outputDir/pipeline_info/failed_tasks.tsv").readLines().findAll { it.trim() }.collect { it.split('\t', -1).toList() }
+            assert failed.collect { it[0..3] } == [['GATA4', 'SEARCH', '75', 'infrastructure']]
+            // the search was answered: the outage is in the command after it
+            assert new File(failed[0][4], '.command.log').text.contains('GATA4: search 1 found 18 hit(s)')
+            def rows = new File("$outputDir/pipeline_info/genes.tsv").readLines()*.split('\t', -1)*.toList()
+            assert rows.drop(1).collect { it[0..4] } == [['GATA4', 'failed', 'SEARCH', 'infrastructure', '75']]
+            def ran = new File("${metaDir}/trace.csv").readLines().drop(1).collect { it.split('\t', -1)[3].replaceAll(/ \(.*/, '').tokenize(':')[-1] }
+            assert ran.contains('SEARCH') && !ran.contains('TEXTS') && !ran.contains('TRIAGE_APPLY')
+            assert !new File("$outputDir/GATA4/package.json").exists()
+        }
+    }
+
+    // One gene has nothing to read and the other fails (its MERGE exits 1, the double's rule for its compare command): the run exits 1, and the count is of
     // the genes that failed out of the sheet, so the nothing-to-read gene is neither in the numerator nor taken out of the denominator.
     test("a gene with nothing to read beside a failed gene: the run exits 1 and counts 1 of 2 failed") {
         config "./curator-double.config"
@@ -607,10 +645,10 @@ nextflow_pipeline {
         then {
             assert workflow.failed && workflow.exitStatus == 1
             def said = (workflow.stdout + workflow.stderr).join('\n')
-            assert said.contains("1 of 2 gene(s) failed: GATA4 (COMPARE, content) -- see ${outputDir}/pipeline_info/genes.tsv")
+            assert said.contains("1 of 2 gene(s) failed: GATA4 (MERGE, content) -- see ${outputDir}/pipeline_info/genes.tsv")
             def summary = new File("$outputDir/pipeline_info/genes.tsv").readLines().drop(1).collect { it.split('\t', -1).toList() }.sort { it[0] }
-            assert summary.collect { it[0..3] } == [['GATA4', 'failed', 'COMPARE', 'content'], ['NKX2-5', 'nothing to read', 'BATCH', '-']]
-            assert new File("${metaDir}/nextflow.log").text.contains('genes failed: GATA4 (COMPARE, content) -- see ')
+            assert summary.collect { it[0..3] } == [['GATA4', 'failed', 'MERGE', 'content'], ['NKX2-5', 'nothing to read', 'BATCH', '-']]
+            assert new File("${metaDir}/nextflow.log").text.contains('genes failed: GATA4 (MERGE, content) -- see ')
         }
     }
 

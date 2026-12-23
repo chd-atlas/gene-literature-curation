@@ -1,12 +1,11 @@
 //
 // READ: from a gene's triaged papers to the judges' manifests. TEXTS, BATCH, then per batch EXTRACT and
-// BLIND_READ side by side, MERGE once per gene on every state, and COMPARE.
+// BLIND_READ side by side, and MERGE once per gene on every state, which also compares the two readings.
 //
-include { TEXTS   } from '../../../modules/local/texts'
-include { BATCH   } from '../../../modules/local/batch'
+include { TEXTS } from '../../../modules/local/texts'
+include { BATCH } from '../../../modules/local/batch'
 include { ASK_BATCH as EXTRACT; ASK_BATCH as BLIND_READ } from '../../../modules/local/ask_batch'
-include { MERGE   } from '../../../modules/local/merge'
-include { COMPARE } from '../../../modules/local/compare'
+include { MERGE } from '../../../modules/local/merge'
 
 workflow READ {
 
@@ -44,13 +43,12 @@ workflow READ {
         .groupTuple(remainder: false)
         .map { _key, metas, states -> [ metas[0], states.sort { x -> x.toString() } ] }
     MERGE(ch_merge, atlas)
-    COMPARE(MERGE.out.state, atlas)
 
     emit:
     nothing        = BATCH.out.nothing                  // channel: [ meta, files ] of a gene with no paper to read: it goes no further
-    state          = COMPARE.out.state                  // channel: [ meta, state ] after the comparison
-    judge_requests = COMPARE.out.judge_requests         // channel: [ meta, requests ], empty when nothing is to be judged
-    judge_rows     = COMPARE.out.judge_rows             // channel: [ meta, folder ] holding each of those rows as a file
+    state          = MERGE.out.state                    // channel: [ meta, state ] after the comparison
+    judge_requests = MERGE.out.judge_requests           // channel: [ meta, requests ], empty when nothing is to be judged
+    judge_rows     = MERGE.out.judge_rows               // channel: [ meta, folder ] holding each of those rows as a file
     answers        = EXTRACT.out.answers.map { meta, f -> [ meta, 'extract', f ] }
         .mix(BLIND_READ.out.answers.map { meta, f -> [ meta, 'blind-read', f ] })               // channel: [ meta, role, answers ]
 }

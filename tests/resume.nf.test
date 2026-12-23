@@ -131,7 +131,7 @@ nextflow_pipeline {
 
     // A resume reuses cached tasks that an earlier curator ran. The record of that curator is pipeline_info/curator_version.txt
     // in --outdir. Run 2 resumes run 1 into a new --outdir, which holds no record, so nothing says which curator ran the tasks
-    // it would reuse (before this refusal, such a resume reused run 1's cached SEARCH and TRIAGE_REQUESTS: measured on 25.10.4):
+    // it would reuse (before this refusal, such a resume reused run 1's cached SEARCH: measured on 25.10.4):
     // it is refused, and writes no record there. Then run 1's record is overwritten with another version, as if
     // the curator had been upgraded between the runs, and run 3 is refused for that. Each refusal comes before checkOutdir
     // would move the gene's folder aside, and run 1's record is left as run 1 wrote it until the test overwrites it.
