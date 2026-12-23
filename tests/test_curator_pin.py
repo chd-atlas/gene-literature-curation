@@ -59,7 +59,6 @@ class CuratorPinTest(unittest.TestCase):
     # (a module without it runs the user's own curator; mutation F14 removed CLUSTER_ASK's and every test passed).
     CONDA_LINE = 'conda "${moduleDir}/../../../assets/curator-environment.yml"'
     CONDA_EXEMPT = {
-        "llama_ask": "runs the curator-llama image (llama.cpp's server), which has no conda environment",
         "run_status": "only prints the failed genes' message: it runs no curator and no container",
     }
 

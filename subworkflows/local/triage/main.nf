@@ -7,7 +7,6 @@ include { TRIAGE_COMBINE; TRIAGE_COMBINE as TRIAGE_COMBINE_CHECKED
           TRIAGE_COMBINE as TRIAGE_COMBINE_FOLLOWED_UP                        } from '../../../modules/local/triage_combine'
 include { TRIAGE_APPLY                                                        } from '../../../modules/local/triage_apply'
 include { SCREEN_ASK                                                          } from '../screen_ask'
-include { SCREEN_LLAMA                                                        } from '../screen_llama'
 include { SCREEN_CLUSTER                                                      } from '../screen_cluster'
 include { CHECK_ROUND as CHECK_FIRST; CHECK_ROUND as CHECK_FOLLOWUP           } from '../check_round'
 
@@ -30,13 +29,8 @@ workflow TRIAGE {
     }
 
     def ch_screen
-    def ch_usage = channel.empty()   // [ meta, sidecar ]: only a local route writes one
-    if (params.screen_route == 'llama') {
-        SCREEN_LLAMA(requests.pending, atlas, site_config, answer_cache)
-        ch_screen = SCREEN_LLAMA.out.answers
-        ch_usage  = SCREEN_LLAMA.out.local_usage
-    }
-    else if (params.screen_route == 'cluster') {
+    def ch_usage = channel.empty()   // [ meta, sidecar ]: only the cluster route writes one
+    if (params.screen_route == 'cluster') {
         SCREEN_CLUSTER(requests.pending, atlas, site_config, answer_cache)
         ch_screen = SCREEN_CLUSTER.out.answers
         ch_usage  = SCREEN_CLUSTER.out.local_usage
@@ -84,7 +78,7 @@ workflow TRIAGE {
     TRIAGE_APPLY(SEARCH.out.state.join(ch_decisions), atlas)
 
     emit:
-    local_usage = ch_usage                          // channel: [ meta, sidecar ] of a local screen; empty on the ask route
+    local_usage = ch_usage                          // channel: [ meta, sidecar ] of a cluster screen; empty on the ask route
     state     = TRIAGE_APPLY.out.state                  // channel: [ meta, state ] after the decisions are applied
     decisions = ch_decisions                            // channel: [ meta, decisions.json ], the file APPLY read
     answers   = ch_screen.map { meta, f -> [ meta, 'triage-screen', f ] }

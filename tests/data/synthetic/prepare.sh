@@ -5,7 +5,7 @@
 #   <dest>/judge-state                                    (build_judge_state.sh: merged and compared)
 # Usage: prepare.sh <atlas> <dest> [replay]   (chd-curator on PATH; nothing is written in the atlas)
 # With `replay` only site.yaml, replay/ and requests/ are made, which is all a test reads that takes no state
-# (the triage screen and check, LLAMA_ASK): the two state builds are skipped.
+# (the triage screen and check): the two state builds are skipped.
 set -euo pipefail
 atlas="$1"; dest="$2"; mode="${3:-}"
 here="$(cd "$(dirname "$0")" && pwd)"

@@ -66,7 +66,7 @@ process PREFLIGHT {
     if [ '${params.screen_route}' = ask ]; then
         SCREEN_NO_URL="\$("\$PY" -c 'import sys; from pathlib import Path; from chd_curator.site import load_site; b = load_site(Path(sys.argv[1])).roles.get("triage-screen"); print(b is not None and b.kind == "openai_compat" and not b.settings.get("base_url"))' ${sq(site_config)})" || exit 2
         if [ "\$SCREEN_NO_URL" = True ]; then
-            echo "role triage-screen is an openai_compat entry with no base_url, and --screen_route is ask: nothing answers it, so the run would stop at TRIAGE_SCREEN after the search. Fix one of: add a cluster: section to the site file (the screen then runs as a cluster job) or pass --screen_route cluster; pass --screen_route llama; or give the role settings.base_url, the address of a server that is running" >&2
+            echo "role triage-screen is an openai_compat entry with no base_url, and --screen_route is ask: nothing answers it, so the run would stop at TRIAGE_SCREEN after the search. Fix one of: add a cluster: section to the site file (the screen then runs as a cluster job) or pass --screen_route cluster; or give the role settings.base_url, the address of a server that is running" >&2
             exit 2
         fi
     fi

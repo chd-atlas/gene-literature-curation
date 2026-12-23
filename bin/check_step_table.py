@@ -10,7 +10,7 @@ named `Process`, `Tier`, `Tier label` and `network` are compared, per process, w
     processes carry) and `network`; `-` in the table means none, several are written side by side;
   * `network`: `yes` in the table when the process carries the `network` label, `no` otherwise;
   * the class of the `Tier` cell, derived from the labels: `tier_capable` gives `Capable model`;
-    `tier_local`, `local_model_big` and `cluster_ssh` give `Local model`; the `network` label with
+    `tier_local` and `cluster_ssh` give `Local model`; the `network` label with
     no tier label gives a cell that starts with `Code + fetch` (the parenthesis after it, naming the
     services, is prose and is not checked); no tier label and no network gives `Code`.
 
@@ -33,7 +33,7 @@ from pathlib import Path
 
 START, END = "<!-- steps:start -->", "<!-- steps:end -->"
 RESOURCE_LABEL, NETWORK_LABEL = "process_single", "network"
-CAPABLE_LABELS, LOCAL_LABELS = ("tier_capable",), ("tier_local", "local_model_big", "cluster_ssh")
+CAPABLE_LABELS, LOCAL_LABELS = ("tier_capable",), ("tier_local", "cluster_ssh")
 
 
 class Unreadable(Exception):

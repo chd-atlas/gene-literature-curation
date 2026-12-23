@@ -118,7 +118,6 @@ nextflow_process {
             assert process.errorReport.contains('role triage-screen is an openai_compat entry with no base_url, and --screen_route is ask')
             assert process.errorReport.contains('add a cluster: section to the site file')
             assert process.errorReport.contains('--screen_route cluster')
-            assert process.errorReport.contains('--screen_route llama')
             assert process.errorReport.contains('settings.base_url')
         }
     }
