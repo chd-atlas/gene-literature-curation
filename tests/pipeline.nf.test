@@ -580,6 +580,44 @@ nextflow_pipeline {
         }
     }
 
+    // The same outage in SEARCH's second command: the search is answered, and PubMed's records of its 18 hits are not.
+    test("a PubMed outage (HTTP 503) after the search itself, in the triage requests, makes SEARCH exit 75 too") {
+        tag "pubmed-503-records"
+        when {
+            def cassette = new File("$outputDir/cassette-503"); cassette.mkdirs()
+            new File("${projectDir}/tests/data/e2e/cassette").listFiles().each { java.nio.file.Files.copy(it.toPath(), new File(cassette, it.name).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING) }
+            def records = cassette.listFiles().findAll { it.name.endsWith('.json') && it.text.contains('efetch.fcgi') && it.text.contains('92000007%2C92000008') }
+            assert records.size() == 1
+            def meta = new groovy.json.JsonSlurper().parseText(records[0].text)
+            meta.status = 503; meta.reason = 'Service Unavailable'
+            records[0].text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(meta))
+            def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene\nGATA4\n"
+            params {
+                input           = sheet.toString()
+                atlas           = System.getenv('CHD_ATLAS_ROOT')
+                site_config     = "${projectDir}/tests/data/e2e/site/shadow.GATA4.yaml"
+                reviewer        = 'Synthetic Test Reviewer'
+                run_id          = 'r1'
+                run_on          = '2026-01-15'
+                batch_budget_kb = 1
+                http_cassette   = cassette.toString()
+                outdir          = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.failed && workflow.exitStatus == 1
+            def failed = new File("$outputDir/pipeline_info/failed_tasks.tsv").readLines().findAll { it.trim() }.collect { it.split('\t', -1).toList() }
+            assert failed.collect { it[0..3] } == [['GATA4', 'SEARCH', '75', 'infrastructure']]
+            // the search was answered: the outage is in the command after it
+            assert new File(failed[0][4], '.command.log').text.contains('GATA4: search 1 found 18 hit(s)')
+            def rows = new File("$outputDir/pipeline_info/genes.tsv").readLines()*.split('\t', -1)*.toList()
+            assert rows.drop(1).collect { it[0..4] } == [['GATA4', 'failed', 'SEARCH', 'infrastructure', '75']]
+            def ran = new File("${metaDir}/trace.csv").readLines().drop(1).collect { it.split('\t', -1)[3].replaceAll(/ \(.*/, '').tokenize(':')[-1] }
+            assert ran.contains('SEARCH') && !ran.contains('TEXTS') && !ran.contains('TRIAGE_APPLY')
+            assert !new File("$outputDir/GATA4/package.json").exists()
+        }
+    }
+
     // One gene has nothing to read and the other fails (its MERGE exits 1, the double's rule for its compare command): the run exits 1, and the count is of
     // the genes that failed out of the sheet, so the nothing-to-read gene is neither in the numerator nor taken out of the denominator.
     test("a gene with nothing to read beside a failed gene: the run exits 1 and counts 1 of 2 failed") {
