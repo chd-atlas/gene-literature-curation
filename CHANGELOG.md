@@ -33,6 +33,7 @@ Renamed from `chd-atlas/literature-pipeline`. The rename changes the name of a p
 
 - `EXTRACT`, `BLIND_READ` and `JUDGE` are one module, `ASK_BATCH`, included under those three names; what each runs, publishes and is called in the logs is unchanged. Nextflow also applies a site's `withName` selector that matches a module's own name, so `withName: 'ASK_BATCH'` now sets all three, and a negated selector meant to spare one of them has to name both (`!(.*EXTRACT|ASK_BATCH)`, not `!.*EXTRACT`). The start-up check of a `claude_code` role reads selectors the same way. A run started before this change and resumed after it does these three steps, and everything after them, once more.
 - Three pairs of steps that ran back to back are one task each: `SEARCH` also writes the triage requests (was `TRIAGE_REQUESTS`), `MERGE` also compares the two readings and writes the judge's requests (was `COMPARE`), and `CHECKS` also writes the review page (was `PAGE`). The published files are the same. `genes.tsv`, the logs and the trace name the task that holds the command that failed, and a retry or a `-resume` runs both commands of a pair again.
+- The code behind `mode: backfill`, which the samplesheet refuses at start, is gone: `BATCH` always plans with `--mode new`, and a gene's `mode` and the never-set `fields` are no longer passed to its tasks. The samplesheet still takes `mode: new` and still refuses the other two. A run started before this change and resumed after it starts again from its first step.
 
 ### `Fixed`
 

@@ -21,7 +21,7 @@ nextflow_workflow {
         when {
             workflow {
                 """
-                input[0] = channel.of([[gene: 'GATA4', typed: 'GATA4', mode: 'new', fields: null, start_at: 'search', run_id: '${spec.run}', shadow: true, base: 'b', key_env: [:]], []])
+                input[0] = channel.of([[gene: 'GATA4', typed: 'GATA4', start_at: 'search', run_id: '${spec.run}', shadow: true, base: 'b', key_env: [:]], []])
                 input[1] = '${atlas}'
                 input[2] = file('${projectDir}/tests/data/e2e/site/shadow.GATA4.yaml')
                 input[3] = '${dir}/cache'
@@ -59,7 +59,7 @@ nextflow_workflow {
         when {
             workflow {
                 """
-                input[0] = channel.of([[gene: 'GATA4', typed: 'GATA4', mode: 'new', fields: null, start_at: 'search', run_id: '${spec.run}', shadow: false, base: 'b', key_env: [:]], []])
+                input[0] = channel.of([[gene: 'GATA4', typed: 'GATA4', start_at: 'search', run_id: '${spec.run}', shadow: false, base: 'b', key_env: [:]], []])
                 input[1] = '${atlas}'
                 input[2] = file('${projectDir}/tests/data/e2e/site/escalation.GATA4.yaml')
                 input[3] = '${dir}/cache'
@@ -107,7 +107,7 @@ nextflow_workflow {
         when {
             workflow {
                 """
-                input[0] = channel.of([[gene: 'GATA4', typed: 'GATA4', mode: 'new', fields: null, start_at: 'search', run_id: 'r1', shadow: false, base: 'b', key_env: [:]], []])
+                input[0] = channel.of([[gene: 'GATA4', typed: 'GATA4', start_at: 'search', run_id: 'r1', shadow: false, base: 'b', key_env: [:]], []])
                 input[1] = '${atlas}'
                 input[2] = file('${site}')
                 input[3] = '${dir}/cache'
@@ -139,7 +139,7 @@ nextflow_workflow {
         when {
             workflow {
                 """
-                input[0] = channel.of([[gene: 'GATA4', typed: 'GATA4', mode: 'new', fields: null, start_at: 'search', run_id: '${spec.run}', shadow: true, base: 'b', key_env: [:]], file('${work}/state')])
+                input[0] = channel.of([[gene: 'GATA4', typed: 'GATA4', start_at: 'search', run_id: '${spec.run}', shadow: true, base: 'b', key_env: [:]], file('${work}/state')])
                 input[1] = '${atlas}'
                 input[2] = file('${projectDir}/tests/data/e2e/site/shadow.GATA4.yaml')
                 input[3] = '${dir}/cache'
@@ -171,7 +171,7 @@ nextflow_workflow {
             }
             workflow {
                 """
-                input[0] = channel.of([[gene: 'GATA4', typed: 'GATA4', mode: 'new', fields: null, start_at: 'search', run_id: 'r1', shadow: true, base: 'b', key_env: [:]], []])
+                input[0] = channel.of([[gene: 'GATA4', typed: 'GATA4', start_at: 'search', run_id: 'r1', shadow: true, base: 'b', key_env: [:]], []])
                 input[1] = '${atlas}'
                 input[2] = file('${projectDir}/tests/data/e2e/site/shadow.GATA4.yaml')
                 input[3] = '${dir}/cache'
@@ -195,7 +195,7 @@ nextflow_workflow {
             }
             workflow {
                 """
-                input[0] = channel.of([[gene: 'GATA4', typed: 'GATA4', mode: 'new', fields: null, start_at: 'search', run_id: 'r1', shadow: true, base: 'b', key_env: [:]], []])
+                input[0] = channel.of([[gene: 'GATA4', typed: 'GATA4', start_at: 'search', run_id: 'r1', shadow: true, base: 'b', key_env: [:]], []])
                 input[1] = '${atlas}'
                 input[2] = file('${projectDir}/tests/data/e2e/site/shadow.GATA4.yaml')
                 input[3] = '${dir}/cache'
@@ -237,7 +237,7 @@ nextflow_workflow {
                 }
                 workflow {
                     """
-                    input[0] = channel.of([[gene: 'GATA4', typed: 'GATA4', mode: 'new', fields: null, start_at: 'search', run_id: '${spec.run}', shadow: ${shadow}, base: 'b', key_env: [:]], []])
+                    input[0] = channel.of([[gene: 'GATA4', typed: 'GATA4', start_at: 'search', run_id: '${spec.run}', shadow: ${shadow}, base: 'b', key_env: [:]], []])
                     input[1] = '${atlas}'
                     input[2] = file('${projectDir}/tests/data/e2e/site/shadow.GATA4.yaml')
                     input[3] = '${dir}/cache'
@@ -300,7 +300,7 @@ nextflow_workflow {
             }
             workflow {
                 """
-                input[0] = channel.of([[gene: 'GATA4', typed: 'GATA4', mode: 'new', fields: null, start_at: 'search', run_id: '${spec.run}', shadow: true, base: 'b', key_env: [:]], []])
+                input[0] = channel.of([[gene: 'GATA4', typed: 'GATA4', start_at: 'search', run_id: '${spec.run}', shadow: true, base: 'b', key_env: [:]], []])
                 input[1] = '${atlas}'
                 input[2] = file('${projectDir}/tests/data/e2e/site/shadow.GATA4.yaml')
                 input[3] = '${dir}/cache'

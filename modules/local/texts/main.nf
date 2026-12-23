@@ -9,7 +9,7 @@ process TEXTS {
     container "${params.curator_container}"
 
     input:
-    tuple val(meta), path(state, stageAs: 'state_in')   // the state after TRIAGE, or [] for a backfill (the atlas's own files; only this module's tests run one, the samplesheet refuses it)
+    tuple val(meta), path(state, stageAs: 'state_in')   // the state after TRIAGE
     val atlas                      // the absolute atlas path, never staged
 
     output:
@@ -17,9 +17,8 @@ process TEXTS {
 
     script:
     def cassette = params.http_cassette ? "--cassette ${sq(params.http_cassette)}" : ''
-    def from     = state ? "--state '${state}'" : ''
     """
-    in-scratch-root --atlas ${sq(atlas)} --gene '${meta.gene}' ${from} \\
+    in-scratch-root --atlas ${sq(atlas)} --gene '${meta.gene}' --state '${state}' \\
         --run '${meta.run_id}' --dest state_out --network ${cassette} \\
         -- chd-curator texts '${meta.gene}' --run '${meta.run_id}' --root root
     """

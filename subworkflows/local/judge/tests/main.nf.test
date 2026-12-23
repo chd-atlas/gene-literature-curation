@@ -31,7 +31,7 @@ nextflow_workflow {
         assert asked.exitValue() == 0
         new File(dir, 'rows').mkdirs()
         new File(dir, 'judge-requests.jsonl').readLines().findAll { it.trim() }.eachWithIndex { line, i -> new File(dir, String.format('rows/row-%03d.jsonl', i)).text = line + '\n' }
-        def meta = "[gene: '${GENE}', typed: '${GENE}', mode: 'new', fields: null, start_at: 'search', run_id: '${spec.run}', shadow: true, base: 'b', key_env: [:]]"
+        def meta = "[gene: '${GENE}', typed: '${GENE}', start_at: 'search', run_id: '${spec.run}', shadow: true, base: 'b', key_env: [:]]"
         when {
             workflow {
                 """
@@ -84,7 +84,7 @@ nextflow_workflow {
         assert asked.exitValue() == 0
         new File(dir, 'rows').mkdirs()
         new File(dir, 'judge-requests.jsonl').readLines().findAll { it.trim() }.eachWithIndex { line, i -> new File(dir, String.format('rows/row-%03d.jsonl', i)).text = line + '\n' }
-        def meta = "[gene: '${GENE}', typed: '${GENE}', mode: 'new', fields: null, start_at: 'search', run_id: '${spec.run}', shadow: true, base: 'b', key_env: [:]]"
+        def meta = "[gene: '${GENE}', typed: '${GENE}', start_at: 'search', run_id: '${spec.run}', shadow: true, base: 'b', key_env: [:]]"
         // the site with batch 02's judge answer replaced by one that decides nothing, three times
         def lines = new File("${projectDir}/tests/data/e2e/site/shadow.GATA4.yaml").readLines()
         def out = []; def inJudge = false; def i = 0
@@ -142,7 +142,7 @@ nextflow_workflow {
         assert asked.exitValue() == 0
         new File(dir, 'rows').mkdirs()
         new File(dir, 'judge-requests.jsonl').readLines().findAll { it.trim() }.eachWithIndex { line, i -> new File(dir, String.format('rows/row-%03d.jsonl', i)).text = line + '\n' }
-        def meta = "[gene: '${GENE}', typed: '${GENE}', mode: 'new', fields: null, start_at: 'search', run_id: '${spec.run}', shadow: true, base: 'b', key_env: [:]]"
+        def meta = "[gene: '${GENE}', typed: '${GENE}', start_at: 'search', run_id: '${spec.run}', shadow: true, base: 'b', key_env: [:]]"
         when {
             workflow {
                 """

@@ -22,7 +22,7 @@ nextflow_process {
         when {
             process {
                 """
-                input[0] = [[gene: 'GATA4', mode: 'new', fields: null, run_id: '${spec.run}'], file('${work}/state')]
+                input[0] = [[gene: 'GATA4', run_id: '${spec.run}'], file('${work}/state')]
                 input[1] = '${atlas}'
                 """
             }
@@ -52,32 +52,6 @@ nextflow_process {
         }
     }
 
-    // Backfill passes --mode backfill and --fields to curator. This state has no finding, so curator refuses at
-    // the plan ("no paper to read"), which it reaches only when the flags were given (mode new would plan batches);
-    // the refusal is the nothing-to-read outcome, so the process finishes and the task's script is what shows the flags.
-    test("a backfill is planned with --mode backfill and the sheet's fields") {
-        def atlas = System.getenv('CHD_ATLAS_ROOT')
-        def work = new File(File.createTempDir(), 'w').path
-        def made = ['bash', "${projectDir}/tests/data/e2e/make-state.sh", atlas, work, 'GATA4', 'texts']*.toString().execute()
-        made.consumeProcessOutput(); made.waitFor()
-        assert made.exitValue() == 0
-        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
-        when {
-            process {
-                """
-                input[0] = [[gene: 'GATA4', mode: 'backfill', fields: 'screened', run_id: '${spec.run}'], file('${work}/state')]
-                input[1] = '${atlas}'
-                """
-            }
-        }
-        then {
-            assert process.success
-            def (meta, files) = process.out.nothing[0]
-            def script = new File(files[0].toString()).parentFile.parentFile.toPath().resolve('.command.sh').toFile().text
-            assert script.contains("--mode 'backfill' --fields 'screened'")
-        }
-    }
-
     // Every hit excluded (the `nothing` scenario): curator's batch refuses with "<GENE>: no paper to read" (exit 2). That
     // is a result, not a failure: the process finishes with the triaged state's files and no state or rows, so nothing
     // downstream starts for the gene.
@@ -91,7 +65,7 @@ nextflow_process {
         when {
             process {
                 """
-                input[0] = [[gene: 'NKX2-5', mode: 'new', fields: null, run_id: '${spec.run}'], file('${work}/state')]
+                input[0] = [[gene: 'NKX2-5', run_id: '${spec.run}'], file('${work}/state')]
                 input[1] = '${atlas}'
                 """
             }
@@ -117,19 +91,19 @@ nextflow_process {
         }
     }
 
-    // Any other refusal of curator's (here a usage error, exit 2) is not the outcome: the process fails and the
+    // Any other refusal of curator's (here a state whose run already has its batches, exit 2) is not the outcome: the process fails and the
     // error strategy of the run stops it.
     test("another exit 2 of curator's batch still fails the process") {
         def atlas = System.getenv('CHD_ATLAS_ROOT')
         def work = new File(File.createTempDir(), 'w').path
-        def made = ['bash', "${projectDir}/tests/data/e2e/make-state.sh", atlas, work, 'GATA4', 'texts']*.toString().execute()
+        def made = ['bash', "${projectDir}/tests/data/e2e/make-state.sh", atlas, work, 'GATA4', 'read']*.toString().execute()
         made.consumeProcessOutput(); made.waitFor()
         assert made.exitValue() == 0
         def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
         when {
             process {
                 """
-                input[0] = [[gene: 'GATA4', mode: 'not_a_mode', fields: null, run_id: '${spec.run}'], file('${work}/state')]
+                input[0] = [[gene: 'GATA4', run_id: '${spec.run}'], file('${work}/state')]
                 input[1] = '${atlas}'
                 """
             }
@@ -138,7 +112,7 @@ nextflow_process {
             assert process.failed
             assert process.errorReport.contains('terminated with an error exit status (2)')
             // curator's own refusal, which is not 'no paper to read', is what the task printed
-            assert process.errorReport.contains("error: --mode 'not_a_mode' is not new or backfill")
+            assert process.errorReport.contains("batches.json: the run is already batched; nothing was written")
         }
     }
 }

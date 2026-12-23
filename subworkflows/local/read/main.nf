@@ -10,15 +10,15 @@ include { MERGE } from '../../../modules/local/merge'
 workflow READ {
 
     take:
-    ch_in          // channel: [ meta, state or null ]: TRIAGE's state; none for a backfill (only this module's tests run one: the samplesheet refuses it); the sheet's state at start_at batch
+    ch_in          // channel: [ meta, state ]: TRIAGE's state, or the samplesheet's at start_at batch
     atlas          // the absolute atlas path
     site_config
     answer_cache   // the absolute answer cache directory
 
     main:
     // start_at batch enters at BATCH with the samplesheet's state (its texts are already there); every other
-    // gene enters at TEXTS (so would a backfill, which only this subworkflow's tests can feed in: the samplesheet refuses it).
-    def entry = ch_in.map { meta, state -> [ meta, state ?: [] ] }.branch { meta, _state ->
+    // gene enters at TEXTS.
+    def entry = ch_in.branch { meta, _state ->
         at_batch: meta.start_at == 'batch'
         at_texts: true
     }
