@@ -531,8 +531,8 @@ def sha256Hex(path) {
 //
 // The processes each model role runs as, as the path below the workflow's own name: every subworkflow that
 // includes the process, then the process (`READ:EXTRACT` is `<prefix>:READ:EXTRACT`, whose simple name is
-// `EXTRACT`). Nextflow matches a `withName` selector against the simple name and then against this full
-// path, so the check has to try the real one; a role that runs in two places (the check, in two rounds) lists
+// `EXTRACT`). Nextflow matches a `withName` selector against the module's own name (moduleName), then the simple
+// name, then this full path, so the check has to try the real ones; a role that runs in two places (the check, in two rounds) lists
 // both. curator's `report` matches trace rows on the simple names, so those are fixed too, and
 // tests/pipeline.nf.test compares this map with the names of a real run's trace. The screen is listed for its
 // `ask` route, the one a model role runs through; the cluster route runs a local model.
@@ -579,7 +579,7 @@ def secretDefined(name) {
 //
 def selectorMatches(pattern, values) {
     def negated = pattern.startsWith('!')
-    def regex   = negated ? pattern.substring(1) : pattern
+    def regex   = negated ? pattern.substring(1).trim() : pattern   // Nextflow ignores a space after the `!` (measured)
     // `values` is a process's labels for a withLabel selector, and one name (the module's own, the simple or the qualified, each its own
     // step in executorOf) for a withName selector, so `any` only ranges over several values for labels: a `!a` selector is not applied to a
     // process labelled a and b (the measured Nextflow behaviour above)
@@ -674,7 +674,8 @@ def checkSite(preflight, labels, config, qualified, defined, env_executor) {
                 return "role '${role}' maps to claude_code but the executor of ${proc} cannot be decided from the configuration (a selector this check cannot evaluate); claude_code runs only under the local executor"
             }
             if (exec != 'local') {
-                return "role '${role}' maps to claude_code but its process ${proc} would run under the ${exec} executor; claude_code runs only under the local executor"
+                def via = moduleName(proc) == proc ? '' : " (${proc} is the module ${moduleName(proc)} under another name: a withName selector that matches ${moduleName(proc)} sets it too)"
+                return "role '${role}' maps to claude_code but its process ${proc} would run under the ${exec} executor; claude_code runs only under the local executor${via}"
             }
             return null
         }

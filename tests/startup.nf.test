@@ -1142,6 +1142,8 @@ nextflow_pipeline {
             assert workflow.failed
             assert ran == ['PREFLIGHT']
             assert text.contains("process EXTRACT would run under the slurm executor")
+            // the user's selector never names EXTRACT, so the refusal says how it reached it
+            assert text.contains('a withName selector that matches ASK_BATCH sets it too')
         }
     }
 
