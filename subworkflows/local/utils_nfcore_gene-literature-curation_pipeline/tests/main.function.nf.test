@@ -99,6 +99,43 @@ nextflow_function {
         }
     }
 
+    // a process included under another name than its module's (measured on Nextflow 25.10.4)
+    test("executorOf: a name selector matches the module's own name, before the name the process runs as") {
+        function "executorOf"
+        when {
+            function {
+                """
+                input[0] = ['ASK_BATCH', 'EXTRACT', 'A:B:EXTRACT']
+                input[1] = []
+                input[2] = ['withName:EXTRACT': [executor: 'lsf'], 'withName:ASK_BATCH': [executor: 'slurm']]
+                input[3] = null
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'lsf'
+        }
+    }
+
+    test("executorOf: a ! name selector that spares only the name a process runs as reaches it through its module's own name") {
+        function "executorOf"
+        when {
+            function {
+                """
+                input[0] = ['ASK_BATCH', 'EXTRACT', 'A:B:EXTRACT']
+                input[1] = []
+                input[2] = ['withName:!.*EXTRACT': [executor: 'slurm']]
+                input[3] = null
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'slurm'
+        }
+    }
+
     test("executorOf: a dynamic executor cannot be decided") {
         function "executorOf"
         when {

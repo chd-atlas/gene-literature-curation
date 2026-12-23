@@ -2,12 +2,11 @@
 // READ: from a gene's triaged papers to the judges' manifests. TEXTS, BATCH, then per batch EXTRACT and
 // BLIND_READ side by side, MERGE once per gene on every state, and COMPARE.
 //
-include { TEXTS      } from '../../../modules/local/texts'
-include { BATCH      } from '../../../modules/local/batch'
-include { EXTRACT    } from '../../../modules/local/extract'
-include { BLIND_READ } from '../../../modules/local/blind_read'
-include { MERGE      } from '../../../modules/local/merge'
-include { COMPARE    } from '../../../modules/local/compare'
+include { TEXTS   } from '../../../modules/local/texts'
+include { BATCH   } from '../../../modules/local/batch'
+include { ASK_BATCH as EXTRACT; ASK_BATCH as BLIND_READ } from '../../../modules/local/ask_batch'
+include { MERGE   } from '../../../modules/local/merge'
+include { COMPARE } from '../../../modules/local/compare'
 
 workflow READ {
 
@@ -32,8 +31,8 @@ workflow READ {
         files.collect { f -> [ meta, new groovy.json.JsonSlurper().parseText(f.text).key as String, f ] }
     }
     def jobs = BATCH.out.state.combine(rows, by: 0).map { meta, state, batch, f -> [ meta, batch, state, f ] }
-    EXTRACT(jobs, atlas, site_config, answer_cache)
-    BLIND_READ(jobs, atlas, site_config, answer_cache)
+    EXTRACT(jobs, 'extract', atlas, site_config, answer_cache)
+    BLIND_READ(jobs, 'blind-read', atlas, site_config, answer_cache)
 
     // MERGE takes BATCH's state and every reader's. The group is complete at 2 x batches + 1 states, and
     // remainder: false drops an incomplete one, so a gene whose reader failed never reaches MERGE.

@@ -29,6 +29,10 @@ Renamed from `chd-atlas/literature-pipeline`. The rename changes the name of a p
 - The README's Quick start is three steps: install the tools, write and check one site file with curator's `site-init` and `check-setup`, run `nextflow run chd-atlas/gene-literature-curation -r dev -profile conda --gene <SYMBOL>`.
 - `-profile test` runs GATA4 end to end on synthetic data, with no network request from any task. It takes no value from the user's own site file: `--atlas`, `--reviewer` and `--outdir` must be given (the atlas is no longer read from `CHD_ATLAS_ROOT`).
 
+### `Changed`
+
+- `EXTRACT`, `BLIND_READ` and `JUDGE` are one module, `ASK_BATCH`, included under those three names; what each runs, publishes and is called in the logs is unchanged. Nextflow also applies a site's `withName` selector that matches a module's own name, so `withName: 'ASK_BATCH'` now sets all three, and a negated selector meant to spare one of them has to name both (`!(.*EXTRACT|ASK_BATCH)`, not `!.*EXTRACT`). The start-up check of a `claude_code` role reads selectors the same way. A run started before this change and resumed after it does these three steps, and everything after them, once more.
+
 ### `Fixed`
 
 - Curator v0.1.6.11 keeps a refused variant's paper `p.` on MANE's protein only where that protein carries every residue it names; otherwise `hgvs_p` stays empty and the note says which residue. Under v0.1.6.10 such a `p.` was the atlas's LIT019, an error, and `CHECKS` stopped the gene before the review page: on the fifth live TBX20 run rs3999950, reported as `c.774T>C (Ala265Ala)`, where NP_001071121.1 has Thr at 265.
