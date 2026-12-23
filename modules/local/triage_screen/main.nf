@@ -1,3 +1,4 @@
+include { atlasEnv } from '../atlas_env'
 include { sq } from '../shell_quote'
 
 process TRIAGE_SCREEN {
@@ -24,10 +25,7 @@ process TRIAGE_SCREEN {
     def shadow = meta.shadow in [true, 'true'] ? ' --shadow' : ''
     // An error row is a hit the combine step sends on, so ask exits 0 over one.
     """
-    export PYTHONPATH=${sq(atlas + '/src')}
-    export CHD_ATLAS_SRC=${sq(atlas + '/src')}
-    ATLAS_CLI="\${CHD_ATLAS_CLI:-}"
-    [ -n "\$ATLAS_CLI" ] || ATLAS_CLI=${sq(atlas + '/.venv/bin/chd-atlas')}
+    ${atlasEnv(atlas)}
     mkdir -p ${sq(answer_cache)}
 
     chd-curator ask --role triage-screen \\

@@ -1,3 +1,4 @@
+include { atlasEnv } from '../atlas_env'
 include { sq } from '../shell_quote'
 
 process PREFLIGHT {
@@ -24,10 +25,7 @@ process PREFLIGHT {
     script:
     def typed = genes.collect { x -> "'${x}'" }.join(' ')
     """
-    export PYTHONPATH=${sq(atlas + '/src')}
-    export CHD_ATLAS_SRC=${sq(atlas + '/src')}
-    ATLAS_CLI="\${CHD_ATLAS_CLI:-}"
-    [ -n "\$ATLAS_CLI" ] || ATLAS_CLI=${sq(atlas + '/.venv/bin/chd-atlas')}
+    ${atlasEnv(atlas)}
 
     # The interpreter of the environment chd-curator lives in, so the site is read by curator's own loader.
     CURATOR="\$(command -v chd-curator)"

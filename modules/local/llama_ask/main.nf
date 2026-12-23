@@ -1,3 +1,4 @@
+include { atlasEnv } from '../atlas_env'
 include { sq } from '../shell_quote'
 
 process LLAMA_ASK {
@@ -32,10 +33,7 @@ process LLAMA_ASK {
     def refusal = params.local_model_file ? '' : 'echo "LLAMA_ASK: params.local_model_file is not set (the GGUF the local server loads)" >&2; exit 2'
     """
     ${refusal}
-    export PYTHONPATH=${sq(atlas + '/src')}
-    export CHD_ATLAS_SRC=${sq(atlas + '/src')}
-    ATLAS_CLI="\${CHD_ATLAS_CLI:-}"
-    [ -n "\$ATLAS_CLI" ] || ATLAS_CLI=${sq(atlas + '/.venv/bin/chd-atlas')}
+    ${atlasEnv(atlas)}
     mkdir -p ${sq(answer_cache)}
 
     RC=0
