@@ -12,11 +12,9 @@ include { JUDGE_PAGE             } from '../subworkflows/local/judge'
 include { FINISH                 } from '../subworkflows/local/finish'
 include { TRIAGE_SCREEN          } from '../modules/local/triage_screen'
 include { TRIAGE_CHECK           } from '../modules/local/triage_check'
-include { EXTRACT                } from '../modules/local/extract'
-include { BLIND_READ             } from '../modules/local/blind_read'
-include { JUDGE                  } from '../modules/local/judge'
+include { ASK_BATCH              } from '../modules/local/ask_batch'
 include { RUN_STATUS             } from '../modules/local/run_status'
-include { checkRows; checkSite; roleProcesses; simpleName; secretDefined; runId; atlasHead; sha256Hex; genesSummary; sharedBaseWarning; failedGenesWarning; checkOutdir; checkCuratorVersion; readCuratorRecord } from '../subworkflows/local/utils_nfcore_gene-literature-curation_pipeline'
+include { checkRows; checkSite; roleProcesses; simpleName; moduleName; secretDefined; runId; atlasHead; sha256Hex; genesSummary; sharedBaseWarning; failedGenesWarning; checkOutdir; checkCuratorVersion; readCuratorRecord } from '../subworkflows/local/utils_nfcore_gene-literature-curation_pipeline'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -66,10 +64,11 @@ workflow GENE_LITERATURE_CURATION {
         params.triage_shadow
     )
 
-    // The labels each model process declares (module.nf), which decide where a role's process may run
+    // The labels each model process declares (module.nf), which decide where a role's process may run. Nextflow lists a
+    // process under its module's own name, whatever name it is included as
     def all_processes = nextflow.script.ScriptMeta.allProcesses()
     def modelLabels = roleProcesses().values().flatten().collect { x -> simpleName(x) }.unique().collectEntries { name ->
-        [ name, all_processes.find { p -> p.name == name }.getProcessConfig().getLabels() ]
+        [ name, all_processes.find { p -> p.name == moduleName(name) }.getProcessConfig().getLabels() ]
     }
 
     // The checks that need preflight.json, then one BASE per gene

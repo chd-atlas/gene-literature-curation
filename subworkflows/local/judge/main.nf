@@ -1,9 +1,9 @@
 //
 // JUDGE_PAGE: from COMPARE's judge manifests to a review page. Per judge row JUDGE, per gene ASSEMBLE on COMPARE's
 // state and every judge's, then PLACE, CHECKS and PAGE. (Named for what it does after JUDGE: the process JUDGE keeps
-// its name, which the secret selector and curator's report match.)
+// its name, which curator's report matches.)
 //
-include { JUDGE    } from '../../../modules/local/judge'
+include { ASK_BATCH as JUDGE } from '../../../modules/local/ask_batch'
 include { ASSEMBLE } from '../../../modules/local/assemble'
 include { PLACE    } from '../../../modules/local/place'
 include { CHECKS   } from '../../../modules/local/checks'
@@ -25,7 +25,7 @@ workflow JUDGE_PAGE {
     def jobs = ch_state.combine(ch_rows, by: 0).flatMap { meta, state, folder ->
         folder.listFiles().sort { x -> x.name }.collect { f -> [ meta, new groovy.json.JsonSlurper().parseText(f.text).key as String, state, f ] }
     }
-    JUDGE(jobs, atlas, site_config, answer_cache)
+    JUDGE(jobs, 'judge', atlas, site_config, answer_cache)
 
     // ASSEMBLE takes COMPARE's state and every judge's: a group is complete at rows + 1 states, and remainder: false
     // drops an incomplete one, so a gene whose judge failed never reaches ASSEMBLE (it would assemble without that

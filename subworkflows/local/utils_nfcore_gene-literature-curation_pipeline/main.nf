@@ -538,8 +538,8 @@ def sha256Hex(path) {
 //
 // The processes each model role runs as, as the path below the workflow's own name: every subworkflow that
 // includes the process, then the process (`READ:EXTRACT` is `<prefix>:READ:EXTRACT`, whose simple name is
-// `EXTRACT`). Nextflow matches a `withName` selector against the simple name and then against this full
-// path, so the check has to try the real one; a role that runs in two places (the check, in two rounds) lists
+// `EXTRACT`). Nextflow matches a `withName` selector against the module's own name (moduleName), then the simple
+// name, then this full path, so the check has to try the real ones; a role that runs in two places (the check, in two rounds) lists
 // both. curator's `report` matches trace rows on the simple names, so those are fixed too, and
 // tests/pipeline.nf.test compares this map with the names of a real run's trace. The screen is listed for its
 // `ask` route, the one a model role runs through; the llama and cluster routes run a local model.
@@ -562,6 +562,14 @@ def simpleName(path) {
 }
 
 //
+// The name a model process is declared with in its module: EXTRACT, BLIND_READ and JUDGE are ASK_BATCH, included under
+// three names. Nextflow lists the process under that name and applies a `withName` selector that matches it.
+//
+def moduleName(name) {
+    return name in [ 'EXTRACT', 'BLIND_READ', 'JUDGE' ] ? 'ASK_BATCH' : name
+}
+
+//
 // Whether a Nextflow secret of this name is defined. Asks the secrets provider for the entry and
 // keeps only whether it exists: the value is never read into a variable, a log line or a file. A
 // store that cannot be read throws; checkSite reports that as such, never as "not defined".
@@ -578,9 +586,9 @@ def secretDefined(name) {
 //
 def selectorMatches(pattern, values) {
     def negated = pattern.startsWith('!')
-    def regex   = negated ? pattern.substring(1) : pattern
-    // `values` is a process's labels for a withLabel selector, and one name (the simple or the qualified, each its own step in
-    // executorOf) for a withName selector, so `any` only ranges over several values for labels: a `!a` selector is not applied to a
+    def regex   = negated ? pattern.substring(1).trim() : pattern   // Nextflow ignores a space after the `!` (measured)
+    // `values` is a process's labels for a withLabel selector, and one name (the module's own, the simple or the qualified, each its own
+    // step in executorOf) for a withName selector, so `any` only ranges over several values for labels: a `!a` selector is not applied to a
     // process labelled a and b (the measured Nextflow behaviour above)
     def hit     = values.any { x -> x ==~ regex }
     return negated ? !hit : hit
@@ -589,14 +597,16 @@ def selectorMatches(pattern, values) {
 //
 // The executor one process gets from a session's `process` config scope, or null when it cannot be
 // decided (an executor that is not a plain string, a selector whose regular expression does not
-// compile). `names` is [ simple name, fully qualified name ]. The order, each step measured on
+// compile). `names` is [ simple name, fully qualified name ], with the module's own name before them for a process
+// included under another one (moduleName). The order, each step measured on
 // Nextflow 25.10.4: the `executor.name` setting, else the NXF_EXECUTOR variable, else local (the
 // `executor` scope's name beats the variable: NXF_EXECUTOR=local with `executor.name = 'slurm'` ran
 // under slurm); then the generic `process.executor`, which beats both (local with
 // `executor.name = 'slurm'` ran locally); then the withLabel selectors; then the withName selectors
-// tried against the SIMPLE name; then the withName selectors tried against the QUALIFIED name, so a
-// qualified match beats a simple one wherever it is declared (a `!X` selector therefore always
-// matches the qualified name of X itself). Within a step a later selector wins.
+// tried against the MODULE's own name; then against the SIMPLE name; then against the QUALIFIED name, so a
+// qualified match beats a simple one, and a simple one the module's, wherever each is declared (a `!X` selector
+// therefore always matches the qualified name of X itself, and the module's name when X is another name for it).
+// Within a step a later selector wins.
 //
 def executorOf(names, labels, process_scope, env_executor, executor_scope = null) {
     def scope = process_scope ?: [:]
@@ -613,11 +623,7 @@ def executorOf(names, labels, process_scope, env_executor, executor_scope = null
         }
         exec = scope.executor.toString()
     }
-    def steps = [
-        [ 'withLabel', labels.collect { x -> x as String } ],
-        [ 'withName',  [ names[0] as String ] ],
-        [ 'withName',  [ names[1] as String ] ],
-    ]
+    def steps = [ [ 'withLabel', labels.collect { x -> x as String } ] ] + names.collect { x -> [ 'withName', [ x as String ] ] }
     // a selector whose executor is not a plain string ends the walk: nothing after it is looked at
     def undecided = false
     try {
@@ -670,12 +676,13 @@ def checkSite(preflight, labels, config, qualified, defined, env_executor) {
         }
         return entry.value.findResult { path ->
             def proc = simpleName(path)
-            def exec = executorOf([ proc, "${qualified}:${path}".toString() ], labels[proc] ?: [], config.process, env_executor, config.executor)
+            def exec = executorOf([ moduleName(proc), proc, "${qualified}:${path}".toString() ].unique(), labels[proc] ?: [], config.process, env_executor, config.executor)
             if (exec == null) {
                 return "role '${role}' maps to claude_code but the executor of ${proc} cannot be decided from the configuration (a selector this check cannot evaluate); claude_code runs only under the local executor"
             }
             if (exec != 'local') {
-                return "role '${role}' maps to claude_code but its process ${proc} would run under the ${exec} executor; claude_code runs only under the local executor"
+                def via = moduleName(proc) == proc ? '' : " (${proc} is the module ${moduleName(proc)} under another name: a withName selector that matches ${moduleName(proc)} sets it too)"
+                return "role '${role}' maps to claude_code but its process ${proc} would run under the ${exec} executor; claude_code runs only under the local executor${via}"
             }
             return null
         }

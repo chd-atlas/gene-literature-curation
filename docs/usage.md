@@ -800,6 +800,17 @@ VariantValidator's limit, so leave `maxForks` alone for `PLACE`. A `claude_code`
 must the processes that call a cluster (`withLabel: 'cluster_ssh'`) (route 2 runs the model inside its own task, so it needs the local executor only when the nodes lack the image or the model); the
 pipeline sets no resources for `local_model_big` (see [Local models](#local-models)).
 
+`EXTRACT`, `BLIND_READ` and `JUDGE` are one module, `ASK_BATCH`, under three names. A `withName` selector on `EXTRACT` still
+sets `EXTRACT` alone, but Nextflow also tries every selector against the module's name, so any pattern that matches
+`ASK_BATCH` sets all three:
+
+- `withName: 'ASK_BATCH'`, and also a pattern written for other processes, such as `'.*BATCH'` or `'.*ASK.*'`. Name the
+  process you mean (`'BATCH'`).
+- A negated selector that does not name the module: `'!.*EXTRACT'` no longer spares `EXTRACT`. Name both
+  (`'!(.*EXTRACT|ASK_BATCH)'`), or give `EXTRACT` a selector of its own, which wins over the module's.
+
+To set every process but the capable-model ones, use their label: `withLabel: '!tier_capable'`.
+
 ## Running in the background
 
 Nextflow handles job submissions and supervises the running jobs. The Nextflow process must run until the pipeline is finished.
