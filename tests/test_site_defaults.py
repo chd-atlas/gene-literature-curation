@@ -52,6 +52,7 @@ class SiteDefaults(unittest.TestCase):
     def params(self, *flags, site_env="unset"):
         env = dict(os.environ, NXF_OFFLINE="true", NXF_HOME=str(self.d / "nxf-home"),
                    NXF_OPTS=f"-Duser.home={self.home}", NXF_VER=os.environ.get("NXF_VER", "25.10.4"))
+        env["CHD_ATLAS_ROOT"] = "/env/atlas"   # the nf-test suites export it: no parameter may come from it
         env.pop("CHD_CURATOR_SITE", None)
         if site_env != "unset":
             env["CHD_CURATOR_SITE"] = site_env
@@ -136,13 +137,13 @@ class SiteDefaults(unittest.TestCase):
         # the default file is a decoy that names everything a site can set; nothing of it may reach a test run
         p = self.params("-profile", "test")
         self.assertEqual(p["site_config"], f"{self.proj}/tests/data/e2e/site/shadow.GATA4.yaml")
-        for k in ("reviewer", "outdir", "cluster_host", "cluster_dir", "cluster_curator", "cluster_llama_server", "cluster_model_file",
+        for k in ("reviewer", "atlas", "outdir", "cluster_host", "cluster_dir", "cluster_curator", "cluster_llama_server", "cluster_model_file",
                   "cluster_modules", "cluster_partition", "cluster_memory", "cluster_job_hours"):
             self.assertIsNone(p[k], k)
         self.assertEqual(p["screen_route"], "ask")
-        # a flag still wins: the documented test command gives --reviewer and --outdir
-        p = self.params("-profile", "test", "--reviewer", "Flag", "--outdir", "/flag/out")
-        self.assertEqual((p["reviewer"], p["outdir"]), ("Flag", "/flag/out"))
+        # a flag still wins: the documented test command gives --atlas, --reviewer and --outdir
+        p = self.params("-profile", "test", "--atlas", "/flag/atlas", "--reviewer", "Flag", "--outdir", "/flag/out")
+        self.assertEqual((p["atlas"], p["reviewer"], p["outdir"]), ("/flag/atlas", "Flag", "/flag/out"))
 
     def test_tilde_paths_expand(self):
         p = self.params("--gene", "TBX20")
