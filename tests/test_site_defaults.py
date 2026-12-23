@@ -52,6 +52,7 @@ class SiteDefaults(unittest.TestCase):
     def params(self, *flags, site_env="unset"):
         env = dict(os.environ, NXF_OFFLINE="true", NXF_HOME=str(self.d / "nxf-home"),
                    NXF_OPTS=f"-Duser.home={self.home}", NXF_VER=os.environ.get("NXF_VER", "25.10.4"))
+        env["CHD_ATLAS_ROOT"] = "/env/atlas"   # the nf-test suites export it: no parameter may come from it
         env.pop("CHD_CURATOR_SITE", None)
         if site_env != "unset":
             env["CHD_CURATOR_SITE"] = site_env
