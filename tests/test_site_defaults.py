@@ -22,7 +22,7 @@ results: ~/runs
 cluster:
   host: cluster.example.invalid
   folder: $WORK/runs
-  partition: cpu.p
+  partition: part_a
   memory: 200G
   max_hours: 1.5
   llama_server: $WORK/llama-server
@@ -68,7 +68,7 @@ class SiteDefaults(unittest.TestCase):
         self.assertEqual(p["site_config"], f"{h}/.config/chd-curator/site.yaml")
         self.assertEqual((p["reviewer"], p["atlas"], p["outdir"]), ("Site Reviewer", f"{h}/atlas-checkout", f"{h}/runs/TBX20"))
         self.assertEqual((p["cluster_host"], p["cluster_dir"], p["cluster_partition"], p["cluster_memory"]),
-                         ("cluster.example.invalid", "$WORK/runs", "cpu.p", "200G"))
+                         ("cluster.example.invalid", "$WORK/runs", "part_a", "200G"))
         self.assertEqual((p["cluster_llama_server"], p["cluster_model_file"]), ("$WORK/llama-server", "$WORK/model-00001-of-00002.gguf"))
         self.assertEqual(p["cluster_modules"], "toolchain/1.0 other/2")
         self.assertEqual(p["cluster_job_hours"], 1.5)
@@ -89,8 +89,8 @@ class SiteDefaults(unittest.TestCase):
     def test_a_flag_wins_over_the_file(self):
         other = self.d / "other.yaml"
         other.write_text("reviewer: Other\natlas: /elsewhere\n")
-        p = self.params("--reviewer", "Flag", "--cluster_partition", "gpu.p", "--site_config", str(other))
-        self.assertEqual((p["reviewer"], p["cluster_partition"]), ("Flag", "gpu.p"))
+        p = self.params("--reviewer", "Flag", "--cluster_partition", "part_b", "--site_config", str(other))
+        self.assertEqual((p["reviewer"], p["cluster_partition"]), ("Flag", "part_b"))
         # the explicit file is the one the other defaults come from, and it holds no cluster section
         self.assertEqual((p["site_config"], p["atlas"], p["cluster_host"], p["outdir"]), (str(other), "/elsewhere", None, None))
         # a flag given an empty file's worth of defaults still wins over a populated default file
