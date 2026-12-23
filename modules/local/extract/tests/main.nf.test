@@ -59,6 +59,30 @@ nextflow_process {
         }
     }
 
+    // The module names no atlas executable: curator takes CHD_ATLAS_CLI, else <root>/.venv/bin/chd-atlas. The other five modules
+    // that run `ask` leave it to curator in the same way.
+    test("a CHD_ATLAS_CLI in the task's environment is the atlas executable ask validates with") {
+        config "./atlas_cli.config"
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        when {
+            process {
+                """
+                input[0] = [[gene: 'TBX5', run_id: 'r1', shadow: false], '01', file('${dir}/state'), file('${dir}/requests/extract-01.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file('${dir}/site.yaml')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.success
+            assert new File("${launchDir}/atlas-cli.log").readLines().any { it.startsWith('validate --root ') }
+        }
+    }
+
     // ask exits 1; the contract files that were never accepted must not exist, and nothing is exported.
     test("an answer the atlas refuses fails the process with ask's exit code and leaves no contract file") {
         def dir = File.createTempDir()

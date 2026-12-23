@@ -24,13 +24,11 @@ process TRIAGE_CHECK {
     """
     export PYTHONPATH=${sq(atlas + '/src')}
     export CHD_ATLAS_SRC=${sq(atlas + '/src')}
-    ATLAS_CLI="\${CHD_ATLAS_CLI:-}"
-    [ -n "\$ATLAS_CLI" ] || ATLAS_CLI=${sq(atlas + '/.venv/bin/chd-atlas')}
     mkdir -p ${sq(answer_cache)}
 
     chd-curator ask --role triage-check \\
         --requests '${requests}' --answers '${prefix}.answers.jsonl' \\
         --site ${sq(site_config)} --root ${sq(atlas)} --cache ${sq(answer_cache)} \\
-        --atlas-cli "\$ATLAS_CLI" --allow-errors
+        --allow-errors
     """
 }

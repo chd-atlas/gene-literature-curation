@@ -27,15 +27,13 @@ process JUDGE {
     """
     export PYTHONPATH=${sq(atlas + '/src')}
     export CHD_ATLAS_SRC=${sq(atlas + '/src')}
-    ATLAS_CLI="\${CHD_ATLAS_CLI:-}"
-    [ -n "\$ATLAS_CLI" ] || ATLAS_CLI=${sq(atlas + '/.venv/bin/chd-atlas')}
     mkdir -p ${sq(answer_cache)}
 
     chd-curator scratch-root --atlas ${sq(atlas)} --dest root --gene '${meta.gene}' --state '${state}'
     chd-curator ask --role judge \\
         --requests '${requests}' --answers '${prefix}.answers.jsonl' \\
         --site ${sq(site_config)} --root root --cache ${sq(answer_cache)} \\
-        --atlas-cli "\$ATLAS_CLI" --validate check-batch --run '${meta.run_id}'
+        --validate check-batch --run '${meta.run_id}'
     chd-curator export-state --root root --gene '${meta.gene}' --run '${meta.run_id}' --dest state_out
     """
 }

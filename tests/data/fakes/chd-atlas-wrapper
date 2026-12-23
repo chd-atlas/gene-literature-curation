@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Stands for the wrapper the curator images name in CHD_ATLAS_CLI: like it, it needs CHD_ATLAS_SRC in its environment. It
+# logs its arguments to ATLAS_CLI_LOG and runs the checkout's own chd-atlas, so a test can tell that a task called it.
+set -euo pipefail
+src="${CHD_ATLAS_SRC:?set CHD_ATLAS_SRC to <atlas checkout>/src}"
+printf '%s\n' "$*" >> "$ATLAS_CLI_LOG"
+exec "${src%/src}/.venv/bin/chd-atlas" "$@"
