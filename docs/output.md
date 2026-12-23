@@ -6,7 +6,7 @@ This document describes what a run writes to `--outdir`. All paths are relative 
 are `find <outdir> -type f | sort` after two native runs on the synthetic data of `tests/data/e2e`, with curator v0.1.1 and
 the atlas pinned in `tests/data/e2e/atlas-commit`:
 
-- `nextflow run . -profile test --reviewer <name> --outdir <outdir>` (GATA4, a packaged gene);
+- `nextflow run . -profile test --atlas <atlas> --reviewer <name> --outdir <outdir>` (GATA4, a packaged gene);
 - the same with `--input <a sheet naming NKX2-5> --site_config tests/data/e2e/site/nothing.NKX2-5.yaml`, the way
   `tests/pipeline.nf.test`'s nothing-to-read test runs it (NKX2-5, a gene with nothing to read).
 

@@ -299,15 +299,15 @@ under "Generic options", and `--allow_multi_gene_runs` under "Input/output optio
 
 `-profile test` runs GATA4 from search to a package with no model and no network request from any task: HTTP is answered from the recorded
 cassette in `tests/data/e2e/cassette`, every model role runs on the scripted fake backend of
-`tests/data/e2e/site/shadow.GATA4.yaml`, and the atlas is the checkout named by the environment variable `CHD_ATLAS_ROOT`
+`tests/data/e2e/site/shadow.GATA4.yaml`, and the atlas is the checkout given with `--atlas`
 (at the commit `tests/data/e2e/atlas-commit` pins). The data is synthetic. `chd-curator` must be on the `PATH`.
 
 ```bash
-CHD_ATLAS_ROOT=<atlas> nextflow run . -profile test --reviewer <name> --outdir <OUTDIR>
+nextflow run . -profile test --atlas <atlas> --reviewer <name> --outdir <OUTDIR>
 ```
 
-The profile takes no value from your own site file (the file is still parsed, and nothing it holds reaches the run): it sets the reviewer, the results folder, the screen route and every `cluster_*`
-value back to nothing (`conf/test.config`), so `--reviewer` and `--outdir` are required and a test run writes only where you say
+The profile takes no value from your own site file (the file is still parsed, and nothing it holds reaches the run): it sets the atlas, the reviewer, the results folder, the screen route and every `cluster_*`
+value back to nothing (`conf/test.config`), so `--atlas`, `--reviewer` and `--outdir` are required and a test run writes only where you say
 (`tests/test_site_defaults.py` runs the profile against a decoy site file that sets every one of them).
 
 Measured on the workstation, natively, with curator installed non-editable at 3e9c7b9 (its `src` equals the v0.1.1 tag 9f94a62's, compared once when this was written, not re-checked here) and a scratch Nextflow home
@@ -316,7 +316,7 @@ succeeded in 2 m 5 s (Nextflow's own summary) and wrote the files listed in [the
 `nextflow run chd-atlas/gene-literature-curation -r <revision> -profile test`, was not run: it fetches a revision from GitHub, and
 `-profile test_full` is the same data under another name (not run). The launcher itself may fetch nf-core/configs and the
 nf-schema plugin unless `NXF_OFFLINE` is set and the plugin cached. The site names no `key_env`, so the run uses no secret: the scratch home of `tests/with-test-home.sh` defines dummy ones, and an earlier run against a home that defined none completed the same way (27 tasks succeeded, exit 0). **Without
-`CHD_ATLAS_ROOT`** the run stops at start, before any process, with `Missing required parameter(s): atlas`.
+`--atlas`** the run stops at start, before any process, with `Missing required parameter(s): atlas`.
 
 Most sites hold the scripted answers of one gene, and `-profile test` uses the one-gene `shadow.GATA4` site, so the profile
 runs one gene. The `mixed`, `nothing` and `both` scenarios have one site that serves both genes; they are not run by the profile.
@@ -767,7 +767,7 @@ loaded in sequence, so later profiles overwrite earlier ones.
 
 If `-profile` is not specified, the pipeline runs locally and expects `chd-curator` on the `PATH`.
 
-- `test`: GATA4 from search to a package, with no network request from any task, on the synthetic data in `tests/data/e2e` (see [The test profile](#the-test-profile)). Needs `--reviewer` and `--outdir` (it takes no value from your own site file, so neither has a default there) and the environment variable `CHD_ATLAS_ROOT`.
+- `test`: GATA4 from search to a package, with no network request from any task, on the synthetic data in `tests/data/e2e` (see [The test profile](#the-test-profile)). Needs `--atlas`, `--reviewer` and `--outdir` (it takes no value from your own site file, so none of them has a default there).
 - `conda`, `mamba`: build the curator environment from the pinned commit (see [Container profiles](#container-profiles), under Conda); no container engine, so a `claude_code` role is allowed.
 - `singularity`, `apptainer`: see [Container profiles](#container-profiles).
 - `podman`, `shifter`, `charliecloud`, `wave`: the template's generic profiles; not run with this pipeline. `docker` ran once, in CI (see [Container profiles](#container-profiles)).

@@ -254,8 +254,8 @@ replaces the samplesheet of step 1.
    `NXF_OFFLINE` is set and the plugin cached): HTTP is answered from a recorded cassette, and every model role runs on the scripted fake backend of
    `tests/data/e2e/site/shadow.GATA4.yaml`. It needs `chd-curator` on the `PATH` and `--atlas` naming an atlas
    checkout at the commit `tests/data/e2e/atlas-commit` pins. The site names no key, and a run with no Nextflow secret defined completed normally, so it needs no secret.
-   The profile takes no value from your own site file (`--reviewer`, `--outdir` and the cluster values are reset; the file is still parsed): give
-   `--reviewer` and `--outdir`, so a test run writes only where you say.
+   The profile takes no value from your own site file (`--atlas`, `--reviewer`, `--outdir` and the cluster values are reset; the file is still parsed): give
+   all three flags, so a test run writes only where you say.
 
    ```bash
    # from a checkout of this repository (the measured form: 27 tasks, 2 m 5 s)
