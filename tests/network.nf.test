@@ -21,7 +21,7 @@ nextflow_function {
         then {
             def modules = new File("${projectDir}/modules/local").listFiles().findAll { new File(it, 'main.nf').isFile() }
             def labelled = modules.findAll { new File(it, 'main.nf').text =~ /(?m)^\s*label\s+'network'/ }*.name.sort()
-            assert labelled == ['merge', 'place', 'search', 'texts', 'triage_requests']
+            assert labelled == ['merge', 'place', 'search', 'texts']
             labelled.each { name ->
                 def script = new File("${projectDir}/modules/local/${name}/main.nf").text
                 assert script.contains('in-scratch-root'), name
