@@ -123,11 +123,10 @@ workflow GENE_LITERATURE_CURATION {
         .map { _gene, meta, base, state -> [ meta, base, state ] }
 
     //
-    // The route of each gene: a new search starts at TRIAGE; start_at batch starts at READ. (The sheet refuses
-    // mode backfill, so READ's backfill branch is reached only from its own module tests.)
+    // The route of each gene: a new search starts at TRIAGE; start_at batch starts at READ.
     //
     def routed = ch_based.map { meta, _base, state -> [ meta, state ] }.branch { meta, _state ->
-        triage: meta.mode == 'new' && meta.start_at == 'search'
+        triage: meta.start_at == 'search'
         read: true
     }
     def site_config  = file(params.site_config, checkIfExists: true)

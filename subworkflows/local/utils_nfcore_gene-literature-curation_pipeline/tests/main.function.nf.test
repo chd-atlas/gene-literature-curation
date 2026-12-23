@@ -1104,8 +1104,7 @@ nextflow_function {
         }
         then {
             assert function.success
-            assert function.result == [gene: 'TBX20', typed: 'TBX20', mode: 'new', fields: null, start_at: 'batch',
-                                       study_types: 'PMID:40079339=cohort_sequencing']
+            assert function.result == [gene: 'TBX20', typed: 'TBX20', start_at: 'batch', study_types: 'PMID:40079339=cohort_sequencing']
         }
     }
 
@@ -1121,7 +1120,7 @@ nextflow_function {
         }
         then {
             assert function.success
-            assert function.result == [gene: 'MMP21', typed: 'MMP21', mode: 'new', fields: null, start_at: 'search']
+            assert function.result == [gene: 'MMP21', typed: 'MMP21', start_at: 'search']
         }
     }
 }

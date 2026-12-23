@@ -26,7 +26,7 @@ nextflow_workflow {
         when {
             workflow {
                 """
-                input[0] = channel.of([[gene: 'GATA4', typed: 'GATA4', mode: 'new', fields: null, start_at: 'search', run_id: '${spec.run}', shadow: true, base: 'b', key_env: ['extract': 'TEST_KEY_EXTRACT', 'blind-read': 'TEST_KEY_BLIND_READ', 'judge': 'TEST_KEY_JUDGE']], file('${work}/state')])
+                input[0] = channel.of([[gene: 'GATA4', typed: 'GATA4', start_at: 'search', run_id: '${spec.run}', shadow: true, base: 'b', key_env: ['extract': 'TEST_KEY_EXTRACT', 'blind-read': 'TEST_KEY_BLIND_READ', 'judge': 'TEST_KEY_JUDGE']], file('${work}/state')])
                 input[1] = '${atlas}'
                 input[2] = file('${projectDir}/tests/data/e2e/site/shadow.GATA4.yaml')
                 input[3] = '${dir}/cache'
@@ -71,7 +71,7 @@ nextflow_workflow {
         when {
             workflow {
                 """
-                input[0] = channel.of([[gene: 'NKX2-5', typed: 'NKX2-5', mode: 'new', fields: null, start_at: 'search', run_id: '${spec.run}', shadow: true, base: 'b', key_env: [:]], file('${work}/state')])
+                input[0] = channel.of([[gene: 'NKX2-5', typed: 'NKX2-5', start_at: 'search', run_id: '${spec.run}', shadow: true, base: 'b', key_env: [:]], file('${work}/state')])
                 input[1] = '${atlas}'
                 input[2] = file('${projectDir}/tests/data/e2e/site/shadow.NKX2-5.yaml')
                 input[3] = '${dir}/cache'
@@ -108,8 +108,8 @@ nextflow_workflow {
             workflow {
                 """
                 input[0] = channel.of(
-                    [[gene: 'GATA4', typed: 'GATA4', mode: 'new', fields: null, start_at: 'search', run_id: '${spec.run}', shadow: true, base: 'b', key_env: [:]], file('${states['GATA4']}/state')],
-                    [[gene: 'NKX2-5', typed: 'NKX2-5', mode: 'new', fields: null, start_at: 'search', run_id: '${spec.run}', shadow: true, base: 'b', key_env: [:]], file('${states['NKX2-5']}/state')])
+                    [[gene: 'GATA4', typed: 'GATA4', start_at: 'search', run_id: '${spec.run}', shadow: true, base: 'b', key_env: [:]], file('${states['GATA4']}/state')],
+                    [[gene: 'NKX2-5', typed: 'NKX2-5', start_at: 'search', run_id: '${spec.run}', shadow: true, base: 'b', key_env: [:]], file('${states['NKX2-5']}/state')])
                 input[1] = '${atlas}'
                 input[2] = file('${projectDir}/tests/data/e2e/site/mixed.yaml')
                 input[3] = '${dir}/cache'
@@ -147,7 +147,7 @@ nextflow_workflow {
         when {
             workflow {
                 """
-                input[0] = channel.of([[gene: 'NKX2-5', typed: 'NKX2-5', mode: 'new', fields: null, start_at: 'batch', run_id: '${spec.run}', shadow: true, base: 'b', key_env: [:]], file('${work}/state')])
+                input[0] = channel.of([[gene: 'NKX2-5', typed: 'NKX2-5', start_at: 'batch', run_id: '${spec.run}', shadow: true, base: 'b', key_env: [:]], file('${work}/state')])
                 input[1] = '${atlas}'
                 input[2] = file('${projectDir}/tests/data/e2e/site/shadow.NKX2-5.yaml')
                 input[3] = '${dir}/cache'
@@ -159,41 +159,6 @@ nextflow_workflow {
             def names = trace()*.name
             assert !names.any { it.contains('TEXTS') }
             assert names.count { it.contains('BATCH') } == 1 && names.count { it.contains('MERGE') } == 1
-        }
-    }
-
-    // A backfill enters at TEXTS (no search, no triage) and BATCH is asked for --mode backfill with the sheet's
-    // fields. This state has no finding to backfill, so curator refuses at the plan with "no paper to read": the
-    // gene finishes as nothing to read (BATCH exits 0, emits no state), and the task's script shows the flags.
-    test("a backfill enters at TEXTS and BATCH is planned as a backfill") {
-        def atlas = System.getenv('CHD_ATLAS_ROOT')
-        def trace = { -> new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> def c = l.split('\t', -1); [name: c[3], status: c[4], exit: c[5] == '-' ? null : (c[5] as Integer)] } }
-        def dir = File.createTempDir()
-        def work = new File(dir, 'w').path
-        def made = ['bash', "${projectDir}/tests/data/e2e/make-state.sh", atlas, work, 'NKX2-5', 'triage']*.toString().execute()
-        made.consumeProcessOutput(); made.waitFor()
-        assert made.exitValue() == 0
-        when {
-            workflow {
-                """
-                input[0] = channel.of([[gene: 'NKX2-5', typed: 'NKX2-5', mode: 'backfill', fields: 'screened', start_at: 'search', run_id: 'r1', shadow: true, base: 'b', key_env: [:]], file('${work}/state')])
-                input[1] = '${atlas}'
-                input[2] = file('${projectDir}/tests/data/e2e/site/shadow.NKX2-5.yaml')
-                input[3] = '${dir}/cache'
-                """
-            }
-        }
-        then {
-            assert workflow.success
-            def tasks = trace()
-            assert tasks.count { it.name.contains('TEXTS') && it.status == 'COMPLETED' } == 1
-            def batch = tasks.find { it.name.contains('BATCH') }
-            assert batch.exit == 0
-            assert !tasks.any { it.name.contains('EXTRACT') || it.name.contains('MERGE') }
-            def hash = new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> l.split('\t', -1) }.find { it[3].contains('BATCH') }[1]
-            def script = new File("${workDir}/${hash.split('/')[0]}").listFiles().find { it.name.startsWith(hash.split('/')[1]) }.toPath().resolve('.command.sh').toFile().text
-            assert script.contains("--mode 'backfill' --fields 'screened'")
-            assert workflow.out.nothing.size() == 1
         }
     }
 }

@@ -131,9 +131,8 @@ workflow PIPELINE_INITIALISATION {
     // Create channel from input file provided through params.input
     //
 
-    // One row per gene: [ meta(gene, mode, fields, start_at), state folder or null ].
-    // `fields` is always null from a samplesheet (the schema has no such column); BATCH reads meta.fields only for mode
-    // backfill, which the sheet refuses, and its module tests set it directly.
+    // One row per gene: [ meta(gene, start_at), state folder or null ]. The `mode` column has one value, new, so it is not
+    // carried on.
     // Every rule the schema can express is refused here, before any process runs.
     // --gene is a samplesheet of one row, written to a temporary file and read through the same schema, so the gene's
     // pattern is the samplesheet's own and the row is built by the one code path below.
@@ -719,8 +718,7 @@ def geneSheet(gene, study_types) {
 // A samplesheet row's meta as every process gets it. study_types is set only when the row names some, so a gene without
 // any keeps the meta it had before the column existed, and the column moves no cache key of its tasks.
 def rowMeta(meta) {
-    return [ gene: meta.gene, typed: meta.gene, mode: meta.mode ?: 'new', fields: meta.fields ?: null,
-             start_at: meta.start_at ?: 'search' ] + (meta.study_types ? [ study_types: meta.study_types ] : [:])
+    return [ gene: meta.gene, typed: meta.gene, start_at: meta.start_at ?: 'search' ] + (meta.study_types ? [ study_types: meta.study_types ] : [:])
 }
 
 //
