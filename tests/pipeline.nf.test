@@ -615,17 +615,17 @@ nextflow_pipeline {
     }
 
     test("start_at batch takes a state folder (made by the chain up to TEXTS) to a package, with no search and no TEXTS task") {
-        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def atlasDir = System.getenv('CHD_ATLAS_ROOT')   // not `atlas`: a local of that name would take the params block's value
         def dir = File.createTempDir()
         def work = new File(dir, 'w').path
-        def made = ['bash', "${projectDir}/tests/data/e2e/make-state.sh", atlas, work, 'NKX2-5', 'texts']*.toString().execute()
+        def made = ['bash', "${projectDir}/tests/data/e2e/make-state.sh", atlasDir, work, 'NKX2-5', 'texts']*.toString().execute()
         made.consumeProcessOutput(); made.waitFor()
         assert made.exitValue() == 0
         when {
             def sheet = new File("$outputDir/in.csv"); sheet.parentFile.mkdirs(); sheet.text = "gene,start_at,state\nNKX2-5,batch,${work}/state\n"
             params {
                 input           = sheet.toString()
-                atlas           = System.getenv('CHD_ATLAS_ROOT')
+                atlas           = atlasDir
                 site_config     = "${projectDir}/tests/data/e2e/site/shadow.NKX2-5.yaml"
                 reviewer        = 'Synthetic Test Reviewer'
                 run_id          = 'r1'
