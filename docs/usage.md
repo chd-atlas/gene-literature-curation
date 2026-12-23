@@ -56,8 +56,7 @@ The samplesheet takes only the columns in this table: any other column is refuse
 **Start-up refusals the table does not name.** The run is also refused at start for: an empty samplesheet (it needs at least one
 gene); an `--input` path that does not match `^\S+\.csv$` (no space, ending in `.csv`); a Nextflow secrets store that cannot be
 read; a model-process executor the check cannot decide (see [An EBI gateway example](#an-ebi-gateway-example), where the placement refusal is described), and
-Nextflow's own refusal of a dynamic executor. One refusal is not at start: `LLAMA_ASK` exits 2 without `--local_model_file`,
-at the task, after `SEARCH`. At launch, a warning (not a refusal) says "could not read the atlas HEAD with
+Nextflow's own refusal of a dynamic executor. At launch, a warning (not a refusal) says "could not read the atlas HEAD with
 git" when the launch host cannot read the atlas's commit; `base.json` then carries a null commit unless the curator image has git.
 
 **Why a state must have the atlas's base, and what that allows.** Every scratch root of a `start_at: batch` gene takes the state's
@@ -147,11 +146,11 @@ its model is not qualified; `--triage_shadow always` always does. No other role 
 The pipeline reads the site at start, in `PREFLIGHT`, with curator's own loader: a role the register refuses stops the run
 before any gene is worked on, and so does a `key_env` other than the two names in the next section.
 
-The triage screen is the one role a local model fills today; its three routes (`--screen_route ask|llama|cluster`; the default
+The triage screen is the one role a local model fills today; its two routes (`--screen_route ask|cluster`; the default
 is `cluster` when the site file has a `cluster:` section and `ask` otherwise) are described under [Local models](#local-models).
 On route `ask` a `triage-screen` role that is an `openai_compat` entry with no `settings.base_url` is refused at start (exit 2),
-because nothing answers it and the run would stop at `TRIAGE_SCREEN` after the search; the message names the three fixes (a
-`cluster:` section in the site file, or `--screen_route cluster`; `--screen_route llama`; or a `base_url` of a server you run).
+because nothing answers it and the run would stop at `TRIAGE_SCREEN` after the search; the message names the fixes (a
+`cluster:` section in the site file, or `--screen_route cluster`; or a `base_url` of a server you run).
 Every screen entry in curator v0.1.6.11's register is such an entry, and `site-init` writes no `base_url`.
 
 ## Keys and secrets
@@ -168,8 +167,8 @@ nextflow secrets set LLM_KEY <value>
 
 A secret reaches only the processes that need it. `conf/modules.config` gives each of the five model processes
 (`TRIAGE_SCREEN`, `TRIAGE_CHECK`, `EXTRACT`, `BLIND_READ`, `JUDGE`) the one key _its own role's backend_ names, and gives no
-other process a `secret` directive: not `PREFLIGHT`, not the code processes. `LLAMA_ASK` and `CLUSTER_ASK` run under the
-name `TRIAGE_SCREEN`, so the selector reaches them too and they receive the screen role's key when that role names one. A role mapped
+other process a `secret` directive: not `PREFLIGHT`, not the code processes. `CLUSTER_ASK` runs under the
+name `TRIAGE_SCREEN`, so the selector reaches it too and it receives the screen role's key when that role names one. A role mapped
 to `claude_code` is given none. A key exported in the shell that launches Nextflow reaches every local task, and no code process unsets
 `ANTHROPIC_API_KEY` or `LLM_KEY` (read from the modules, not measured), so keep keys out of the environment. The NCBI key is
 the opposite case: every task that reaches PubMed runs without one (`bin/in-scratch-root --network` unsets `NCBI_API_KEY`), so a
@@ -256,36 +255,35 @@ command line or in a `-params-file`, never in a `-c` config file.
 
 ### Input/output options
 
-| Parameter                 | Default                                                                                                       | Description                                                                                                                                                                                                                                                                                                                                  |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--gene`                  | none                                                                                                          | One gene symbol, the same as a samplesheet with that one row. Exactly one of `--gene` and `--input` is required.                                                                                                                                                                                                                             |
-| `--study_types`           | none                                                                                                          | With `--gene`: the study types `MERGE` cannot take from the readers, as the samplesheet's `study_types` column gives them (`PMID:<n>=<StudyType>`, several joined by `;`). Refused with `--input`.                                                                                                                                           |
-| `--input`                 | none: give this or `--gene`                                                                                   | Path to the comma-separated samplesheet: one row per gene.                                                                                                                                                                                                                                                                                   |
-| `--outdir`                | with `--gene`: the site file's `results` + `/<SYMBOL>`; with `--input`: none, give it                         | The output directory. A local directory only: see [Failure records and `--outdir`](#failure-records-and---outdir).                                                                                                                                                                                                                           |
-| `--atlas`                 | the site file's `atlas`                                                                                       | The atlas checkout the pipeline reads (never written). Its code runs from here.                                                                                                                                                                                                                                                              |
-| `--site_config`           | `$CHD_CURATOR_SITE`, else `~/.config/chd-curator/site.yaml`, when that file exists (the site file's own path) | The site config YAML that maps each model role to a backend.                                                                                                                                                                                                                                                                                 |
-| `--reviewer`              | the site file's `reviewer`                                                                                    | The name the review page shows as its reviewer.                                                                                                                                                                                                                                                                                              |
-| `--answer_cache`          | `<outdir>/answer-cache`                                                                                       | A directory of validated model answers, reused across runs.                                                                                                                                                                                                                                                                                  |
-| `--max_model_tasks`       | 4                                                                                                             | `maxForks` of each model process: `TRIAGE_SCREEN`, `TRIAGE_CHECK` (twice: its first round and its follow-up are two processes), `EXTRACT`, `BLIND_READ`, `JUDGE`, and `LLAMA_ASK` and `CLUSTER_ASK` when used. Up to that many tasks of each run at once, so up to six times that many model tasks in all: a limit per process, not per run. |
-| `--run_id`                | `nf-` plus the first 12 hex digits of the Nextflow session id                                                 | The run id, one path component; `-resume` keeps the session id. A `start_at: batch` row needs the run id of its state's run folder.                                                                                                                                                                                                          |
-| `--triage_shadow`         | `auto`                                                                                                        | `auto`: run the triage screen in shadow only when its model is not qualified; `always`: always shadow.                                                                                                                                                                                                                                       |
-| `--screen_route`          | `cluster` when the site file has a `cluster:` section, else `ask`                                             | Where the triage screen runs: `ask` (the site's own backend), `llama` (a local server in the pipeline's llama container) or `cluster` (a job over ssh).                                                                                                                                                                                      |
-| `--allow_multi_gene_runs` | `false`                                                                                                       | Allow a samplesheet of more than one gene (see [Samplesheet input](#samplesheet-input)).                                                                                                                                                                                                                                                     |
-| `--run_on`                | today                                                                                                         | The date the search records, `YYYY-MM-DD`.                                                                                                                                                                                                                                                                                                   |
-| `--batch_budget_kb`       | curator's own default                                                                                         | The text budget per reading batch, in kilobytes.                                                                                                                                                                                                                                                                                             |
-| `--http_cassette`         | none                                                                                                          | Hidden, tests only: a folder of recorded HTTP answers curator replays instead of reaching the network.                                                                                                                                                                                                                                       |
+| Parameter                 | Default                                                                                                       | Description                                                                                                                                                                                                                                                                                                                  |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--gene`                  | none                                                                                                          | One gene symbol, the same as a samplesheet with that one row. Exactly one of `--gene` and `--input` is required.                                                                                                                                                                                                             |
+| `--study_types`           | none                                                                                                          | With `--gene`: the study types `MERGE` cannot take from the readers, as the samplesheet's `study_types` column gives them (`PMID:<n>=<StudyType>`, several joined by `;`). Refused with `--input`.                                                                                                                           |
+| `--input`                 | none: give this or `--gene`                                                                                   | Path to the comma-separated samplesheet: one row per gene.                                                                                                                                                                                                                                                                   |
+| `--outdir`                | with `--gene`: the site file's `results` + `/<SYMBOL>`; with `--input`: none, give it                         | The output directory. A local directory only: see [Failure records and `--outdir`](#failure-records-and---outdir).                                                                                                                                                                                                           |
+| `--atlas`                 | the site file's `atlas`                                                                                       | The atlas checkout the pipeline reads (never written). Its code runs from here.                                                                                                                                                                                                                                              |
+| `--site_config`           | `$CHD_CURATOR_SITE`, else `~/.config/chd-curator/site.yaml`, when that file exists (the site file's own path) | The site config YAML that maps each model role to a backend.                                                                                                                                                                                                                                                                 |
+| `--reviewer`              | the site file's `reviewer`                                                                                    | The name the review page shows as its reviewer.                                                                                                                                                                                                                                                                              |
+| `--answer_cache`          | `<outdir>/answer-cache`                                                                                       | A directory of validated model answers, reused across runs.                                                                                                                                                                                                                                                                  |
+| `--max_model_tasks`       | 4                                                                                                             | `maxForks` of each model process: `TRIAGE_SCREEN`, `TRIAGE_CHECK` (twice: its first round and its follow-up are two processes), `EXTRACT`, `BLIND_READ`, `JUDGE`, and `CLUSTER_ASK` when used. Up to that many tasks of each run at once, so up to six times that many model tasks in all: a limit per process, not per run. |
+| `--run_id`                | `nf-` plus the first 12 hex digits of the Nextflow session id                                                 | The run id, one path component; `-resume` keeps the session id. A `start_at: batch` row needs the run id of its state's run folder.                                                                                                                                                                                          |
+| `--triage_shadow`         | `auto`                                                                                                        | `auto`: run the triage screen in shadow only when its model is not qualified; `always`: always shadow.                                                                                                                                                                                                                       |
+| `--screen_route`          | `cluster` when the site file has a `cluster:` section, else `ask`                                             | Where the triage screen runs: `ask` (the site's own backend, a local server you run included) or `cluster` (a job over ssh).                                                                                                                                                                                                 |
+| `--allow_multi_gene_runs` | `false`                                                                                                       | Allow a samplesheet of more than one gene (see [Samplesheet input](#samplesheet-input)).                                                                                                                                                                                                                                     |
+| `--run_on`                | today                                                                                                         | The date the search records, `YYYY-MM-DD`.                                                                                                                                                                                                                                                                                   |
+| `--batch_budget_kb`       | curator's own default                                                                                         | The text budget per reading batch, in kilobytes.                                                                                                                                                                                                                                                                             |
+| `--http_cassette`         | none                                                                                                          | Hidden, tests only: a folder of recorded HTTP answers curator replays instead of reaching the network.                                                                                                                                                                                                                       |
 
 ### Container options (hidden)
 
-| Parameter                   | Default                                                   | Description                                                                                                                                                                                                                                                                                                                                      |
-| --------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `--curator_commit`          | `ebdc2b66…a3d513`                                         | The commit of curator's v0.1.6.11 tag: the one pin `-profile conda` installs curator from. Not to be set: it also sets the git ref of the install command CLUSTER_ASK prints, and the conda environment carries its own copy of the sha, so a different value moves the cluster curator's path and that command's ref, and changes nothing else. |
-| `--curator_container`       | `ghcr.io/chd-atlas/curator@sha256:c3fa81d8…4971cce`       | The curator image every process but `LLAMA_ASK`, `CLUSTER_ASK` and `RUN_STATUS` runs in, pinned by digest (curator v0.1.6.11).                                                                                                                                                                                                                   |
-| `--curator_llama_container` | `ghcr.io/chd-atlas/curator-llama@sha256:82924ddd…9f32380` | The curator image with the llama.cpp server a local triage screen runs in, pinned by digest (curator v0.1.6.11).                                                                                                                                                                                                                                 |
+| Parameter             | Default                                             | Description                                                                                                                                                                                                                                                                                                                                      |
+| --------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--curator_commit`    | `ebdc2b66…a3d513`                                   | The commit of curator's v0.1.6.11 tag: the one pin `-profile conda` installs curator from. Not to be set: it also sets the git ref of the install command CLUSTER_ASK prints, and the conda environment carries its own copy of the sha, so a different value moves the cluster curator's path and that command's ref, and changes nothing else. |
+| `--curator_container` | `ghcr.io/chd-atlas/curator@sha256:c3fa81d8…4971cce` | The curator image every process but `CLUSTER_ASK` and `RUN_STATUS` runs in, pinned by digest (curator v0.1.6.11).                                                                                                                                                                                                                                |
 
 ### Local model options (hidden)
 
-`--local_model_file` and the `--cluster_*` parameters; see [Local models](#local-models) for each.
+The `--cluster_*` parameters; see [Local models](#local-models) for each.
 
 ### Institutional config and generic options (hidden, except three)
 
@@ -409,8 +407,7 @@ above refuses the role by name there. (`chd-curator check-setup` makes the same 
 ## Container profiles
 
 `-profile singularity` and `-profile apptainer` run every process but `CLUSTER_ASK` (which needs the host's `ssh` and
-`rsync`) and `RUN_STATUS` (which only prints) in the two images above, pulled from GHCR; `LLAMA_ASK` uses the llama image
-and all the others the curator image.
+`rsync`) and `RUN_STATUS` (which only prints) in the curator image above, pulled from GHCR.
 Both profiles bind the atlas read-only and the answer cache read-write, each at its real path (symbolic links resolved: curator's
 scratch roots link to resolved paths), and the workflow creates the answer-cache folder on the host before the first task. In the one Docker run measured (below) the containers ran, but the bind arguments the engine received were not read there. The
 test records the arguments the profile hands the engine (`tests/default.nf.test`, with a fake `docker` on the `PATH`); not
@@ -435,11 +432,9 @@ the atlas commit it pins, which the pipeline does not run, because it always run
 (`PYTHONPATH=<atlas>/src`).
 
 **Conda.** `-profile conda` (or `mamba`) gives every process that runs in the curator image, and `CLUSTER_ASK`, which runs in no container
-(all but `LLAMA_ASK`, which runs in the `curator-llama` image, and `RUN_STATUS`, which runs in neither), the environment in `assets/curator-environment.yml`: Python 3.12, `pip` and `git` from
+(all but `RUN_STATUS`, which runs in neither), the environment in `assets/curator-environment.yml`: Python 3.12, `pip` and `git` from
 conda-forge, and curator installed with pip from the one pinned commit, `params.curator_commit` (the same sha as in
-`.github/actions/native-env/action.yml`; `tests/test_curator_pin.py` compares the three). `--screen_route llama` is refused at start
-under conda or mamba, because the llama.cpp server it runs ships only in the `curator-llama` image: use `-profile docker` or
-`singularity`, or another `--screen_route`. One measured run (not a guarantee): `NXF_VER=25.10.4 nextflow run <repo> -profile test,conda` at commit 2ec035b on a workstation
+`.github/actions/native-env/action.yml`; `tests/test_curator_pin.py` compares the three). One measured run (not a guarantee): `NXF_VER=25.10.4 nextflow run <repo> -profile test,conda` at commit 2ec035b on a workstation
 with a fresh Miniforge 26.9.4-2 (conda 26.9.4) built the environment in 27.8 s (`.nextflow.log`, "Creating env using conda" to
 "'conda' create complete"). The environment is 470 MB (`du -sh`) and holds chd-curator 0.1.3 at commit 78632e1 (its
 `direct_url.json`); the whole test run took 3 min 7 s, with 27 tasks succeeded. Nextflow keeps the environment under the work
@@ -447,23 +442,32 @@ directory's `conda/` folder, so a run with a new `-w` builds it again.
 
 ## Local models
 
-The triage screen is the one role a local model fills today. A site reaches one in three ways; each is a
-different module that the workflow runs under the name `TRIAGE_SCREEN`, and the site config's `triage-screen`
-role says which model it is. Every value below is site-specific: set it in your own private config, never
-in this repository.
+The triage screen is the one role a local model fills today, and the site config's `triage-screen` role says which model
+it is. A site reaches one in two ways, and either runs under the name `TRIAGE_SCREEN`. Every value below is site-specific:
+set it in your own private config, never in this repository.
 
-1. **An endpoint the site already runs.** `TRIAGE_SCREEN` as built: the role is an `openai_compat` backend whose
-   `base_url` is that server. Nothing here needs setting.
-2. **A server inside the task (`LLAMA_ASK`).** The task starts a `llama-server` from the GGUF file, asks every
-   request, and stops it. It runs in the `curator-llama` image (`params.curator_llama_container`) under the
-   `local_model_big` label. It needs `params.local_model_file`, the GGUF's path; the file is staged as a link and
-   never copied. **The pipeline sets no resources for `local_model_big`**: the task gets the 1 CPU, 6 GB and 4 h of
-   `process_single` (`conf/base.config`), so a site must set `cpus` and `memory` (at least the model file's size, because the
-   server reads the whole model into memory; see the end of this section) and a `time` long enough for `withLabel:
-'local_model_big'` in its own config, and `executor = 'local'` if the site's default is a scheduler whose nodes lack the
-   curator image or the model. The server's flags are the role's `settings.server_args` in the site config, which must contain
-   `--load-mode none` and `--reasoning on` or `--reasoning off`.
-3. **A Slurm job over ssh (`CLUSTER_ASK`).** The task, which runs under the `cluster_ssh` label and is meant for the
+1. **A server you run (`--screen_route ask`).** Any server that speaks the OpenAI chat API: `llama-server`, vLLM or a
+   gateway, on this machine or another one the tasks can reach. Start it yourself, then give its address in the site file.
+   For DeepSeek, as curator's register records it:
+
+   ```yaml
+   roles:
+     triage-screen:
+       use: deepseek-v4-flash-cpu
+       settings:
+         base_url: http://127.0.0.1:8080/v1
+   ```
+
+   Start `llama-server` with the flags the register entry lists under `server_args` (`--load-mode none --reasoning off` for
+   this one). The address is not part of the model's identity, so the role is still the register's entry. No DeepSeek entry
+   has passed curator's qualification, so the pipeline runs the screen in shadow by itself: it answers every hit, and the
+   check decides. Under `-profile docker`, `127.0.0.1` is the task's own container and not this machine, so give an address the
+   container can reach (not measured).
+
+   Measured with this entry on the test profile without containers, against a stand-in server that returns scripted answers (no
+   model was loaded): 18 of 18 hits answered, and the gene was packaged.
+
+2. **A Slurm job over ssh (`CLUSTER_ASK`, `--screen_route cluster`).** The task, which runs under the `cluster_ssh` label and is meant for the
    local executor, copies the requests to the cluster with `rsync`, submits `cluster-ask.sbatch` with
    `ssh <host> sbatch`, polls `sacct`, and copies the answers back. A job that ends in any state but `COMPLETED`
    is cancelled and fails the task with the job id and the state (exit 75, or exit 2 when the job refused its own
@@ -562,7 +566,7 @@ in this repository.
      60 s poll test; a poll of 600 s or more against a cap is not run). Its
      `waits at most ... for job` line prints the wait it uses, and it exits 2 before anything reaches ssh when that is not
      positive (a cap of ten minutes or less), naming the cap and `cluster_max_hours`. `conf/test.config` sets such a cap
-     (`time: '1.h'`; under `-profile test` the task printed `task time limit 1h`), so a route-3 run under that profile has
+     (`time: '1.h'`; under `-profile test` the task printed `task time limit 1h`), so a cluster-route run under that profile has
      a 1 h limit and waits at most 50 minutes (measured by the module test) whatever `cluster_max_hours` says. Queue wait
      counts toward `cluster_max_hours`.
    - The poll loop waits while the job is `PENDING`, `RUNNING`, `CONFIGURING`, `COMPLETING`, `REQUEUED`, `RESIZING` or
@@ -570,15 +574,15 @@ in this repository.
      state that ends the loop (`PREEMPTED`, say) is `scancel`led by the task before it fails.
    - The task's remote folder `<cluster_dir>/<run id>/<gene>/<task hash>/` stays on the cluster; nothing removes it.
 
-**Route 3, measured once** (2026-11-28, Nextflow 25.10.4, curator v0.1.1). The run was `-profile test` (GATA4), with the screen
-on route 3: a CPU model served by llama-server in one Slurm job. Every other role kept the test profile's scripted answers. The
+**The cluster route, measured once** (2026-11-28, Nextflow 25.10.4, curator v0.1.1). The run was `-profile test` (GATA4), with the screen
+on that route: a CPU model served by llama-server in one Slurm job. Every other role kept the test profile's scripted answers. The
 job answered 18 of 18 requests with no failed row, in 4 min 11 s, at a 145 GB memory peak. The package matched an ordinary test
 run's except `package.json` (the screen's model and verdict), `report.json`, `report.md` and the review pages' build time.
 
-For routes 2 and 3 the GGUF may sit on a network filesystem. The server is started with `--load-mode none`, which reads the
+The GGUF may sit on a network filesystem. The server is started with `--load-mode none`, which reads the
 whole model into memory before serving, because a model memory-mapped from a network filesystem was measured generating at
-0.08-0.9 tokens per second (curator's CPU benchmark). The task's memory must therefore hold the model file, which is why a
-site sets `memory` for `local_model_big` (route 2) and the job's memory in the site file's `cluster.memory` (or `cluster_sbatch_args`) (route 3).
+0.08-0.9 tokens per second (curator's CPU benchmark). The job's memory must therefore hold the model file:
+set it in the site file's `cluster.memory` (or `cluster_sbatch_args`). The same holds for a server you start yourself.
 
 ## When a gene does not finish
 
@@ -603,8 +607,7 @@ every other status `infrastructure`), **not the cause**:
   given (`EXTRACT`, `BLIND_READ` and `JUDGE`) and every error row is an exhausted transient error (a backend unreachable, HTTP 429
   or 5xx, a `claude_code` call timing out or reporting an API error of 429, 5xx or a failed connection), or when the
   preflight's `claude --version` times out (with or without `--allow-errors`). One error row that is not transient makes it exit 1. The pipeline maps
-  `CLUSTER_ASK`'s ssh, rsync, sbatch and job-state failures, and `LLAMA_ASK`'s exit 1 from `serve-and-ask.sh`, to 75 (below);
-  a 75 that curator itself exits stays 75 in both: `LLAMA_ASK` maps only an exit 1 of `serve-and-ask.sh` to 75 and leaves other statuses as they are (measured with a curator double that exits 75), and `CLUSTER_ASK` maps a job that ends `FAILED` with any exit code but `2:` to 75, which includes a job whose own exit code is `75:0` (measured with a fake `sacct` reporting 75:0). Measured by `tests/pipeline.nf.test`: with GATA4's search answered by HTTP 503 from a copy of the test cassette, `SEARCH`
+  `CLUSTER_ASK`'s ssh, rsync, sbatch and job-state failures to 75 (below), and a 75 that curator itself exits stays 75: `CLUSTER_ASK` maps a job that ends `FAILED` with any exit code but `2:` to 75, which includes a job whose own exit code is `75:0` (measured with a fake `sacct` reporting 75:0). Measured by `tests/pipeline.nf.test`: with GATA4's search answered by HTTP 503 from a copy of the test cassette, `SEARCH`
   exits 75, `genes.tsv` lists GATA4 as `failed` at `SEARCH` with `kind` `infrastructure` and exit 75, `TRIAGE_APPLY` and `TEXTS` do not run, and
   the run exits 1 (the test asserts each); the same test failed at curator 3e9c7b9 (`SEARCH` exit 1, `content`).
   Every exit other than 1 and 75 that is not retried stops the run.
@@ -623,7 +626,7 @@ every other status `infrastructure`), **not the cause**:
 - **A task that outlives its `time` stops the run.** On the local executor Nextflow kills it; the kill has no exit status
   (2147483647), which the strategy treats as infrastructure and `terminate`s, with no retry. Measured with a 3 s limit on
   25.10.4; it holds for any local task, a long `claude_code` reader included, so size `time` for the model processes.
-- **On the `ask` route a triage outage is not a failed task; on the `llama` and `cluster` routes a screen outage can be
+- **On the `ask` route a triage outage is not a failed task; on the `cluster` route a screen outage can be
   (exit 75).** On the `ask` route the screen and the check run `ask --allow-errors`, so an unreachable gateway writes
   error rows and exits 0, and the gene fails only when the check goes unanswered. A screen task that fails drops its gene
   out of shadow; in shadow the gene goes on (the last bullet below).
@@ -633,15 +636,8 @@ every other status `infrastructure`), **not the cause**:
     measured separately).
   - A screen-only outage on the `ask` route does not fail the gene: in shadow the check answers every hit, and out of shadow a
     screen error row goes to the check (read from curator's combine, not measured here).
-  - On the `llama` route (`LLAMA_ASK`) a server that exits before it is healthy, or is not healthy in time, is a failed
-    task: `serve-and-ask.sh` exits 1, and `LLAMA_ASK` turns that 1 into 75 (its module test measures a server that exits
-    before it is healthy). The same 1, and so 75, comes from `serve-and-ask.sh` finding no free port and from `ask` meeting
-    an `OSError` (read from curator v0.1.3's `serve-and-ask.sh` and `ask.py`, not measured). A server that dies after it became healthy is not a failed task:
-    `ask` writes an error row for each request it did not answer, and the task succeeds (measured with the stub server: 2
-    rows answered, 1 error row, task successful); the check then decides those hits, as after an `ask` route outage. Its
-    other failures keep their codes (2 for a bad argument). What follows for a failed task is the shadow bullet's, below.
   - On the `cluster` route a screen failure is a failed task, because `CLUSTER_ASK` exits 75, or 2 when the job refused its
-    configuration, which stops the run (both measured by its module test).
+    configuration, which stops the run (both measured by its module test). What follows for a failed task is the next bullet's.
   - **A shadowed screen that fails keeps its gene.** In shadow the check decides every hit, so when the screen task fails
     with exit 1 or 75 the gene goes on with no screen answers and the check decides every hit; out of shadow the gene is
     dropped. `genes.tsv` lists the gene as `packaged` with one row naming the process (`TRIAGE_SCREEN`), its `kind`, `exit`
@@ -796,8 +792,7 @@ answers one request a second), and each model process runs at most `--max_model_
 override `PLACE`'s `maxForks 1` (a `withLabel: 'network'` or `withName: 'PLACE'` block that sets `maxForks` wins over the
 module's own directive, by Nextflow's rule that configuration beats a script's directives; not measured here) and break
 VariantValidator's limit, so leave `maxForks` alone for `PLACE`. A `claude_code` role must stay on the local executor, and so
-must the processes that call a cluster (`withLabel: 'cluster_ssh'`) (route 2 runs the model inside its own task, so it needs the local executor only when the nodes lack the image or the model); the
-pipeline sets no resources for `local_model_big` (see [Local models](#local-models)).
+must the processes that call a cluster (`withLabel: 'cluster_ssh'`).
 
 `EXTRACT`, `BLIND_READ` and `JUDGE` are one module, `ASK_BATCH`, under three names. A `withName` selector on `EXTRACT` still
 sets `EXTRACT` alone, but Nextflow also tries every selector against the module's name, so any pattern that matches

@@ -1,5 +1,5 @@
 //
-// The triage screen on the site's own backend (route `ask`). One of three small subworkflows, one per route,
+// The triage screen on the site's own backend (route `ask`). One of two small subworkflows, one per route,
 // each running its process as TRIAGE_SCREEN, so a trace row and curator's `report` see one name whatever the route.
 //
 include { TRIAGE_SCREEN } from '../../../modules/local/triage_screen'

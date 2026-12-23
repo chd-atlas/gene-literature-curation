@@ -97,8 +97,8 @@
                 },
                 "screen_route": {
                     "type": "string",
-                    "enum": ["ask", "llama", "cluster"],
-                    "description": "Where the triage screen runs: ask (the site's own backend, which for an openai_compat entry needs a settings.base_url), llama (a local server in the pipeline's llama container) or cluster (a job over ssh). Not given: cluster when the site file has a cluster: section, else ask.",
+                    "enum": ["ask", "cluster"],
+                    "description": "Where the triage screen runs: ask (the site's own backend, which for an openai_compat entry needs a settings.base_url, the address of a server that is running) or cluster (a job over ssh). Not given: cluster when the site file has a cluster: section, else ask.",
                     "fa_icon": "fas fa-route"
                 },
                 "run_on": {
@@ -125,7 +125,7 @@
             "title": "Container options",
             "type": "object",
             "fa_icon": "fas fa-box",
-            "description": "The curator release the pipeline pins (one commit) and the container images the processes run in, pinned by digest.",
+            "description": "The curator release the pipeline pins (one commit) and the container image the processes run in, pinned by digest.",
             "hidden": true,
             "properties": {
                 "curator_commit": {
@@ -139,14 +139,7 @@
                 "curator_container": {
                     "type": "string",
                     "default": "ghcr.io/chd-atlas/curator@sha256:c3fa81d8902d719e26863470851029ac64f64734f708cd1142b707f924971cce",
-                    "description": "The curator image every process but LLAMA_ASK, CLUSTER_ASK and RUN_STATUS runs in, pinned by digest.",
-                    "fa_icon": "fas fa-box",
-                    "hidden": true
-                },
-                "curator_llama_container": {
-                    "type": "string",
-                    "default": "ghcr.io/chd-atlas/curator-llama@sha256:82924dddc46882384d12ae29ff8159f07adf03019bb0db3cddee122069f32380",
-                    "description": "The curator image with the llama.cpp server a local triage screen runs in, pinned by digest.",
+                    "description": "The curator image every process but CLUSTER_ASK and RUN_STATUS runs in, pinned by digest.",
                     "fa_icon": "fas fa-box",
                     "hidden": true
                 }
@@ -156,73 +149,67 @@
             "title": "Local model options",
             "type": "object",
             "fa_icon": "fas fa-server",
-            "description": "Where a local model for the triage screen runs: a llama-server inside a task (route 2) or a Slurm job over ssh (route 3). Site-specific; set only in a private config.",
+            "description": "Where a local model for the triage screen runs as a Slurm job over ssh (--screen_route cluster). Site-specific; set only in a private config.",
             "hidden": true,
             "properties": {
-                "local_model_file": {
-                    "type": "string",
-                    "description": "Route 2 (LLAMA_ASK): the GGUF file the local llama-server loads. Set in a site's private config.",
-                    "fa_icon": "fas fa-server",
-                    "hidden": true
-                },
                 "cluster_host": {
                     "type": "string",
-                    "description": "Route 3 (CLUSTER_ASK): the ssh alias of the cluster's login node.",
+                    "description": "CLUSTER_ASK: the ssh alias of the cluster's login node.",
                     "fa_icon": "fas fa-server",
                     "hidden": true
                 },
                 "cluster_dir": {
                     "type": "string",
-                    "description": "Route 3: the remote working folder; each task uses <cluster_dir>/<run id>/<gene>/<task hash>/.",
+                    "description": "CLUSTER_ASK: the remote working folder; each task uses <cluster_dir>/<run id>/<gene>/<task hash>/.",
                     "fa_icon": "fas fa-server",
                     "hidden": true
                 },
                 "cluster_sbatch_args": {
                     "type": "string",
-                    "description": "Route 3: the sbatch options (partition, account, cpus, memory, time), one string, used as given. Optional: without it the request is built from cluster_partition, cluster_memory, cluster_job_hours and the screen entry's settings.cores.",
+                    "description": "CLUSTER_ASK: the sbatch options (partition, account, cpus, memory, time), one string, used as given. Optional: without it the request is built from cluster_partition, cluster_memory, cluster_job_hours and the screen entry's settings.cores.",
                     "fa_icon": "fas fa-server",
                     "hidden": true
                 },
                 "cluster_curator": {
                     "type": "string",
-                    "description": "Route 3: the chd-curator executable on the cluster, a venv's bin/chd-curator, as an absolute path or one starting $WORK/ or ~/. By default <cluster_dir>/curator-<12 hex of the pinned curator commit>/bin/chd-curator, where chd-curator check-setup --fix installs it when this machine's curator was installed from the pinned tag with git.",
+                    "description": "CLUSTER_ASK: the chd-curator executable on the cluster, a venv's bin/chd-curator, as an absolute path or one starting $WORK/ or ~/. By default <cluster_dir>/curator-<12 hex of the pinned curator commit>/bin/chd-curator, where chd-curator check-setup --fix installs it when this machine's curator was installed from the pinned tag with git.",
                     "fa_icon": "fas fa-server",
                     "hidden": true
                 },
                 "cluster_llama_server": {
                     "type": "string",
-                    "description": "Route 3: the llama-server executable on the cluster.",
+                    "description": "CLUSTER_ASK: the llama-server executable on the cluster.",
                     "fa_icon": "fas fa-server",
                     "hidden": true
                 },
                 "cluster_model_file": {
                     "type": "string",
-                    "description": "Route 3: the GGUF file on the cluster.",
+                    "description": "CLUSTER_ASK: the GGUF file on the cluster.",
                     "fa_icon": "fas fa-server",
                     "hidden": true
                 },
                 "cluster_modules": {
                     "type": "string",
-                    "description": "Route 3: space-separated environment modules the job loads first (optional; no commas).",
+                    "description": "CLUSTER_ASK: space-separated environment modules the job loads first (optional; no commas).",
                     "fa_icon": "fas fa-server",
                     "hidden": true
                 },
                 "cluster_partition": {
                     "type": "string",
-                    "description": "Route 3: the Slurm partition (site file: cluster.partition).",
+                    "description": "CLUSTER_ASK: the Slurm partition (site file: cluster.partition).",
                     "fa_icon": "fas fa-server",
                     "hidden": true
                 },
                 "cluster_memory": {
                     "type": "string",
-                    "description": "Route 3: the job's memory, a number with an optional K, M, G or T (site file: cluster.memory).",
+                    "description": "CLUSTER_ASK: the job's memory, a number with an optional K, M, G or T (site file: cluster.memory).",
                     "fa_icon": "fas fa-server",
                     "hidden": true
                 },
                 "cluster_job_hours": {
                     "type": "number",
                     "exclusiveMinimum": 0,
-                    "description": "Route 3: the time, in hours, the cluster job asks for (site file: cluster.max_hours). Not cluster_max_hours, which is how long the task waits for the job.",
+                    "description": "CLUSTER_ASK: the time, in hours, the cluster job asks for (site file: cluster.max_hours). Not cluster_max_hours, which is how long the task waits for the job.",
                     "fa_icon": "fas fa-server",
                     "hidden": true
                 },
@@ -230,7 +217,7 @@
                     "type": "number",
                     "minimum": 0,
                     "default": 120,
-                    "description": "Route 3: seconds between sacct polls.",
+                    "description": "CLUSTER_ASK: seconds between sacct polls.",
                     "fa_icon": "fas fa-server",
                     "hidden": true
                 },
@@ -238,7 +225,7 @@
                     "type": "integer",
                     "minimum": 1,
                     "default": 30,
-                    "description": "Route 3: how many sacct polls in a row may return no state before the job is cancelled and the task fails.",
+                    "description": "CLUSTER_ASK: how many sacct polls in a row may return no state before the job is cancelled and the task fails.",
                     "fa_icon": "fas fa-server",
                     "hidden": true
                 },
@@ -246,7 +233,7 @@
                     "type": "number",
                     "exclusiveMinimum": 0,
                     "default": 24,
-                    "description": "Route 3: the longest, in hours, the task waits for the job after submitting it; after that it cancels the job and fails. The task's own time limit is this plus one hour, unless process.resourceLimits caps it lower; the task then waits at most that cap less ten minutes.",
+                    "description": "CLUSTER_ASK: the longest, in hours, the task waits for the job after submitting it; after that it cancels the job and fails. The task's own time limit is this plus one hour, unless process.resourceLimits caps it lower; the task then waits at most that cap less ten minutes.",
                     "fa_icon": "fas fa-server",
                     "hidden": true
                 }

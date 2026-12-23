@@ -40,12 +40,6 @@ workflow PIPELINE_INITIALISATION {
 
     ch_versions = channel.empty()
 
-    // Refused first, so that a run that cannot work stops before anything asks conda.
-    // Route 2 runs llama.cpp's server, which only the curator-llama image ships: there is no conda environment for it.
-    if (!help && !help_full && params.screen_route == 'llama' && workflow.profile.tokenize(',').intersect(['conda', 'mamba']).size() >= 1) {
-        error "--screen_route llama needs the curator-llama container, and -profile conda or mamba runs none: use -profile docker or singularity, or a different --screen_route (ask or cluster)"
-    }
-
     //
     // Print version and exit if required and dump pipeline parameters to JSON file
     //
@@ -541,7 +535,7 @@ def sha256Hex(path) {
 // name, then this full path, so the check has to try the real ones; a role that runs in two places (the check, in two rounds) lists
 // both. curator's `report` matches trace rows on the simple names, so those are fixed too, and
 // tests/pipeline.nf.test compares this map with the names of a real run's trace. The screen is listed for its
-// `ask` route, the one a model role runs through; the llama and cluster routes run a local model.
+// `ask` route, the one a model role runs through; the cluster route runs a local model.
 //
 def roleProcesses() {
     return [

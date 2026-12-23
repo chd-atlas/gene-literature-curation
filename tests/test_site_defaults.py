@@ -117,7 +117,6 @@ class SiteDefaults(unittest.TestCase):
         self.assertEqual(self.params(site_env="")["screen_route"], "ask")
         (self.home / ".config" / "chd-curator" / "site.yaml").write_text(SITE)
         self.assertEqual(self.params("--screen_route", "ask")["screen_route"], "ask")
-        self.assertEqual(self.params("--screen_route", "llama")["screen_route"], "llama")
 
     def test_a_gene_gets_its_own_run_folder_under_the_results_folder(self):
         h = str(self.home)
