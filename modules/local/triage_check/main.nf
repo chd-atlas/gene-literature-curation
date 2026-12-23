@@ -1,4 +1,3 @@
-include { atlasEnv } from '../atlas_env'
 include { sq } from '../shell_quote'
 
 process TRIAGE_CHECK {
@@ -23,12 +22,13 @@ process TRIAGE_CHECK {
     def prefix = task.ext.prefix ?: "${meta.gene}.triage-check"
     // An error row is a hit the combine step sends on, so ask exits 0 over one.
     """
-    ${atlasEnv(atlas)}
+    export PYTHONPATH=${sq(atlas + '/src')}
+    export CHD_ATLAS_SRC=${sq(atlas + '/src')}
     mkdir -p ${sq(answer_cache)}
 
     chd-curator ask --role triage-check \\
         --requests '${requests}' --answers '${prefix}.answers.jsonl' \\
         --site ${sq(site_config)} --root ${sq(atlas)} --cache ${sq(answer_cache)} \\
-        --atlas-cli "\$ATLAS_CLI" --allow-errors
+        --allow-errors
     """
 }

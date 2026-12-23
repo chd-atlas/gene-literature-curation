@@ -1,4 +1,3 @@
-include { atlasEnv } from '../atlas_env'
 include { sq } from '../shell_quote'
 
 process BLIND_READ {
@@ -26,14 +25,15 @@ process BLIND_READ {
     // export-state then carries out only what the next step may start from, and refuses anything else
     // written under curation/ or local/. The answers file stays in the task directory, outside the root.
     """
-    ${atlasEnv(atlas)}
+    export PYTHONPATH=${sq(atlas + '/src')}
+    export CHD_ATLAS_SRC=${sq(atlas + '/src')}
     mkdir -p ${sq(answer_cache)}
 
     chd-curator scratch-root --atlas ${sq(atlas)} --dest root --gene '${meta.gene}' --state '${state}'
     chd-curator ask --role blind-read \\
         --requests '${requests}' --answers '${prefix}.answers.jsonl' \\
         --site ${sq(site_config)} --root root --cache ${sq(answer_cache)} \\
-        --atlas-cli "\$ATLAS_CLI" --validate check-batch --run '${meta.run_id}'
+        --validate check-batch --run '${meta.run_id}'
     chd-curator export-state --root root --gene '${meta.gene}' --run '${meta.run_id}' --dest state_out
     """
 }

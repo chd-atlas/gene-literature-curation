@@ -35,6 +35,25 @@ nextflow_process {
         }
     }
 
+    // CI sets CHD_ATLAS_CLI to the default path, so only a value of its own shows that it is used. A container run depends on it.
+    test("a CHD_ATLAS_CLI in the task's environment is the atlas executable PREFLIGHT runs") {
+        config "./atlas_cli.config"
+        when {
+            process {
+                """
+                input[0] = System.getenv('CHD_ATLAS_ROOT')
+                input[1] = file("\${projectDir}/tests/data/site/fake.yaml")
+                input[2] = ['MMP21']
+                input[3] = 'auto'
+                """
+            }
+        }
+        then {
+            assert process.success
+            assert new File("${launchDir}/atlas-cli.log").readLines()*.tokenize(' ')*.take(3) == [['literature', 'target', 'MMP21']]
+        }
+    }
+
     test("triage_shadow always records shadow") {
         when {
             process {

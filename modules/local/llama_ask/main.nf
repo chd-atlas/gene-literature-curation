@@ -1,4 +1,3 @@
-include { atlasEnv } from '../atlas_env'
 include { sq } from '../shell_quote'
 
 process LLAMA_ASK {
@@ -33,7 +32,8 @@ process LLAMA_ASK {
     def refusal = params.local_model_file ? '' : 'echo "LLAMA_ASK: params.local_model_file is not set (the GGUF the local server loads)" >&2; exit 2'
     """
     ${refusal}
-    ${atlasEnv(atlas)}
+    export PYTHONPATH=${sq(atlas + '/src')}
+    export CHD_ATLAS_SRC=${sq(atlas + '/src')}
     mkdir -p ${sq(answer_cache)}
 
     RC=0
@@ -41,7 +41,7 @@ process LLAMA_ASK {
         --site ${sq(site_config)} --role triage-screen --model-file ${sq(model_file)} \\
         -- --requests '${requests}' --answers '${prefix}.answers.jsonl' \\
         --root ${sq(atlas)} --cache ${sq(answer_cache)} \\
-        --atlas-cli "\$ATLAS_CLI" --allow-errors${shadow} || RC=\$?
+        --allow-errors${shadow} || RC=\$?
     # serve-and-ask.sh: its exit is ask's, 2 for a bad argument, and 1 when the server exited before it was healthy or
     # was not healthy in time, or when no port was free. ask itself exits 1 on an OSError, and with --allow-errors 0 on
     # error rows, so a server that dies after it was healthy leaves error rows for the requests it did not answer, and 0
