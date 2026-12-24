@@ -15,7 +15,7 @@ commands. The README has the flow diagram and the step table.
 register holds no `pass` entry for any role; for the four capable roles it holds only `reference` entries, all for
 `claude_code` models, and the pipeline refuses a `claude_code` role under a container engine or a non-local executor
 (below). Every container and scheduler command on this page is therefore for a site whose capable roles hold `pass`
-entries, and none does today. What has run: the [test profile](#the-test-profile), natively, on synthetic data; a replay of a real gene from its recorded answers (below, under [Samplesheet input](#samplesheet-input)); one cluster job in which a CPU model answered the shadowed triage screen (under [Local models](#local-models)); and the one container run described under [Container profiles](#container-profiles). No capable role has run on a live model.
+entries, and none does today. What has run: the [test profile](#the-test-profile) on synthetic data, natively and in containers (see [Container profiles](#container-profiles)); a replay of a real gene from its recorded answers (below, under [Samplesheet input](#samplesheet-input)); and one cluster job in which a CPU model answered the shadowed triage screen (under [Local models](#local-models)). Capable roles have answered on live models only in trial runs of one gene (TBX20), and none of the runs the [changelog](../CHANGELOG.md) describes reached a package.
 
 What a run needs, in the order this page covers it:
 
@@ -178,7 +178,7 @@ secret.
 ## Running the pipeline
 
 The typical command for running the pipeline is as follows. It is for a site whose capable roles hold `pass` entries, which none
-does today (see the top of this page), and it was not run (no release to give to `-r`; the one container run measured stopped at `TRIAGE_APPLY`, as the same inputs do natively, see [Container profiles](#container-profiles)):
+does today (see the top of this page), and it was not run (no release to give to `-r`, and only the test profile has run in containers, see [Container profiles](#container-profiles)):
 
 ```bash
 nextflow run chd-atlas/gene-literature-curation -r <release> -profile singularity \
@@ -307,12 +307,12 @@ The profile takes no value from your own site file (the file is still parsed, an
 value back to nothing (`conf/test.config`), so `--atlas`, `--reviewer` and `--outdir` are required and a test run writes only where you say
 (`tests/test_site_defaults.py` runs the profile against a decoy site file that sets every one of them).
 
-Measured on the workstation, natively, with curator installed non-editable at 3e9c7b9 (its `src` equals the v0.1.1 tag 9f94a62's, compared once when this was written, not re-checked here) and a scratch Nextflow home
-(`tests/with-test-home.sh`): the run (`nextflow run . -profile test`, from a checkout, at the revision this was written against) completed with 27 tasks
-succeeded in 2 m 5 s (Nextflow's own summary) and wrote the files listed in [the output](output.md). The remote form,
+Measured on the workstation, natively, with curator v0.1.6.11, Nextflow 25.10.4 and a scratch Nextflow home
+(`tests/with-test-home.sh`): the command above, from a checkout at commit 99e54bf, completed with 24 tasks
+succeeded in 2 m 32 s (Nextflow's own summary) and wrote the files listed in [the output](output.md). The remote form,
 `nextflow run chd-atlas/gene-literature-curation -r <revision> -profile test`, was not run: it fetches a revision from GitHub, and
 `-profile test_full` is the same data under another name (not run). The launcher itself may fetch nf-core/configs and the
-nf-schema plugin unless `NXF_OFFLINE` is set and the plugin cached. The site names no `key_env`, so the run uses no secret: the scratch home of `tests/with-test-home.sh` defines dummy ones, and an earlier run against a home that defined none completed the same way (27 tasks succeeded, exit 0). **Without
+nf-schema plugin unless `NXF_OFFLINE` is set and the plugin cached. The site names no `key_env`, so the run uses no secret: the scratch home of `tests/with-test-home.sh` defines dummy ones, and an earlier run against a home that defined none completed the same way (exit 0). **Without
 `--atlas`** the run stops at start, before any process, with `Missing required parameter(s): atlas`.
 
 Most sites hold the scripted answers of one gene, and `-profile test` uses the one-gene `shadow.GATA4` site, so the profile
@@ -409,25 +409,24 @@ above refuses the role by name there. (`chd-curator check-setup` makes the same 
 `-profile singularity` and `-profile apptainer` run every process but `CLUSTER_ASK` (which needs the host's `ssh` and
 `rsync`) and `RUN_STATUS` (which only prints) in the curator image above, pulled from GHCR.
 Both profiles bind the atlas read-only and the answer cache read-write, each at its real path (symbolic links resolved: curator's
-scratch roots link to resolved paths), and the workflow creates the answer-cache folder on the host before the first task. In the one Docker run measured (below) the containers ran, but the bind arguments the engine received were not read there. The
-test records the arguments the profile hands the engine (`tests/default.nf.test`, with a fake `docker` on the `PATH`); not
-measured: that any real engine accepts these binds, or a Singularity or Apptainer run. **A container run has no
-site that passes start-up today** (see the note at the top of this page), and container runs are not supported: see the measurement
-below. The pipeline also carries the template's `podman`, `shifter` and `charliecloud` profiles, and a `wave` profile; none
-of them has been run with this pipeline. `docker` ran once, in CI (below).
+scratch roots link to resolved paths), and the workflow creates the answer-cache folder on the host before the first task. A test records the arguments the profile
+hands the engine (`tests/default.nf.test`, with a fake `docker` on the `PATH`), and Apptainer accepted them in the runs measured below.
+**A container run has no site with real models that passes start-up today** (see the note at the top of this page), so container runs
+are not supported for a real gene. The pipeline also carries the template's `podman`, `shifter` and `charliecloud` profiles, and a `wave` profile; none
+of them has been run with this pipeline. `docker` ran once, in CI, and stopped at `TRIAGE_APPLY` (below).
 Without an engine profile the processes run natively and expect `chd-curator` on the `PATH`.
 
-**State of the images, as measured.** At 2026-11-28T15:16:52Z, with no credentials, an anonymous token was granted for both
-GHCR packages (`curator` and `curator-llama`), and `GET /v2/chd-atlas/<image>/manifests/<tag>` answered HTTP 200 for the
-v0.1.1 tags with a `docker-content-digest` equal to the pins then; the v0.1.2 manifests answered HTTP 200 by digest to an anonymous token (2026-11-30; a pull was not measured), and so did a manifest HEAD of `:v0.1.3` for each image, with a `docker-content-digest` equal to the digest pinned (2026-12-01; a manifest read, not a layer pull): the packages are public. **Not measured: a
-`singularity pull` or an `apptainer pull`, or a Singularity or Apptainer run of this pipeline.** The one container run measured
-(CI, Docker, at commit c0f551f, on GitHub's ubuntu runner, inside the nf-test test of `tests/default.nf.test` that runs
-`-profile test,docker`) used the test's own site, `tests/data/site/fake.yaml`, which scripts no answers. It ran PREFLIGHT
-through the last triage combine in containers, then stopped at `TRIAGE_APPLY` (exit 1: every hit still awaited the check; the
-error is ignored, so GATA4 was not packaged), exactly as the same inputs stop natively (measured natively on 25.10.4, with the
-same process sequence). No container has run past triage, so container runs stay unsupported. The Nextflow run itself
-completed; only the gene did not. What the other tests measure is a native run: `chd-curator` installed non-editable on
-the `PATH`, as in `.github/actions/native-env`. The images' digests are those of curator v0.1.6.11; each image is labelled with
+**What has run in containers.** Two runs of the download workflow (GitHub Actions 51396862422 and 51447068689, the second on commit
+c17b40b with 24 tasks) ran the whole test gene, `PREFLIGHT` to `REPORT`, from a downloaded copy with `-profile test,singularity`,
+Apptainer 1.3.4 and Nextflow 26.10.9. nf-core tools fetched the curator image from GHCR before the run. They used the test
+profile: synthetic data, recorded HTTP answers and scripted model answers, with no live PubMed and no real model. The atlas and
+the answer cache lay under the runner's home folder, which that workflow also mounts (`NXF_SINGULARITY_HOME_MOUNT`; Nextflow does
+not by default), so the runs do not show that the two binds are enough by themselves. Not run: `-profile apptainer`, Singularity
+itself, a scheduler, or a real gene in containers. An earlier Docker run in CI (commit c0f551f) stopped at `TRIAGE_APPLY`, as
+the same inputs do natively, because its site scripts no answers.
+
+What the other tests measure is a native run: `chd-curator` installed non-editable on
+the `PATH`, as in `.github/actions/native-env`. The image's digest is that of curator v0.1.6.11; the image is labelled with
 the atlas commit it pins, which the pipeline does not run, because it always runs the atlas it is given from `--atlas`
 (`PYTHONPATH=<atlas>/src`).
 
@@ -458,17 +457,20 @@ set it in your own private config, never in this repository.
          base_url: http://127.0.0.1:8080/v1
    ```
 
-   Start `llama-server` with the flags the register entry lists under `server_args` (`--load-mode none --reasoning off` for
-   this one). The address is not part of the model's identity, so the role is still the register's entry. No DeepSeek entry
+   Start `llama-server` with the entry's model file, `-c 32768 -np 4` (4 slots of 8192 tokens, as the entry was scored) and the
+   flags it lists under `server_args` (`--load-mode none --reasoning off` for this one). The address is not part of the model's identity, so the role is still the register's entry. No DeepSeek entry
    has passed curator's qualification, so the pipeline runs the screen in shadow by itself: it answers every hit, and the
-   check decides. Under `-profile docker`, `127.0.0.1` is the task's own container and not this machine, so give an address the
+   check decides. Check that the server answers before you start a run: a server that is down does not stop it or put a warning
+   in the log. The screen's requests then fail one by one (7 minutes for 18 hits, measured; several hundred can outlast the
+   task's time limit, which stops the run), the gene is packaged on the check's
+   decisions, and only the `failed` column of `triage-screen` in the gene's `report.md` shows it. Under `-profile docker`, `127.0.0.1` is the task's own container and not this machine, so give an address the
    container can reach (not measured).
 
    Measured with this entry on the test profile without containers, against a stand-in server that returns scripted answers (no
    model was loaded): 18 of 18 hits answered, and the gene was packaged.
 
-2. **A Slurm job over ssh (`CLUSTER_ASK`, `--screen_route cluster`).** The task, which runs under the `cluster_ssh` label and is meant for the
-   local executor, copies the requests to the cluster with `rsync`, submits `cluster-ask.sbatch` with
+2. **A Slurm job over ssh (`CLUSTER_ASK`, `--screen_route cluster`).** The task, which carries the `cluster_ssh` label and runs on the local
+   executor whatever a site's `process.executor` is, copies the requests to the cluster with `rsync`, submits `cluster-ask.sbatch` with
    `ssh <host> sbatch`, polls `sacct`, and copies the answers back. A job that ends in any state but `COMPLETED`
    is cancelled and fails the task with the job id and the state (exit 75, or exit 2 when the job refused its own
    configuration: see below), and the answers that came back stay in the task folder.
@@ -600,7 +602,7 @@ every other status `infrastructure`), **not the cause**:
 - **Exit 75 is infrastructure, and treated like exit 1.** The task's gene is dropped, the run goes on, and the failure is
   recorded with `kind` `infrastructure` (the cluster, ssh, the job, the model server or a service the task calls failed,
   which says nothing about the gene). Two sources: curator's own status for an outage, and the pipeline's own mapping.
-  Curator v0.1.3 exits 75 (read from its README and code at v0.1.2, and for `ask` from its `--help` at v0.1.3; measured for `SEARCH` only: see below) when PubMed is
+  Curator exits 75 (read from its README and code at v0.1.2, and for `ask` from its `--help` at v0.1.3; measured for `SEARCH` only: see below) when PubMed is
   unreachable or answers HTTP 429 or 5xx in `search` and `triage-requests` (`SEARCH`), `texts` (`TEXTS`, its PubMed step), `merge` (`MERGE`, when it adds a
   Publication) and `abstracts` and `add-publication` (which the pipeline does not run);
   when VariantValidator is unreachable or answers HTTP 429 or 5xx in `normalise` (`PLACE`); and in `ask`, when `--allow-errors` is not
@@ -645,7 +647,7 @@ every other status `infrastructure`), **not the cause**:
     file, so `qualify triage` has none to score. For a gene that kept its screen file, `chd-curator qualify triage <GENE>` takes
     `--screen` with that file, one `--check` for each check round the triage record holds, in order (`<GENE>.triage-check-1.answers.jsonl`,
     then `<GENE>.triage-check-2.answers.jsonl` when a follow-up round ran; see [the output](output.md)), `--run` with the run id, `--site` with the site config (its `triage-screen` role) and `--gold-root <atlas>` (`--site` is required in v0.1.2, `--gold-root` defaults to `.`; read from its code, the command was not run). The pinned
-    curator v0.1.3 takes `--check` more than once and merges the rounds as `triage-combine` does (read from the command's `--help`; the command was not run); v0.1.1 took one. Measured with the cluster fakes and an ssh that cannot make the
+    curator takes `--check` more than once and merges the rounds as `triage-combine` does (read from the command's `--help` at v0.1.3; the command was not run). Measured with the cluster fakes and an ssh that cannot make the
     remote folder (exit 75) on the shadow GATA4 site: the gene is packaged, the run exits 0, `genes.tsv` has the one
     `packaged` row, and the triage record has no screen answers file. What a `-resume` does with such a gene is not measured.
 
@@ -655,7 +657,7 @@ The cause is in the task's work folder, whose path `genes.tsv` gives: read its `
   read, and curator's `batch` says so with exit 2 and the line `error: <GENE>: no paper to read`; only the `BATCH`
   process recognises that line. The gene is finished as `nothing to read`: **nothing failed**, the run goes on and exits
   0 unless another gene failed, and the gene's triage decisions are published under `<outdir>/<GENE>/` (with its `triage/` record). It gets **no package, no review page and no
-  report**, because curator v0.1.3's `review-page` refuses a run that only triaged. The owner reads such a gene's triage
+  report**, because curator's `review-page` refuses a run that only triaged. The owner reads such a gene's triage
   decisions in the published `curation/literature/<GENE>.yaml`, and they reach no `chd-curator integrate`. Any other exit
   2 from `BATCH` still stops the run.
 
@@ -764,8 +766,8 @@ If `-profile` is not specified, the pipeline runs locally and expects `chd-curat
 
 - `test`: GATA4 from search to a package, with no network request from any task, on the synthetic data in `tests/data/e2e` (see [The test profile](#the-test-profile)). Needs `--atlas`, `--reviewer` and `--outdir` (it takes no value from your own site file, so none of them has a default there).
 - `conda`, `mamba`: build the curator environment from the pinned commit (see [Container profiles](#container-profiles), under Conda); no container engine, so a `claude_code` role is allowed.
-- `singularity`, `apptainer`: see [Container profiles](#container-profiles).
-- `podman`, `shifter`, `charliecloud`, `wave`: the template's generic profiles; not run with this pipeline. `docker` ran once, in CI (see [Container profiles](#container-profiles)).
+- `singularity`: ran the test profile in CI, with Apptainer; `apptainer`: not run (see [Container profiles](#container-profiles)).
+- `podman`, `shifter`, `charliecloud`, `wave`: the template's generic profiles; not run with this pipeline. `docker` ran once, in CI, and stopped at `TRIAGE_APPLY` (see [Container profiles](#container-profiles)).
 
 ### `-resume`
 

@@ -1,6 +1,6 @@
 //
 // The triage screen as a job on a cluster over ssh (route `cluster`), as TRIAGE_SCREEN. The process has no
-// container, and is meant for the local executor: its `cluster_ssh` label sets none, so a site's config must.
+// container and runs on the local executor whatever a site's generic `process.executor` is.
 //
 include { CLUSTER_ASK as TRIAGE_SCREEN } from '../../../modules/local/cluster_ask'
 
