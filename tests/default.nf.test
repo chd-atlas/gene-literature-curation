@@ -334,6 +334,47 @@ nextflow_pipeline {
         }
     }
 
+    test("the removed llama screen route is refused at start, naming what replaces it") {
+        when {
+            def sheet = { header, row -> def f = new File("$outputDir/in.csv"); f.parentFile.mkdirs(); f.text = "${header}\n${row}\n"; f.toString() }
+            def csv = sheet('gene', 'GATA4')
+            params {
+                input        = csv
+                atlas        = System.getenv('CHD_ATLAS_ROOT')
+                site_config  = "${projectDir}/tests/data/site/fake.yaml"
+                screen_route = 'llama'
+                outdir = "$outputDir"
+            }
+        }
+        then {
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert workflow.failed
+            assert workflow.trace.tasks().isEmpty()
+            assert text.contains("--screen_route (llama): Expected any of [ask, cluster] (the llama route was removed")
+        }
+    }
+
+    test("without parameter validation an unknown screen route is refused too, not run as ask") {
+        when {
+            def sheet = { header, row -> def f = new File("$outputDir/in.csv"); f.parentFile.mkdirs(); f.text = "${header}\n${row}\n"; f.toString() }
+            def csv = sheet('gene', 'GATA4')
+            params {
+                input           = csv
+                atlas           = System.getenv('CHD_ATLAS_ROOT')
+                site_config     = "${projectDir}/tests/data/site/fake.yaml"
+                screen_route    = 'llama'
+                validate_params = false
+                outdir = "$outputDir"
+            }
+        }
+        then {
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert workflow.failed
+            assert workflow.trace.tasks().isEmpty()
+            assert text.contains("--screen_route must be 'ask' or 'cluster', not 'llama'")
+        }
+    }
+
     test("reread is refused at start") {
         when {
             def sheet = { header, row -> def f = new File("$outputDir/in.csv"); f.parentFile.mkdirs(); f.text = "${header}\n${row}\n"; f.toString() }

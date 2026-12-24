@@ -35,9 +35,12 @@ workflow TRIAGE {
         ch_screen = SCREEN_CLUSTER.out.answers
         ch_usage  = SCREEN_CLUSTER.out.local_usage
     }
-    else {
+    else if (params.screen_route == 'ask') {
         SCREEN_ASK(requests.pending, atlas, site_config, answer_cache)
         ch_screen = SCREEN_ASK.out.answers
+    }
+    else {
+        error("--screen_route must be 'ask' or 'cluster', not '${params.screen_route}'")   // reached only with --validate_params false
     }
 
     // [ meta, requests, screen answers or [] ]. `remainder: true` keeps a gene whose screen task failed and was ignored

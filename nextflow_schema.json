@@ -98,6 +98,7 @@
                 "screen_route": {
                     "type": "string",
                     "enum": ["ask", "cluster"],
+                    "errorMessage": "the llama route was removed: start the model's server yourself and use ask, see Local models in docs/usage.md",
                     "description": "Where the triage screen runs: ask (the site's own backend, which for an openai_compat entry needs a settings.base_url, the address of a server that is running) or cluster (a job over ssh). Not given: cluster when the site file has a cluster: section, else ask.",
                     "fa_icon": "fas fa-route"
                 },

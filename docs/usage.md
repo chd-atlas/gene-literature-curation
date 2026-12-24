@@ -460,7 +460,10 @@ set it in your own private config, never in this repository.
    Start `llama-server` with the entry's model file, `-c 32768 -np 4` (4 slots of 8192 tokens, as the entry was scored) and the
    flags it lists under `server_args` (`--load-mode none --reasoning off` for this one). The address is not part of the model's identity, so the role is still the register's entry. No DeepSeek entry
    has passed curator's qualification, so the pipeline runs the screen in shadow by itself: it answers every hit, and the
-   check decides. Under `-profile docker`, `127.0.0.1` is the task's own container and not this machine, so give an address the
+   check decides. Check that the server answers before you start a run: a server that is down does not stop it or put a warning
+   in the log. The screen's requests then fail one by one (7 minutes for 18 hits, measured; several hundred can outlast the
+   task's time limit, which stops the run), the gene is packaged on the check's
+   decisions, and only the `failed` column of `triage-screen` in the gene's `report.md` shows it. Under `-profile docker`, `127.0.0.1` is the task's own container and not this machine, so give an address the
    container can reach (not measured).
 
    Measured with this entry on the test profile without containers, against a stand-in server that returns scripted answers (no

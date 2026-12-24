@@ -59,6 +59,6 @@ Renamed from `chd-atlas/literature-pipeline`. The rename changes the name of a p
 
 ### `Removed`
 
-- The `llama` screen route: `--screen_route llama`, `LLAMA_ASK`, `--local_model_file`, `--curator_llama_container` and the `local_model_big` label. It started a `llama-server` inside a task, in the `curator-llama` image. A local model (DeepSeek, say) still answers the screen in two ways: from a server you start yourself, whose address is the role's `settings.base_url`, or as a cluster job (`--screen_route cluster`). See "Local models" in `docs/usage.md`. A run that still passes a removed parameter is warned (`invalid input values`), not refused; `--screen_route llama` is refused.
+- The `llama` screen route: `--screen_route llama`, `LLAMA_ASK`, `--local_model_file`, `--curator_llama_container` and the `local_model_big` label. It started a `llama-server` inside a task, in the `curator-llama` image. A local model (DeepSeek, say) still answers the screen in two ways: from a server you start yourself, whose address is the role's `settings.base_url`, or as a cluster job (`--screen_route cluster`). See "Local models" in `docs/usage.md`. A run that still passes a removed parameter is warned (`invalid input values`), not refused; `--screen_route llama` is refused, with `--validate_params false` too.
 
 ### `Deprecated`
