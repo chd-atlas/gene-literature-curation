@@ -22,7 +22,7 @@ results: ~/runs
 cluster:
   host: cluster.example.invalid
   folder: $WORK/runs
-  partition: cpu.p
+  partition: part_a
   memory: 200G
   max_hours: 1.5
   llama_server: $WORK/llama-server
@@ -52,6 +52,7 @@ class SiteDefaults(unittest.TestCase):
     def params(self, *flags, site_env="unset"):
         env = dict(os.environ, NXF_OFFLINE="true", NXF_HOME=str(self.d / "nxf-home"),
                    NXF_OPTS=f"-Duser.home={self.home}", NXF_VER=os.environ.get("NXF_VER", "25.10.4"))
+        env["CHD_ATLAS_ROOT"] = "/env/atlas"   # the nf-test suites export it: no parameter may come from it
         env.pop("CHD_CURATOR_SITE", None)
         if site_env != "unset":
             env["CHD_CURATOR_SITE"] = site_env
@@ -67,7 +68,7 @@ class SiteDefaults(unittest.TestCase):
         self.assertEqual(p["site_config"], f"{h}/.config/chd-curator/site.yaml")
         self.assertEqual((p["reviewer"], p["atlas"], p["outdir"]), ("Site Reviewer", f"{h}/atlas-checkout", f"{h}/runs/TBX20"))
         self.assertEqual((p["cluster_host"], p["cluster_dir"], p["cluster_partition"], p["cluster_memory"]),
-                         ("cluster.example.invalid", "$WORK/runs", "cpu.p", "200G"))
+                         ("cluster.example.invalid", "$WORK/runs", "part_a", "200G"))
         self.assertEqual((p["cluster_llama_server"], p["cluster_model_file"]), ("$WORK/llama-server", "$WORK/model-00001-of-00002.gguf"))
         self.assertEqual(p["cluster_modules"], "toolchain/1.0 other/2")
         self.assertEqual(p["cluster_job_hours"], 1.5)
@@ -88,8 +89,8 @@ class SiteDefaults(unittest.TestCase):
     def test_a_flag_wins_over_the_file(self):
         other = self.d / "other.yaml"
         other.write_text("reviewer: Other\natlas: /elsewhere\n")
-        p = self.params("--reviewer", "Flag", "--cluster_partition", "gpu.p", "--site_config", str(other))
-        self.assertEqual((p["reviewer"], p["cluster_partition"]), ("Flag", "gpu.p"))
+        p = self.params("--reviewer", "Flag", "--cluster_partition", "part_b", "--site_config", str(other))
+        self.assertEqual((p["reviewer"], p["cluster_partition"]), ("Flag", "part_b"))
         # the explicit file is the one the other defaults come from, and it holds no cluster section
         self.assertEqual((p["site_config"], p["atlas"], p["cluster_host"], p["outdir"]), (str(other), "/elsewhere", None, None))
         # a flag given an empty file's worth of defaults still wins over a populated default file
@@ -116,7 +117,6 @@ class SiteDefaults(unittest.TestCase):
         self.assertEqual(self.params(site_env="")["screen_route"], "ask")
         (self.home / ".config" / "chd-curator" / "site.yaml").write_text(SITE)
         self.assertEqual(self.params("--screen_route", "ask")["screen_route"], "ask")
-        self.assertEqual(self.params("--screen_route", "llama")["screen_route"], "llama")
 
     def test_a_gene_gets_its_own_run_folder_under_the_results_folder(self):
         h = str(self.home)
@@ -136,13 +136,13 @@ class SiteDefaults(unittest.TestCase):
         # the default file is a decoy that names everything a site can set; nothing of it may reach a test run
         p = self.params("-profile", "test")
         self.assertEqual(p["site_config"], f"{self.proj}/tests/data/e2e/site/shadow.GATA4.yaml")
-        for k in ("reviewer", "outdir", "cluster_host", "cluster_dir", "cluster_curator", "cluster_llama_server", "cluster_model_file",
+        for k in ("reviewer", "atlas", "outdir", "cluster_host", "cluster_dir", "cluster_curator", "cluster_llama_server", "cluster_model_file",
                   "cluster_modules", "cluster_partition", "cluster_memory", "cluster_job_hours"):
             self.assertIsNone(p[k], k)
         self.assertEqual(p["screen_route"], "ask")
-        # a flag still wins: the documented test command gives --reviewer and --outdir
-        p = self.params("-profile", "test", "--reviewer", "Flag", "--outdir", "/flag/out")
-        self.assertEqual((p["reviewer"], p["outdir"]), ("Flag", "/flag/out"))
+        # a flag still wins: the documented test command gives --atlas, --reviewer and --outdir
+        p = self.params("-profile", "test", "--atlas", "/flag/atlas", "--reviewer", "Flag", "--outdir", "/flag/out")
+        self.assertEqual((p["atlas"], p["reviewer"], p["outdir"]), ("/flag/atlas", "Flag", "/flag/out"))
 
     def test_tilde_paths_expand(self):
         p = self.params("--gene", "TBX20")

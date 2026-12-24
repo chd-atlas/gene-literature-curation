@@ -1,4 +1,4 @@
-// Route 3: a Slurm job on a remote cluster over ssh. Nothing here contacts a host: ssh, rsync, sbatch and sacct are
+// The cluster route: a Slurm job on a remote cluster over ssh. Nothing here contacts a host: ssh, rsync, sbatch and sacct are
 // fakes (tests/data/fakes) that log their argv under <cluster_dir>/.fake/ and run the remote command in a local
 // folder standing in for the cluster, where the real cluster-ask.sbatch and serve-and-ask.sh run curator's stub server.
 // Every paper and hit is synthetic. Needs CHD_ATLAS_ROOT and the curator venv's bin on PATH.
@@ -803,7 +803,7 @@ nextflow_process {
                 params {
                     cluster_host         = 'testcluster'
                     cluster_dir          = "${dir}/cluster"
-                    cluster_partition    = 'all_cpu.p'
+                    cluster_partition    = 'part_a'
                     cluster_memory       = '200G'
                     cluster_job_hours    = c.hours
                     cluster_curator      = ['bash', '-c', 'command -v chd-curator'].execute().text.trim()
@@ -823,7 +823,7 @@ nextflow_process {
             then {
                 assert process.success
                 def sbatch = new File(dir, 'cluster/.fake/argv.log').readLines().find { it.startsWith('sbatch') }
-                assert sbatch.contains('[--partition=all_cpu.p]') && sbatch.contains('[--cpus-per-task=3]')
+                assert sbatch.contains('[--partition=part_a]') && sbatch.contains('[--cpus-per-task=3]')
                 assert sbatch.contains('[--mem=200G]') && sbatch.contains("[--time=${c.time}]")
                 assert new groovy.json.JsonSlurper().parseText(new File(process.out.local_usage[0][1]).text).cpus == 3
             }
@@ -876,7 +876,7 @@ nextflow_process {
                 cluster_host         = 'testcluster'
                 cluster_dir          = "${dir}/cluster"
                 cluster_sbatch_args  = '--partition=p1 --cpus-per-task=2'
-                cluster_partition    = 'all_cpu.p'
+                cluster_partition    = 'part_a'
                 cluster_memory       = '200G'
                 cluster_job_hours    = 2
                 cluster_curator      = ['bash', '-c', 'command -v chd-curator'].execute().text.trim()
@@ -897,7 +897,7 @@ nextflow_process {
             assert process.success
             def sbatch = new File(dir, 'cluster/.fake/argv.log').readLines().find { it.startsWith('sbatch') }
             assert sbatch.contains('[--partition=p1]') && sbatch.contains('[--cpus-per-task=2]')
-            assert !sbatch.contains('--mem') && !sbatch.contains('--time') && !sbatch.contains('all_cpu.p') && !sbatch.contains('--cpus-per-task=3')
+            assert !sbatch.contains('--mem') && !sbatch.contains('--time') && !sbatch.contains('part_a') && !sbatch.contains('--cpus-per-task=3')
         }
     }
 

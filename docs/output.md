@@ -6,7 +6,7 @@ This document describes what a run writes to `--outdir`. All paths are relative 
 are `find <outdir> -type f | sort` after two native runs on the synthetic data of `tests/data/e2e`, with curator v0.1.1 and
 the atlas pinned in `tests/data/e2e/atlas-commit`:
 
-- `nextflow run . -profile test --reviewer <name> --outdir <outdir>` (GATA4, a packaged gene);
+- `nextflow run . -profile test --atlas <atlas> --reviewer <name> --outdir <outdir>` (GATA4, a packaged gene);
 - the same with `--input <a sheet naming NKX2-5> --site_config tests/data/e2e/site/nothing.NKX2-5.yaml`, the way
   `tests/pipeline.nf.test`'s nothing-to-read test runs it (NKX2-5, a gene with nothing to read).
 
@@ -145,7 +145,7 @@ applied). It is published for every gene that reaches triage, whether it is late
 fails, and a stage that scores the screen against a gold needs exactly these files:
 
 - `triage-requests.jsonl`: one request per pending hit (`SEARCH` found it and the literature file does not decide it yet).
-- `<GENE>.triage-screen.answers.jsonl`: the screen's answer to each request, whichever route made it (`ask`, `llama`, or the
+- `<GENE>.triage-screen.answers.jsonl`: the screen's answer to each request, whichever route made it (`ask`, or the
   answers `cluster` fetched). A gene with no pending hit has no screen file.
 - `<GENE>.triage-check-1.answers.jsonl`, and `<GENE>.triage-check-2.answers.jsonl` when a follow-up round ran: the check's
   answers, only for the hits the combine step owed it.
@@ -264,7 +264,7 @@ GATA4	packaged	-	-	-	-
     started, written by the workflow once the start-up checks passed. A resume into this `--outdir` under another curator
     is refused first, and so is a resume into an `--outdir` that holds no such file. The record is that of the last run
     whose start-up checks passed in this `--outdir`: when runs of different genes share it, the curator it names need not
-    be that of a session resumed by name (read from the code, not measured). On route 3 the screen runs the cluster's own
+    be that of a session resumed by name (read from the code, not measured). On the cluster route the screen runs the cluster's own
     `chd-curator`, whose version no output records.
   - `params_*.json`: the parameters used by the pipeline run.
   - `gene-literature-curation_software_versions.yml`: the pipeline and Nextflow versions.

@@ -70,7 +70,8 @@ For more information about linting tests, see [nf-core/tools API documentation](
 Each nf-core pipeline should be set up with a minimal set of test data.
 GitHub Actions runs the pipeline on this data to ensure it runs through and exits successfully.
 If there are any failures then the automated tests fail.
-CI runs them on Nextflow 25.10.4 only.
+The test workflow runs them on Nextflow 25.10.4; the download workflow, on pull requests to `main`, runs the test profile on
+the newest release.
 
 ### Patch release
 

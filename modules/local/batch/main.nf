@@ -21,8 +21,6 @@ process BATCH {
 
     script:
     // The extract and the blind-read rows of a batch are identical, so one file serves both roles.
-    // `--fields` serves a backfill, which only this module's tests reach: the samplesheet refuses `mode: backfill` and a `fields` column.
-    def fields = meta.mode == 'backfill' ? " --fields '${meta.fields}'" : ''
     def budget = params.batch_budget_kb ? " --budget-kb ${params.batch_budget_kb as int}" : ''
     """
     # A run with no paper to read (every hit excluded, or every included paper already cited) is a result: curator's
@@ -31,7 +29,7 @@ process BATCH {
     rc=0
     in-scratch-root --atlas ${sq(atlas)} --gene '${meta.gene}' --state '${state}' \\
         --run '${meta.run_id}' --dest state_out \\
-        -- chd-curator batch '${meta.gene}' --run '${meta.run_id}' --mode '${meta.mode}'${fields}${budget} --root root \\
+        -- chd-curator batch '${meta.gene}' --run '${meta.run_id}' --mode new${budget} --root root \\
         :: chd-curator read-requests '${meta.gene}' --run '${meta.run_id}' --role extract --out requests.jsonl --root root \\
         > batch.out 2>&1 || rc=\$?
     cat batch.out

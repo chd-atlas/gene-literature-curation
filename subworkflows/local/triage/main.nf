@@ -1,14 +1,12 @@
 //
-// TRIAGE: from a gene to its hits decided. SEARCH, TRIAGE_REQUESTS, the screen (a route per site), the
+// TRIAGE: from a gene to its hits decided. SEARCH (which writes the triage requests), the screen (a route per site), the
 // combine, the check, a follow-up check when the combine still owes one, and APPLY.
 //
 include { SEARCH                                                              } from '../../../modules/local/search'
-include { TRIAGE_REQUESTS                                                     } from '../../../modules/local/triage_requests'
 include { TRIAGE_COMBINE; TRIAGE_COMBINE as TRIAGE_COMBINE_CHECKED
           TRIAGE_COMBINE as TRIAGE_COMBINE_FOLLOWED_UP                        } from '../../../modules/local/triage_combine'
 include { TRIAGE_APPLY                                                        } from '../../../modules/local/triage_apply'
 include { SCREEN_ASK                                                          } from '../screen_ask'
-include { SCREEN_LLAMA                                                        } from '../screen_llama'
 include { SCREEN_CLUSTER                                                      } from '../screen_cluster'
 include { CHECK_ROUND as CHECK_FIRST; CHECK_ROUND as CHECK_FOLLOWUP           } from '../check_round'
 
@@ -22,30 +20,27 @@ workflow TRIAGE {
 
     main:
     SEARCH(ch_in, atlas)
-    TRIAGE_REQUESTS(SEARCH.out.state, atlas)
 
     // A gene with no pending hit never reaches a model step: its (empty) requests file goes straight to the
     // combine, which writes a decisions file with nothing in it, and APPLY applies nothing.
-    def requests = TRIAGE_REQUESTS.out.requests.branch { _meta, f ->
+    def requests = SEARCH.out.requests.branch { _meta, f ->
         pending: f.size() > 0
         none: true
     }
 
     def ch_screen
-    def ch_usage = channel.empty()   // [ meta, sidecar ]: only a local route writes one
-    if (params.screen_route == 'llama') {
-        SCREEN_LLAMA(requests.pending, atlas, site_config, answer_cache)
-        ch_screen = SCREEN_LLAMA.out.answers
-        ch_usage  = SCREEN_LLAMA.out.local_usage
-    }
-    else if (params.screen_route == 'cluster') {
+    def ch_usage = channel.empty()   // [ meta, sidecar ]: only the cluster route writes one
+    if (params.screen_route == 'cluster') {
         SCREEN_CLUSTER(requests.pending, atlas, site_config, answer_cache)
         ch_screen = SCREEN_CLUSTER.out.answers
         ch_usage  = SCREEN_CLUSTER.out.local_usage
     }
-    else {
+    else if (params.screen_route == 'ask') {
         SCREEN_ASK(requests.pending, atlas, site_config, answer_cache)
         ch_screen = SCREEN_ASK.out.answers
+    }
+    else {
+        error("--screen_route must be 'ask' or 'cluster', not '${params.screen_route}'")   // reached only with --validate_params false
     }
 
     // [ meta, requests, screen answers or [] ]. `remainder: true` keeps a gene whose screen task failed and was ignored
@@ -86,7 +81,7 @@ workflow TRIAGE {
     TRIAGE_APPLY(SEARCH.out.state.join(ch_decisions), atlas)
 
     emit:
-    local_usage = ch_usage                          // channel: [ meta, sidecar ] of a local screen; empty on the ask route
+    local_usage = ch_usage                          // channel: [ meta, sidecar ] of a cluster screen; empty on the ask route
     state     = TRIAGE_APPLY.out.state                  // channel: [ meta, state ] after the decisions are applied
     decisions = ch_decisions                            // channel: [ meta, decisions.json ], the file APPLY read
     answers   = ch_screen.map { meta, f -> [ meta, 'triage-screen', f ] }

@@ -11,10 +11,10 @@ cd "$(dirname "$0")/.."
 
 shard_files() {
   case "$1" in
-    modules-code)  echo modules/local/{batch,checks,compare,merge,report,search,texts,triage_apply,triage_combine,triage_requests}/tests/main.nf.test
-                   echo modules/local/{extract,blind_read}/tests/{main,secret}.nf.test ;;
-    modules-model) echo modules/local/{base,judge,triage_check,preflight,triage_screen}/tests/{main,secret}.nf.test
-                   echo modules/local/{cluster_ask,llama_ask}/tests/main.nf.test
+    modules-code)  echo modules/local/{batch,checks,merge,report,search,texts,triage_apply,triage_combine}/tests/main.nf.test
+                   echo modules/local/ask_batch/tests/{main,secret}.nf.test ;;
+    modules-model) echo modules/local/{base,triage_check,preflight,triage_screen}/tests/{main,secret}.nf.test
+                   echo modules/local/cluster_ask/tests/main.nf.test
                    echo modules/local/{base,preflight}/tests/launcher.nf.test modules/local/preflight/tests/claude.nf.test modules/local/cluster_ask/tests/real-rsync.nf.test ;;
     subworkflows)  echo subworkflows/local/{read,triage,judge}/tests/main.nf.test
                    echo subworkflows/local/utils_nfcore_gene-literature-curation_pipeline/tests/main.function.nf.test ;;

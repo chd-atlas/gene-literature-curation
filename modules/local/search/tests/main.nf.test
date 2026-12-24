@@ -12,7 +12,7 @@ nextflow_process {
     tag "modules_local"
     tag "search"
 
-    test("the recorded search writes one pending triage entry per hit into the exported state, and the atlas is untouched") {
+    test("the recorded search writes one pending triage entry per hit into the exported state and one request row per hit, and the atlas is untouched") {
         def atlas = System.getenv('CHD_ATLAS_ROOT')
         def before = ['git', '-C', atlas, 'status', '--porcelain', '--ignored'].execute().text
         def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4'].execute().text)
@@ -33,12 +33,41 @@ nextflow_process {
             assert entries*.getAt(0).sort() == spec.pmids
             assert entries*.getAt(1).unique() == ['pending']
             assert lit.contains("run_on: ${spec.run_on}")
+            def rows = new File(process.out.requests[0][1].toString()).readLines().collect { new groovy.json.JsonSlurper().parseText(it) }
+            assert rows*.key == spec.pmids.collect { "PMID:${it}".toString() }
+            assert rows.every { it.gene == 'GATA4' && it.inputs.hit.startsWith("PMID:${it.key.substring(5)}") }
             // no run folder yet: SEARCH exports only the three mutable files
             def files = new File(state.toString()).toPath().with { root ->
                 java.nio.file.Files.walk(root).filter { java.nio.file.Files.isRegularFile(it) }.collect { root.relativize(it).toString() }
             }.sort()
             assert files == ['curation/.id_registry.yaml', 'curation/literature/GATA4.yaml', 'curation/publications.yaml']
             assert ['git', '-C', atlas, 'status', '--porcelain', '--ignored'].execute().text == before
+        }
+    }
+
+    test("a gene whose hits are all decided already gets an empty requests file and the process succeeds") {
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def work = new File(File.createTempDir(), 'w').path
+        def made = ['bash', "${projectDir}/tests/data/e2e/make-state.sh", atlas, work, 'GATA4', 'search']*.toString().execute()
+        made.consumeProcessOutput(); made.waitFor()
+        assert made.exitValue() == 0
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
+        def decided = new File(work, 'decided'); decided.mkdirs()
+        ['cp', '-r', "${work}/state/.", decided.path]*.toString().execute().waitFor()
+        def lit = new File(decided, 'curation/literature/GATA4.yaml')
+        lit.text = lit.text.replace('decision: pending', 'decision: included')
+        assert !lit.text.contains('pending')
+        when {
+            process {
+                """
+                input[0] = [[gene: 'GATA4', run_id: '${spec.run}'], file('${decided}')]
+                input[1] = '${atlas}'
+                """
+            }
+        }
+        then {
+            assert process.success
+            assert new File(process.out.requests[0][1].toString()).length() == 0
         }
     }
 
