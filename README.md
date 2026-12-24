@@ -75,26 +75,26 @@ The check compares four columns, per process: **Process**, the class of **Tier**
 
 <!-- steps:start -->
 
-| Process          | Tier                                     | Tier label     | network | What it does                                                                                                                                                                          |
-| ---------------- | ---------------------------------------- | -------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PREFLIGHT`      | Code                                     | -              | no      | checks the site configuration, that `claude` runs when a role maps to it, and the genes against the atlas before anything starts; a refusal stops the run                             |
-| `BASE`           | Code                                     | -              | no      | records the atlas's base digests, its commit and the texts digested                                                                                                                   |
-| `SEARCH`         | Code + fetch (PubMed)                    | -              | yes     | the gene's hits, and one request per pending hit, from PubMed's record of it                                                                                                          |
-| `TRIAGE_SCREEN`  | Local model                              | `tier_local`   | no      | include, or exclude with a reason, for every hit (shadowed until the screen qualifies)                                                                                                |
-| `CLUSTER_ASK`    | Local model                              | `cluster_ssh`  | no      | the screen's role on a cluster over ssh, in place of `TRIAGE_SCREEN`                                                                                                                  |
-| `TRIAGE_CHECK`   | Capable model                            | `tier_capable` | no      | in shadow (every real site today), every hit; otherwise the screen's exclusions in risky or escalated classes, the audit sample, thin hits and every hit the screen did not answer    |
-| `TRIAGE_COMBINE` | Code                                     | -              | no      | in shadow the check decides each hit; otherwise a hit is included if either step includes it                                                                                          |
-| `TRIAGE_APPLY`   | Code                                     | -              | no      | writes the decisions into the gene's literature file                                                                                                                                  |
-| `TEXTS`          | Code + fetch (Europe PMC, PMC, OpenAlex) | -              | yes     | full texts and supplements                                                                                                                                                            |
-| `BATCH`          | Code                                     | -              | no      | batch manifests and each role's requests                                                                                                                                              |
-| `ASK_BATCH`      | Capable model                            | `tier_capable` | no      | as `EXTRACT`, one reader's findings per batch; as `BLIND_READ`, a second reader's, blind to the first; as `JUDGE`, settles those they differ on or only one reported                  |
-| `MERGE`          | Code + fetch (PubMed)                    | -              | yes     | gives the first reader's findings their ids and publications, compares the second reader's with them, and writes the judge's requests for those that differ or that only one reported |
-| `ASSEMBLE`       | Code                                     | -              | no      | applies the judges' findings and the notation rules to the gene's literature file                                                                                                     |
-| `PLACE`          | Code + fetch (VariantValidator)          | -              | yes     | normalises variants, one task at a time                                                                                                                                               |
-| `CHECKS`         | Code                                     | -              | no      | checks the quotes, runs the validators and writes the review page                                                                                                                     |
-| `PACKAGE`        | Code                                     | -              | no      | the proposal package                                                                                                                                                                  |
-| `REPORT`         | Code                                     | -              | no      | the run report: per process, what ran and what it cost                                                                                                                                |
-| `RUN_STATUS`     | Code                                     | -              | no      | runs only when a samplesheet gene ended `failed`, once every gene's path has ended: exits 1 with the message naming them, so the run fails                                            |
+| Process          | Tier                                             | Tier label     | network | What it does                                                                                                                                                                          |
+| ---------------- | ------------------------------------------------ | -------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PREFLIGHT`      | Code                                             | -              | no      | checks the site configuration, that `claude` runs when a role maps to it, and the genes against the atlas before anything starts; a refusal stops the run                             |
+| `BASE`           | Code                                             | -              | no      | records the atlas's base digests, its commit and the texts digested                                                                                                                   |
+| `SEARCH`         | Code + fetch (PubMed)                            | -              | yes     | the gene's hits, and one request per pending hit, from PubMed's record of it                                                                                                          |
+| `TRIAGE_SCREEN`  | Local model                                      | `tier_local`   | no      | include, or exclude with a reason, for every hit (shadowed until the screen qualifies)                                                                                                |
+| `CLUSTER_ASK`    | Local model                                      | `cluster_ssh`  | no      | the screen's role on a cluster over ssh, in place of `TRIAGE_SCREEN`                                                                                                                  |
+| `TRIAGE_CHECK`   | Capable model                                    | `tier_capable` | no      | in shadow (every real site today), every hit; otherwise the screen's exclusions in risky or escalated classes, the audit sample, thin hits and every hit the screen did not answer    |
+| `TRIAGE_COMBINE` | Code                                             | -              | no      | in shadow the check decides each hit; otherwise a hit is included if either step includes it                                                                                          |
+| `TRIAGE_APPLY`   | Code                                             | -              | no      | writes the decisions into the gene's literature file                                                                                                                                  |
+| `TEXTS`          | Code + fetch (PubMed, Europe PMC, PMC, OpenAlex) | -              | yes     | full texts and supplements                                                                                                                                                            |
+| `BATCH`          | Code                                             | -              | no      | batch manifests and the two readers' requests                                                                                                                                         |
+| `ASK_BATCH`      | Capable model                                    | `tier_capable` | no      | as `EXTRACT`, one reader's findings per batch; as `BLIND_READ`, a second reader's, blind to the first; as `JUDGE`, settles those they differ on or only one reported                  |
+| `MERGE`          | Code + fetch (PubMed)                            | -              | yes     | gives the first reader's findings their ids and publications, compares the second reader's with them, and writes the judge's requests for those that differ or that only one reported |
+| `ASSEMBLE`       | Code                                             | -              | no      | applies the judges' findings and the notation rules to the gene's literature file                                                                                                     |
+| `PLACE`          | Code + fetch (VariantValidator)                  | -              | yes     | normalises variants, one task at a time                                                                                                                                               |
+| `CHECKS`         | Code                                             | -              | no      | checks the quotes, runs the validators and writes the review page                                                                                                                     |
+| `PACKAGE`        | Code                                             | -              | no      | the proposal package                                                                                                                                                                  |
+| `REPORT`         | Code                                             | -              | no      | the run report: per process, what ran and what it cost                                                                                                                                |
+| `RUN_STATUS`     | Code                                             | -              | no      | runs only when a samplesheet gene ended `failed`, once every gene's path has ended: exits 1 with the message naming them, so the run fails                                            |
 
 <!-- steps:end -->
 
@@ -107,8 +107,8 @@ The full reference is [docs/usage.md](docs/usage.md); the files a run writes are
 [docs/output.md](docs/output.md).
 
 > [!NOTE]
-> **Nextflow versions.** The manifest asks for Nextflow `!>=25.10.4`. The tests and the end-to-end runs were measured on
-> 25.10.4, the version CI pins; no run of the pipeline was measured on another version. The code and the config are
+> **Nextflow versions.** The manifest asks for Nextflow `!>=25.10.4`. The tests and the native runs were measured on
+> 25.10.4, the version the test workflow pins. On a later version only the test profile has run: on 26.10.9, in the download workflow. The code and the config are
 > clean under Nextflow's strict syntax (`nextflow lint .`: 0 errors, 0 warnings) and the config parses
 > (`nextflow config -o json .`), both measured on 25.10.4 and on 26.10.7 (the latest stable release when this was
 > written), and `nf-core pipelines lint` (nf-core tools 4.2.2) passes on both (289 passed, 30 warnings, 0 failed on each, measured 2026-12-02 on the tree of the commit that wrote this).
@@ -121,14 +121,14 @@ The full reference is [docs/usage.md](docs/usage.md); the files a run writes are
 > `local`. The triage screen has only `fail` entries, so it always runs shadowed. So a site that wants real models in the
 > capable roles runs `claude_code` natively on one machine; **every container (`-profile singularity|apptainer`) and
 > scheduler (`slurm`, ...) command in these pages is for a site whose capable roles hold `pass` entries, and none does
-> today.** What has run: the test profile on synthetic data, a replay of a real gene from its recorded answers, and one cluster job in which a CPU model answered the shadowed triage screen (both are described in [docs/usage.md](docs/usage.md)). No capable role has run on a live model.
+> today.** What has run: the test profile on synthetic data (natively, and in containers in CI), a replay of a real gene from its recorded answers, and one cluster job in which a CPU model answered the shadowed triage screen (both are described in [docs/usage.md](docs/usage.md)). Capable roles have answered on live models only in trial runs of one gene (TBX20), and none of the runs the [changelog](CHANGELOG.md) describes reached a package.
 
 ### Quick start
 
 Three steps: install the tools, write and check one private site file, run.
 
 1. **Install the tools.**
-   [Nextflow](https://www.nextflow.io/) 25.10.4 (the version every run here used; none was measured on a later one); conda (Miniforge or Miniconda), which `-profile conda` uses to build
+   [Nextflow](https://www.nextflow.io/) 25.10.4 (the version every native run here used); conda (Miniforge or Miniconda), which `-profile conda` uses to build
    the environment; [uv](https://docs.astral.sh/uv/), which step 2 uses; an atlas checkout with its `.venv` built (the pipeline
    reads it and never writes it); and [Claude Code](https://claude.com/claude-code), logged in once, if any role of your site
    file maps to `claude_code`. A site with no such role needs no Claude Code (a site written by `site-init` always maps four roles to
@@ -146,7 +146,7 @@ Three steps: install the tools, write and check one private site file, run.
    ```
 
    On a machine with no cluster, run `chd-curator site-init --no-cluster`: without the flag `site-init` asks the cluster
-   questions (off a terminal it exits 2 with `--cluster-host is required`).
+   questions (off a terminal it exits 2, naming the first option it lacks).
 
    `site-init` asks for what it needs and writes `~/.config/chd-curator/site.yaml` (mode 600; it never overwrites a file).
    `check-setup` checks the file, each role, `claude`, the atlas and the results folder, and, when the file has a `cluster:`
@@ -172,7 +172,7 @@ Three steps: install the tools, write and check one private site file, run.
    builds the curator environment (see [Conda](docs/usage.md#container-profiles)). The package lands in
    `<results>/<SYMBOL>/<SYMBOL>/`, in a run folder of its own: `<results>/<SYMBOL>/` holds the run's records
    (`pipeline_info/`, the answer cache) beside it, so a second gene never overwrites the first one's. This command was not
-   run as written (see the note above: no capable role has run on a live model); what was run is the test profile with conda,
+   run as written (see the note above on live models); what was run is the test profile with conda,
    `-profile test,conda` ([docs/usage.md](docs/usage.md#container-profiles) has the measurement; step 5 below is the same test without conda).
 
 #### The same run in its parts
@@ -219,8 +219,8 @@ replaces the samplesheet of step 1.
    executor was not measured: only the local executor was.
 
 4. **Run the pipeline** against an atlas checkout, which it only reads. This command is for a site whose capable roles
-   hold `pass` entries (none does today, see above), and it was not run: no release exists to give to `-r`, and the one
-   container run measured stopped at `TRIAGE_APPLY`, as the same inputs do natively (see [Container profiles](docs/usage.md#container-profiles)). Without `-profile`, it is
+   hold `pass` entries (none does today, see above), and it was not run: no release exists to give to `-r`, and only
+   the test profile has run in containers (see [Container profiles](docs/usage.md#container-profiles)). Without `-profile`, it is
    a native run, which is the form that passes start-up today.
 
    ```bash
@@ -239,9 +239,8 @@ replaces the samplesheet of step 1.
    run is refused at start without it.
 
    `-r <release>` pins the pipeline version (the manifest's `defaultBranch` is `dev`). `--reviewer` has no default of its own: it comes from the site file, and with neither the run is refused, because the review page names who reviews it, never a
-   guess. Give parameters on the command line or in a `-params-file`, not in a `-c` config file. The one container run measured
-   (Docker, in CI) stopped at `TRIAGE_APPLY`, as the same inputs do natively, and container runs are not supported; they
-   need the curator image to be pullable; see [Container profiles](docs/usage.md#container-profiles).
+   guess. Give parameters on the command line or in a `-params-file`, not in a `-c` config file. Container runs are
+   not supported for a real gene: only the test profile has run in containers (Apptainer, in CI); see [Container profiles](docs/usage.md#container-profiles).
 
 5. **Try it first with `-profile test`.** It runs one gene (GATA4) from search to a package, natively, on synthetic data,
    with no network request from any task (the launcher itself may fetch nf-core/configs and the nf-schema plugin unless
@@ -278,11 +277,8 @@ each answer maps to once the capable roles hold `pass` entries, which a model ea
   loads from [nf-core/configs](https://github.com/nf-core/configs) at run time (`params.custom_config_base`), so the
   executor and queue settings come from there and not from this repository.
 - **Containers.** `-profile singularity` or `-profile apptainer`. Both bind the atlas read-only and the answer cache
-  read-write. The images are pinned by digest and pulled from GHCR. The packages are public (measured 2026-11-28T15:16:52Z,
-  with no credentials: an anonymous token was granted and the v0.1.1 manifests answered HTTP 200 at the digests pinned then; the v0.1.2 manifests answered HTTP 200 by digest to an anonymous token, 2026-11-30; a manifest HEAD of `:v0.1.3` answered HTTP 200 for each image with a `docker-content-digest` equal to the pinned digest, 2026-12-01; a manifest read, not a layer pull), but
-  the one container run measured (CI, Docker, at commit c0f551f) used the test's own site, `tests/data/site/fake.yaml`, which
-  scripts no answers. It ran PREFLIGHT through the last triage combine in containers, then stopped at `TRIAGE_APPLY` (exit 1:
-  every hit still awaited the check), exactly as the same inputs stop natively. No container has run past triage, so container
+  read-write. The image is pinned by digest and pulled from GHCR, where the package is
+  public. Only the test profile has run in containers, from search to report (Apptainer, in CI): no real gene has, so container
   runs stay unsupported. See [Container profiles](docs/usage.md#container-profiles).
 - **Internet.** The processes labelled `network` (`SEARCH`, `TEXTS`, `MERGE`, `PLACE`) reach
   PubMed, Europe PMC, OpenAlex, VariantValidator and, for `TEXTS`, the DOI resolver and the publishers' own pages
