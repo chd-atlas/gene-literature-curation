@@ -263,15 +263,14 @@ What a run leaves for each gene is a proposal package under `<OUTDIR>/<GENE>/` (
 excluded (or whose included papers are all already cited) finishes as `nothing to read` instead: its triage decisions are published under `<OUTDIR>/<GENE>/`, and it
 gets no package and no review page (its `<GENE>/triage/` record is published). Its row in `<OUTDIR>/pipeline_info/genes.tsv` says so.
 
-## Running at EBI
+## Running at an institute with a model gateway
 
-The EBI partner's answers (2026-11-28) were: Slurm; Singularity, with Apptainer supported too; internet on the compute
-nodes; and a gateway serving Gemini and DeepSeek behind one endpoint and one token. This is how each maps onto the
-pipeline. **None of it can run today.** A run at EBI would need the four capable roles (`triage-check`, `extract`,
+This is what a run needs on a cluster with a scheduler, a container engine and a gateway that serves several models behind one
+endpoint and one token. **None of it can run today.** Such a run would need the four capable roles (`triage-check`, `extract`,
 `blind-read`, `judge`) on gateway models, and curator's register holds no `pass` entry for any model in any role, so the
-pipeline refuses such a site at start; the partner's answers do not mention Claude Code, the only model with a `reference`
-entry for those roles, and it cannot run under Slurm or in a container here in any case. Read the bullets below as what
-each answer maps to once the capable roles hold `pass` entries, which a model earns by passing curator's qualification test.
+pipeline refuses such a site at start; Claude Code, the only model with a `reference` entry for those roles, cannot run under
+a scheduler or in a container here. Read the bullets below as what applies once the capable roles hold `pass` entries, which a
+model earns by passing curator's qualification test.
 
 - **Scheduler.** The pipeline commits no scheduler profile. Use your institution's nf-core profile, which Nextflow
   loads from [nf-core/configs](https://github.com/nf-core/configs) at run time (`params.custom_config_base`), so the
@@ -287,7 +286,7 @@ each answer maps to once the capable roles hold `pass` entries, which a model ea
 - **The gateway.** Declare it as an `openai_compat` backend in the site YAML, with the gateway's token as the Nextflow
   secret `LLM_KEY` (`key_env: LLM_KEY`), its base URL as `settings.base_url` (`<gateway base URL>`) and the model id
   it accepts as `model` (`<model id the gateway accepts>`). A complete example is in
-  [docs/usage.md](docs/usage.md#an-ebi-gateway-example).
+  [docs/usage.md](docs/usage.md#a-gateway-example).
 - **A gateway model must be qualified for its role.** As curator says it: "A model may fill a role only if
   `src/chd_curator/workflow/qualification.yaml` records it as `pass` or `reference` for that role; `fail` and absent
   are refused." Only `triage-screen` may be shadowed (`--shadow-role triage-screen`); in shadow the check decides every
@@ -300,8 +299,7 @@ chd-atlas/gene-literature-curation was originally written by chd-atlas, the proj
 `nextflow.config` records no individual contributors), and is licensed under Apache-2.0 (see `LICENSE`).
 
 The layout of this documentation (README, `docs/usage.md`, `docs/output.md`) follows
-[bigbio/sdrf-agentic-annotator](https://github.com/bigbio/sdrf-agentic-annotator) (MIT, Copyright Jonas Scheid), whose
-structure an EBI reader will know. The text is this pipeline's own.
+[bigbio/sdrf-agentic-annotator](https://github.com/bigbio/sdrf-agentic-annotator) (MIT, Copyright Jonas Scheid). The text is this pipeline's own.
 
 The pipeline follows nf-core guidelines and is built on the nf-core pipeline template (4.2.2); it is not an nf-core
 pipeline.

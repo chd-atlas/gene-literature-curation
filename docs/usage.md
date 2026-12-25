@@ -55,7 +55,7 @@ The samplesheet takes only the columns in this table: any other column is refuse
 
 **Start-up refusals the table does not name.** The run is also refused at start for: an empty samplesheet (it needs at least one
 gene); an `--input` path that does not match `^\S+\.csv$` (no space, ending in `.csv`); a Nextflow secrets store that cannot be
-read; a model-process executor the check cannot decide (see [An EBI gateway example](#an-ebi-gateway-example), where the placement refusal is described), and
+read; a model-process executor the check cannot decide (see [A gateway example](#a-gateway-example), where the placement refusal is described), and
 Nextflow's own refusal of a dynamic executor. At launch, a warning (not a refusal) says "could not read the atlas HEAD with
 git" when the launch host cannot read the atlas's commit; `base.json` then carries a null commit unless the curator image has git.
 
@@ -324,7 +324,7 @@ The scripted fake backend counts as a qualified model in curator's register (a s
 triage, in which the check answers only the hits the combine owes it (9 of GATA4's 18 hits in the measured run). No real site
 runs that today (the screen is always shadowed there), so shadowed triage is not exercised by `-profile test`.
 
-## An EBI gateway example
+## A gateway example
 
 A gateway that serves several models behind one endpoint and one token is an `openai_compat` backend with the token as
 `LLM_KEY`. Every value in angle brackets is a placeholder for your own.
@@ -390,7 +390,7 @@ a made-up id:
 qualified for this role` line for each of those four roles.
 
 So a gateway model can fill the screen, shadowed. To fill any other role it needs a `pass` entry in the register for that
-role, and a gateway DeepSeek is a different model key from any model recorded there, so no recorded score carries over to
+role, and a model on a gateway is a different model key from any model recorded there, so no recorded score carries over to
 it. A gateway's context limits, its rate limits, whether it honours a JSON-schema `response_format` and how thinking is
 switched on or off are not recorded here: nothing in this repository measured them.
 
