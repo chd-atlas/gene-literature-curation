@@ -67,4 +67,247 @@ nextflow_process {
             assert process.stdout.any { it.contains('shadow: true') }
         }
     }
+
+    // What each test below asks: six hits (the three of the synthetic scenario, then the same three under PMIDs nobody recorded an
+    // answer for) of a server on this machine. curator reads a llama.cpp server's /props before its first request and asks only the
+    // server its register entry names, so `props` answers as that server unless a case says otherwise.
+    def scenario = { projectDir, File dir, Closure props, Closure chat ->
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path, 'replay'].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        def three = new File("${dir}/requests/triage-screen.jsonl").readLines()
+        new File(dir, 'six.jsonl').text = (three + three*.replace('9100000', '9200000')).join('\n') + '\n'
+        def site = new File(dir, 'server.yaml')
+        def calls = java.util.Collections.synchronizedList([])
+        def server = com.sun.net.httpserver.HttpServer.create(new InetSocketAddress('127.0.0.1', 0), 0)
+        site.text = new File("${projectDir}/tests/data/site/screen-base-url.yaml").text.replace('127.0.0.1:9/', "127.0.0.1:${server.address.port}/")
+        def key = ['bash', '-c', '"$(dirname "$(command -v chd-curator)")/python" -m chd_curator.jobs model-key "$0" triage-screen', site.path].execute()
+        def entry = [model_alias: key.text.trim(), total_slots: 4, default_generation_settings: [n_ctx: 8192], build_info: 'b1-78ffbaa',
+                     model_path: '/models/DeepSeek-V4-Flash-0731-MXFP4-00001-of-00002.gguf']
+        assert entry.model_alias.startsWith('openai_compat:DeepSeek')
+        server.createContext('/') { exchange ->
+            calls << exchange.requestURI.path
+            def (status, body) = exchange.requestURI.path == '/props' ? props(entry) : chat()
+            def bytes = groovy.json.JsonOutput.toJson(body).bytes
+            exchange.sendResponseHeaders(status, bytes.length)
+            exchange.responseBody.withStream { it.write(bytes) }
+        }
+        server.start()
+        return [server, calls, site]
+    }
+
+    // The first four hits are asked first. A model that stops replying costs their four attempts (curator's backoff, 85 s) and not
+    // that for every hit, and in shadow the step then fails as CLUSTER_ASK does (75), which costs the gene only the screen's record.
+    test("in shadow, a server that is the entry's own but replies to no request fails the step with 75 after four hits, not after all of them") {
+        def dir = File.createTempDir()
+        def (server, calls, site) = scenario(projectDir, dir, { entry -> [200, entry] }, { [503, [error: 'overloaded']] })
+        when {
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/six.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file('${site}')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            server.stop(0)
+            assert process.failed
+            assert process.errorReport.contains('terminated with an error exit status (75)')
+            assert process.errorReport.contains('HTTP 503')
+            assert process.errorReport.contains('the triage-screen model replied to none of the first 4 hits')
+            assert calls.count('/props') == 1
+            assert calls.count('/v1/chat/completions') == 4 * 4
+        }
+    }
+
+    // A server curator will not ask is found before the first request, and in shadow it costs the gene only the screen's record, as a
+    // server that is down does: the check decides every hit, so nothing here is a reason to stop the run.
+    [
+        [name: 'is down', props: null, says: ['/props: URLError'], calls: []],
+        [name: 'is still loading its model', props: { entry -> [503, [error: 'Loading model']] }, says: ['HTTP 503']],
+        [name: 'has no /props', props: { entry -> [404, [error: 'no such path']] }, says: ['HTTP 404', 'curator will not ask']],
+        [name: 'is not the one the entry names', props: { entry -> [200, entry + [model_alias: 'other']] }, says: ["model_alias is 'other'", 'curator will not ask']],
+        [name: 'is given without the /v1 of its address', props: { entry -> [200, entry] }, says: ['does not end in /v1', 'curator will not ask'], calls: [], site: { it.replace('/v1', '') }],
+    ].each { c ->
+        test("in shadow, a server that ${c.name} is asked nothing and fails the step with 75") {
+            def dir = File.createTempDir()
+            def (server, calls, site) = scenario(projectDir, dir, c.props, { [200, [:]] })
+            if (c.site) { site.text = c.site(site.text) }
+            if (!c.props) { server.stop(0) }
+            when {
+                process {
+                    """
+                    input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/six.jsonl')]
+                    input[1] = System.getenv('CHD_ATLAS_ROOT')
+                    input[2] = file('${site}')
+                    input[3] = '${dir}/cache'
+                    """
+                }
+            }
+            then {
+                server.stop(0)
+                assert process.failed
+                assert process.errorReport.contains('terminated with an error exit status (75)')
+                c.says.each { assert process.errorReport.contains(it) }
+                assert calls == (c.calls != null ? c.calls : ['/props'])
+            }
+        }
+    }
+
+    // The hits after the first four are a second call of curator's, which reads /props again.
+    test("in shadow, a server that is replaced after the first four hits fails the step with 75 too") {
+        def dir = File.createTempDir()
+        def asked = 0
+        def (server, calls, site) = scenario(projectDir, dir, { entry -> [200, asked++ ? entry + [model_alias: 'other'] : entry] },
+            { [200, [choices: [[message: [content: 'not an answer']]]]] })
+        when {
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/six.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file('${site}')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            server.stop(0)
+            assert process.failed
+            assert process.errorReport.contains('terminated with an error exit status (75)')
+            assert process.errorReport.contains("model_alias is 'other'")
+            assert calls.count('/props') == 2
+            assert calls.count('/v1/chat/completions') == 4 * 3   // three attempts at each of the first four hits, none after them
+        }
+    }
+
+    // Any other refusal of curator's is a mistake in the run's own settings, which no server puts right, and exit 2 stops the run in
+    // shadow too: a key that is unset or wrong, or a role that does not say what its llama.cpp server must be.
+    [
+        [name: 'whose key is not set', says: 'LLM_KEY is not set', calls: [], props: { entry -> [200, entry] },
+         site: { it.replace('    use: deepseek-v4-flash-cpu-think\n', '    use: deepseek-v4-flash-cpu-think\n    key_env: LLM_KEY\n') }],
+        [name: 'whose key the server refuses', says: '/props: HTTP 401', calls: ['/props'], props: { entry -> [401, [error: 'Invalid API Key']] }, site: { it }],
+        [name: 'whose key may not read the server', says: '/props: HTTP 403', calls: ['/props'], props: { entry -> [403, [error: 'forbidden']] }, site: { it }],
+        [name: 'that names no slots', says: "the role's settings.slots is not an integer", calls: ['/props'], props: { entry -> [200, entry] },
+         site: { it.replace('    use: deepseek-v4-flash-cpu-think\n    settings:\n',
+             '    id: own\n    kind: openai_compat\n    model: own\n    context_tokens: 8192\n    concurrency: 4\n    settings:\n      engine: { name: llama.cpp }\n') }],
+    ].each { c ->
+        test("in shadow, a screen role ${c.name} still stops the run with exit 2") {
+            def dir = File.createTempDir()
+            def (server, calls, site) = scenario(projectDir, dir, c.props, { [200, [:]] })
+            site.text = c.site(site.text)
+            when {
+                process {
+                    """
+                    input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/six.jsonl')]
+                    input[1] = System.getenv('CHD_ATLAS_ROOT')
+                    input[2] = file('${site}')
+                    input[3] = '${dir}/cache'
+                    """
+                }
+            }
+            then {
+                server.stop(0)
+                assert process.failed
+                assert process.errorReport.contains('terminated with an error exit status (2)')
+                assert process.errorReport.contains(c.says)
+                assert calls == c.calls
+            }
+        }
+    }
+
+    // Out of shadow a failed step would drop the gene, and an error row does not: the check decides that hit.
+    test("out of shadow, a screen that replies to no hit still gives one error row per hit") {
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path, 'replay'].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        // six hits: the three of the synthetic scenario, then the same three under PMIDs nobody recorded an answer for
+        def three = new File("${dir}/requests/triage-screen.jsonl").readLines()
+        def six = new File(dir, 'six.jsonl')
+        six.text = (three + three*.replace('9100000', '9200000')).join('\n') + '\n'
+        def late = new File(dir, 'late.jsonl')
+        late.text = six.readLines().drop(3).join('\n') + '\n' + six.readLines().drop(3)*.replace('9200000', '9300000').join('\n') + '\n'   // no recorded answer
+        when {
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: false, run_id: 'r1'], file('${late}')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file('${dir}/site.yaml')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.success
+            def rows = new File(process.out.answers[0][1]).readLines().collect { new groovy.json.JsonSlurper().parseText(it) }
+            assert rows*.key == late.readLines().collect { new groovy.json.JsonSlurper().parseText(it).key }
+            assert rows.every { it.error }
+        }
+    }
+
+    // One hit the model cannot answer says nothing about the others: every hit is asked and every answer kept.
+    test("in shadow, hits without an answer among the first four do not stop the others, and the rows keep the requests' order") {
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path, 'replay'].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        // six hits: the three of the synthetic scenario, then the same three under PMIDs nobody recorded an answer for
+        def three = new File("${dir}/requests/triage-screen.jsonl").readLines()
+        def six = new File(dir, 'six.jsonl')
+        six.text = (three + three*.replace('9100000', '9200000')).join('\n') + '\n'
+        when {
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${six}')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file('${dir}/site.yaml')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.success
+            def rows = new File(process.out.answers[0][1]).readLines().collect { new groovy.json.JsonSlurper().parseText(it) }
+            assert rows*.key == six.readLines().collect { new groovy.json.JsonSlurper().parseText(it).key }
+            assert rows.findAll { it.parsed }*.key == ['PMID:91000002', 'PMID:91000004']
+            assert rows.count { it.error } == 4
+        }
+    }
+
+    test("in shadow, answers that are all in the cache are used, and no model is asked") {
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path, 'replay'].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        // six hits: the three of the synthetic scenario, then the same three under PMIDs nobody recorded an answer for
+        def three = new File("${dir}/requests/triage-screen.jsonl").readLines()
+        def six = new File(dir, 'six.jsonl')
+        six.text = (three + three*.replace('9100000', '9200000')).join('\n') + '\n'
+        // the cache a run with these answers leaves, then a folder of recorded answers that answers nothing
+        def two = new File(dir, 'two.jsonl')
+        two.text = three.take(2).join('\n') + '\n'
+        def ask = ['chd-curator', 'ask', '--role', 'triage-screen', '--requests', two.path, '--answers', "${dir}/first.jsonl", '--site', "${dir}/site.yaml",
+                   '--root', System.getenv('CHD_ATLAS_ROOT'), '--cache', "${dir}/cache", '--shadow'].execute()
+        ask.waitFor()
+        assert ask.exitValue() == 0
+        new File(dir, 'replay').eachFileRecurse(groovy.io.FileType.FILES) { it.text = '' }
+        when {
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${two}')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file('${dir}/site.yaml')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.success
+            def rows = new File(process.out.answers[0][1]).readLines().collect { new groovy.json.JsonSlurper().parseText(it) }
+            assert rows*.key == ['PMID:91000002', 'PMID:91000004']
+            assert rows.every { it.parsed && it.attempts == 0 }
+        }
+    }
 }

@@ -115,13 +115,13 @@ The full reference is [docs/usage.md](docs/usage.md); the files a run writes are
 
 > [!IMPORTANT]
 > **What passes start-up today, for a site with real models: a native run under the local executor, with no container engine.** The register that
-> curator v0.1.6.11 ships (`src/chd_curator/workflow/qualification.yaml`) holds no `pass` entry for any role. For the four
+> curator v0.1.6.13 ships (`src/chd_curator/workflow/qualification.yaml`) holds no `pass` entry for any role. For the four
 > capable roles (`triage-check`, `extract`, `blind-read`, `judge`) it holds only `reference` entries, all for `claude_code`
 > models, and the pipeline refuses, at start, a `claude_code` role under a container engine or under any executor but
 > `local`. The triage screen has only `fail` entries, so it always runs shadowed. So a site that wants real models in the
 > capable roles runs `claude_code` natively on one machine; **every container (`-profile singularity|apptainer`) and
 > scheduler (`slurm`, ...) command in these pages is for a site whose capable roles hold `pass` entries, and none does
-> today.** What has run: the test profile on synthetic data (natively, and in containers in CI), a replay of a real gene from its recorded answers, and one cluster job in which a CPU model answered the shadowed triage screen (both are described in [docs/usage.md](docs/usage.md)). Capable roles have answered on live models only in trial runs of one gene (TBX20), and none of the runs the [changelog](CHANGELOG.md) describes reached a package.
+> today.** What has run: the test profile on synthetic data (natively, and in containers in CI), a replay of a real gene from its recorded answers, and cluster jobs in which a CPU model answered the shadowed triage screen, for the test profile and for two real genes (both are described in [docs/usage.md](docs/usage.md)). Capable roles have answered on live models only in trial runs of two genes. TBX20 reached a package on 2026-12-04, in a run started at `batch` from an earlier run's state, with the live models' answers taken from the answer cache; NKX2-6, with 13 papers, went from the search to a package in one run on 2026-12-26 (18 minutes, curator v0.1.6.13): the screen ran on the cluster, and the readers and the judge each had their first answer accepted; the check's 13 answers came from the answer cache of a trial earlier that day, which had stopped at `EXTRACT`. No larger gene has done that in one run.
 
 ### Quick start
 
@@ -140,7 +140,7 @@ Three steps: install the tools, write and check one private site file, run.
    model fills each role. Install curator at the tag the pipeline pins, ask for the file, then check it:
 
    ```bash
-   uv tool install "git+https://github.com/chd-atlas/curator@v0.1.6.11"
+   uv tool install "git+https://github.com/chd-atlas/curator@v0.1.6.13"
    chd-curator site-init
    chd-curator check-setup --fix
    ```
@@ -151,9 +151,9 @@ Three steps: install the tools, write and check one private site file, run.
    `site-init` asks for what it needs and writes `~/.config/chd-curator/site.yaml` (mode 600; it never overwrites a file).
    `check-setup` checks the file, each role, `claude`, the atlas and the results folder, and, when the file has a `cluster:`
    section, the cluster over ssh; `--fix` offers the one repair it can make, installing curator on the cluster. Keep the
-   laptop's curator at the tag the pipeline pins (`@v0.1.6.11` here): the run refuses a cluster whose curator differs. The
+   laptop's curator at the tag the pipeline pins (`@v0.1.6.13` here): the run refuses a cluster whose curator differs. The
    roles, and what the file may hold, are in
-   [curator's README](https://github.com/chd-atlas/curator/blob/v0.1.6.11/README.md#site-config).
+   [curator's README](https://github.com/chd-atlas/curator/blob/v0.1.6.13/README.md#site-config).
 
 3. **Run one gene.** The gene must be published in the atlas; the reviewer, the atlas and the results folder come from the
    site file:
@@ -164,7 +164,7 @@ Three steps: install the tools, write and check one private site file, run.
 
    A site file with a `cluster:` section runs the triage screen as a cluster job with this same command (`--screen_route`
    defaults to `cluster` then, and to `ask` for a site with no `cluster:` section; a flag wins). Every screen entry curator
-   v0.1.6.11 offers is a local llama.cpp model with no `base_url`, so a site with no cluster needs a server it runs itself
+   v0.1.6.13 offers is a local llama.cpp model with no `base_url`, so a site with no cluster needs a server it runs itself
    (`settings.base_url` on its `triage-screen` role, which `site-init` does not write); without one the run is refused at
    start, naming the fixes, instead of stopping at `TRIAGE_SCREEN` after the search.
 

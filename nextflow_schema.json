@@ -60,6 +60,8 @@
                 "reviewer": {
                     "type": "string",
                     "minLength": 1,
+                    "pattern": "[A-Za-z0-9]",
+                    "errorMessage": "give the reviewer's name, not a number; it needs a letter a-z or a digit, because curator names the review files after it",
                     "description": "The name the review page shows as its reviewer. Required; its default is the site file's reviewer, and with neither the run is refused: the page names who reviews it, never a guess.",
                     "fa_icon": "fas fa-user-check"
                 },
@@ -131,15 +133,15 @@
             "properties": {
                 "curator_commit": {
                     "type": "string",
-                    "default": "ebdc2b66045a889692b660b6b193a8e5c2a3d513",
+                    "default": "5c6b3ef6295dda79c5d296efc939de738724da0d",
                     "pattern": "^[0-9a-f]{40}$",
-                    "description": "The commit of the curator release tag the pipeline pins (v0.1.6.11): `-profile conda` installs curator from it. Not to be set: the conda environment carries its own copy of the sha, so another value moves the cluster curator's path and the git ref of the install command CLUSTER_ASK prints, and nothing else.",
+                    "description": "The commit of the curator release tag the pipeline pins (v0.1.6.13): `-profile conda` installs curator from it. Not to be set: the conda environment carries its own copy of the sha, so another value moves the cluster curator's path and the git ref of the install command CLUSTER_ASK prints, and nothing else.",
                     "fa_icon": "fas fa-code-branch",
                     "hidden": true
                 },
                 "curator_container": {
                     "type": "string",
-                    "default": "ghcr.io/chd-atlas/curator@sha256:c3fa81d8902d719e26863470851029ac64f64734f708cd1142b707f924971cce",
+                    "default": "ghcr.io/chd-atlas/curator@sha256:7a5e02a0a9dd7f19a33fc45c28d5bc1f5ddab5b44abe2a92db65a1d30731e04a",
                     "description": "The curator image every process but CLUSTER_ASK and RUN_STATUS runs in, pinned by digest.",
                     "fa_icon": "fas fa-box",
                     "hidden": true
