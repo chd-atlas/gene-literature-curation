@@ -250,7 +250,7 @@ Nextflow itself also writes `.nextflow.log` and `.nextflow/` (its history and ta
 launch from a folder outside the atlas: a run launched from inside it is refused by the pipeline's first check, and still
 leaves those two there (measured on 25.10.4: `.nextflow/` held `cache`, `history` and `plr`). The atlas's CLI is
 `<atlas>/.venv/bin/chd-atlas` unless the environment variable `CHD_ATLAS_CLI` names another, and the atlas's Python code
-runs from `<atlas>/src`. `--reviewer` is required; its default is the site file's `reviewer`, and with neither the run is refused: the page names who reviews it, never a guess. Give parameters on the
+runs from `<atlas>/src`. `--reviewer` is required; its default is the site file's `reviewer`, and with neither the run is refused: the page names who reviews it, never a guess. A name with no letter a-z and no digit is refused too, because curator names the review files after it. Give parameters on the
 command line or in a `-params-file`, never in a `-c` config file.
 
 ### Input/output options
@@ -263,7 +263,7 @@ command line or in a `-params-file`, never in a `-c` config file.
 | `--outdir`                | with `--gene`: the site file's `results` + `/<SYMBOL>`; with `--input`: none, give it                         | The output directory. A local directory only: see [Failure records and `--outdir`](#failure-records-and---outdir).                                                                                                                                                                                                           |
 | `--atlas`                 | the site file's `atlas`                                                                                       | The atlas checkout the pipeline reads (never written). Its code runs from here.                                                                                                                                                                                                                                              |
 | `--site_config`           | `$CHD_CURATOR_SITE`, else `~/.config/chd-curator/site.yaml`, when that file exists (the site file's own path) | The site config YAML that maps each model role to a backend.                                                                                                                                                                                                                                                                 |
-| `--reviewer`              | the site file's `reviewer`                                                                                    | The name the review page shows as its reviewer.                                                                                                                                                                                                                                                                              |
+| `--reviewer`              | the site file's `reviewer`                                                                                    | The name the review page shows as its reviewer; it needs a letter a-z or a digit.                                                                                                                                                                                                                                            |
 | `--answer_cache`          | `<outdir>/answer-cache`                                                                                       | A directory of validated model answers, reused across runs.                                                                                                                                                                                                                                                                  |
 | `--max_model_tasks`       | 4                                                                                                             | `maxForks` of each model process: `TRIAGE_SCREEN`, `TRIAGE_CHECK` (twice: its first round and its follow-up are two processes), `EXTRACT`, `BLIND_READ`, `JUDGE`, and `CLUSTER_ASK` when used. Up to that many tasks of each run at once, so up to six times that many model tasks in all: a limit per process, not per run. |
 | `--run_id`                | `nf-` plus the first 12 hex digits of the Nextflow session id                                                 | The run id, one path component; `-resume` keeps the session id. A `start_at: batch` row needs the run id of its state's run folder.                                                                                                                                                                                          |
@@ -460,11 +460,16 @@ set it in your own private config, never in this repository.
    Start `llama-server` with the entry's model file, `-c 32768 -np 4` (4 slots of 8192 tokens, as the entry was scored) and the
    flags it lists under `server_args` (`--load-mode none --reasoning off` for this one). The address is not part of the model's identity, so the role is still the register's entry. No DeepSeek entry
    has passed curator's qualification, so the pipeline runs the screen in shadow by itself: it answers every hit, and the
-   check decides. Check that the server answers before you start a run: a server that is down does not stop it or put a warning
-   in the log. The screen's requests then fail one by one (7 minutes for 18 hits, measured; several hundred can outlast the
-   task's time limit, which stops the run), the gene is packaged on the check's
-   decisions, and only the `failed` column of `triage-screen` in the gene's `report.md` shows it. Under `-profile docker`, `127.0.0.1` is the task's own container and not this machine, so give an address the
+   check decides. Under `-profile docker`, `127.0.0.1` is the task's own container and not this machine, so give an address the
    container can reach (not measured).
+
+   When the server is down, the run says so and goes on. In shadow, `TRIAGE_SCREEN` asks four hits first and, when the model
+   replies to none of them, does not ask the rest: the step fails with exit 75, after 85 s of retries when the connection is
+   refused, later when the server accepts it and never replies. A `base_url` without its `/v1` ends the same way, at once. The
+   gene is still packaged on the check's decisions, the log warns `packaged without their screen's answers`, and `genes.tsv`
+   names the step. Start the server and `-resume` to add the screen's answers: the steps after it run again, and the other
+   models' answers come from the answer cache (measured). In every other case each hit is asked, and the log warns how many got
+   no answer, with the first reason; the `failed` column of `triage-screen` in the gene's `report.md` counts them.
 
    Measured with this entry on the test profile without containers, against a stand-in server that returns scripted answers (no
    model was loaded): 18 of 18 hits answered, and the gene was packaged.
@@ -628,16 +633,16 @@ every other status `infrastructure`), **not the cause**:
 - **A task that outlives its `time` stops the run.** On the local executor Nextflow kills it; the kill has no exit status
   (2147483647), which the strategy treats as infrastructure and `terminate`s, with no retry. Measured with a 3 s limit on
   25.10.4; it holds for any local task, a long `claude_code` reader included, so size `time` for the model processes.
-- **On the `ask` route a triage outage is not a failed task; on the `cluster` route a screen outage can be
-  (exit 75).** On the `ask` route the screen and the check run `ask --allow-errors`, so an unreachable gateway writes
-  error rows and exits 0, and the gene fails only when the check goes unanswered. A screen task that fails drops its gene
-  out of shadow; in shadow the gene goes on (the last bullet below).
+- **A check outage is not a failed task; a screen outage can be (exit 75).** The check, and the screen on the `ask` route,
+  run `ask --allow-errors`, so an unreachable gateway writes error rows, and the gene fails only when the check goes
+  unanswered. A screen task that fails drops its gene out of shadow; in shadow the gene goes on (the last bullet below).
   - When both roles are unanswered, as with `tests/data/site/fake.yaml`, which scripts no answers (18 hits, every row an error
     row; measured), the gene fails later, at `TRIAGE_APPLY` (exit 1, `content`, "N hit(s) still await the check"), and
     `genes.tsv` names `TRIAGE_APPLY`, not the role that failed. A check outage alone is expected to end the same way (not
     measured separately).
-  - A screen-only outage on the `ask` route does not fail the gene: in shadow the check answers every hit, and out of shadow a
-    screen error row goes to the check (read from curator's combine, not measured here).
+  - On the `ask` route a screen-only outage does not cost the gene. In shadow `TRIAGE_SCREEN` exits 75 when a gene has more
+    than four hits and the model replies to none of the first four (measured by its module test). Otherwise a hit with no
+    answer is an error row, which goes to the check, and the log warns how many there are.
   - On the `cluster` route a screen failure is a failed task, because `CLUSTER_ASK` exits 75, or 2 when the job refused its
     configuration, which stops the run (both measured by its module test). What follows for a failed task is the next bullet's.
   - **A shadowed screen that fails keeps its gene.** In shadow the check decides every hit, so when the screen task fails
@@ -649,7 +654,7 @@ every other status `infrastructure`), **not the cause**:
     then `<GENE>.triage-check-2.answers.jsonl` when a follow-up round ran; see [the output](output.md)), `--run` with the run id, `--site` with the site config (its `triage-screen` role) and `--gold-root <atlas>` (`--site` is required in v0.1.2, `--gold-root` defaults to `.`; read from its code, the command was not run). The pinned
     curator takes `--check` more than once and merges the rounds as `triage-combine` does (read from the command's `--help` at v0.1.3; the command was not run). Measured with the cluster fakes and an ssh that cannot make the
     remote folder (exit 75) on the shadow GATA4 site: the gene is packaged, the run exits 0, `genes.tsv` has the one
-    `packaged` row, and the triage record has no screen answers file. What a `-resume` does with such a gene is not measured.
+    `packaged` row, and the triage record has no screen answers file. A `-resume` runs the screen again (measured on the `ask` route).
 
 The cause is in the task's work folder, whose path `genes.tsv` gives: read its `.command.err` and `.command.out`.
 

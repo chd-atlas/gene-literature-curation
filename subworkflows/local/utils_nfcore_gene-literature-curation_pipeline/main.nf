@@ -733,6 +733,20 @@ def sharedBaseWarning(packaged) {
 }
 
 //
+// The warning for a gene some of whose hits have no answer from the triage screen, or null. The step passes with an error row for
+// such a hit, because the check decides it, so without this only the gene's report.md would show it. `answers` is the screen's file.
+//
+def screenErrorsWarning(gene, answers) {
+    def rows   = answers.readLines().collect { line -> new groovy.json.JsonSlurper().parseText(line) }
+    def failed = rows.findAll { row -> row.error }
+    if (!failed) {
+        return null
+    }
+    def reason = failed[0].error.toString().readLines()[0].take(300)
+    return "${gene}: the triage screen gave no answer for ${failed.size()} of ${rows.size()} hits, which the check decides. The first: ${failed[0].key}: ${reason}"
+}
+
+//
 // The end-of-run warning for the failed genes of genesSummary's rows: each gene once, with each of its failed processes after
 // it (a gene fails once per process in the failure log), or null when none failed.
 //

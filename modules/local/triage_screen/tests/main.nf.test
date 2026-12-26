@@ -67,4 +67,170 @@ nextflow_process {
             assert process.stdout.any { it.contains('shadow: true') }
         }
     }
+
+    // The first four hits are asked first. A model that is down costs their four attempts (curator's backoff, 85 s) and not that
+    // for every hit, and in shadow the step then fails as CLUSTER_ASK does (75), which costs the gene only the screen's record.
+    test("in shadow, a model server that is down fails the step with 75 after four hits, not after all of them") {
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path, 'replay'].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        // six hits: the three of the synthetic scenario, then the same three under PMIDs nobody recorded an answer for
+        def three = new File("${dir}/requests/triage-screen.jsonl").readLines()
+        def six = new File(dir, 'six.jsonl')
+        six.text = (three + three*.replace('9100000', '9200000')).join('\n') + '\n'
+        def calls = new java.util.concurrent.atomic.AtomicInteger()
+        def server = com.sun.net.httpserver.HttpServer.create(new InetSocketAddress('127.0.0.1', 0), 0)
+        server.createContext('/') { exchange -> calls.incrementAndGet(); exchange.sendResponseHeaders(503, -1); exchange.close() }
+        server.start()
+        def site = new File(dir, 'server.yaml')
+        site.text = new File("${projectDir}/tests/data/site/screen-base-url.yaml").text.replace('127.0.0.1:9/', "127.0.0.1:${server.address.port}/")
+        when {
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${six}')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file('${site}')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            server.stop(0)
+            assert process.failed
+            assert process.errorReport.contains('terminated with an error exit status (75)')
+            assert process.errorReport.contains('HTTP 503')
+            assert process.errorReport.contains('the triage-screen model replied to none of the first 4 hits')
+            assert calls.get() == 4 * 4
+        }
+    }
+
+    // A server that is up at a wrong address (a base_url without its /v1) refuses each request at once.
+    test("in shadow, a server that refuses the first four hits fails the step with 75, naming its refusal") {
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path, 'replay'].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        // six hits: the three of the synthetic scenario, then the same three under PMIDs nobody recorded an answer for
+        def three = new File("${dir}/requests/triage-screen.jsonl").readLines()
+        def six = new File(dir, 'six.jsonl')
+        six.text = (three + three*.replace('9100000', '9200000')).join('\n') + '\n'
+        def calls = new java.util.concurrent.atomic.AtomicInteger()
+        def server = com.sun.net.httpserver.HttpServer.create(new InetSocketAddress('127.0.0.1', 0), 0)
+        server.createContext('/') { exchange -> calls.incrementAndGet(); exchange.sendResponseHeaders(404, -1); exchange.close() }
+        server.start()
+        def site = new File(dir, 'server.yaml')
+        site.text = new File("${projectDir}/tests/data/site/screen-base-url.yaml").text.replace('127.0.0.1:9/', "127.0.0.1:${server.address.port}/")
+        when {
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${six}')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file('${site}')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            server.stop(0)
+            assert process.failed
+            assert process.errorReport.contains('terminated with an error exit status (75)')
+            assert process.errorReport.contains('HTTP 404')
+            assert calls.get() == 4
+        }
+    }
+
+    // Out of shadow a failed step would drop the gene, and an error row does not: the check decides that hit.
+    test("out of shadow, a screen that replies to no hit still gives one error row per hit") {
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path, 'replay'].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        // six hits: the three of the synthetic scenario, then the same three under PMIDs nobody recorded an answer for
+        def three = new File("${dir}/requests/triage-screen.jsonl").readLines()
+        def six = new File(dir, 'six.jsonl')
+        six.text = (three + three*.replace('9100000', '9200000')).join('\n') + '\n'
+        def late = new File(dir, 'late.jsonl')
+        late.text = six.readLines().drop(3).join('\n') + '\n' + six.readLines().drop(3)*.replace('9200000', '9300000').join('\n') + '\n'   // no recorded answer
+        when {
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: false, run_id: 'r1'], file('${late}')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file('${dir}/site.yaml')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.success
+            def rows = new File(process.out.answers[0][1]).readLines().collect { new groovy.json.JsonSlurper().parseText(it) }
+            assert rows*.key == late.readLines().collect { new groovy.json.JsonSlurper().parseText(it).key }
+            assert rows.every { it.error }
+        }
+    }
+
+    // One hit the model cannot answer says nothing about the others: every hit is asked and every answer kept.
+    test("in shadow, hits without an answer among the first four do not stop the others, and the rows keep the requests' order") {
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path, 'replay'].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        // six hits: the three of the synthetic scenario, then the same three under PMIDs nobody recorded an answer for
+        def three = new File("${dir}/requests/triage-screen.jsonl").readLines()
+        def six = new File(dir, 'six.jsonl')
+        six.text = (three + three*.replace('9100000', '9200000')).join('\n') + '\n'
+        when {
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${six}')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file('${dir}/site.yaml')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.success
+            def rows = new File(process.out.answers[0][1]).readLines().collect { new groovy.json.JsonSlurper().parseText(it) }
+            assert rows*.key == six.readLines().collect { new groovy.json.JsonSlurper().parseText(it).key }
+            assert rows.findAll { it.parsed }*.key == ['PMID:91000002', 'PMID:91000004']
+            assert rows.count { it.error } == 4
+        }
+    }
+
+    test("in shadow, answers that are all in the cache need no server") {
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path, 'replay'].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        // six hits: the three of the synthetic scenario, then the same three under PMIDs nobody recorded an answer for
+        def three = new File("${dir}/requests/triage-screen.jsonl").readLines()
+        def six = new File(dir, 'six.jsonl')
+        six.text = (three + three*.replace('9100000', '9200000')).join('\n') + '\n'
+        // the cache a run with these answers leaves, then a folder of recorded answers that answers nothing
+        def two = new File(dir, 'two.jsonl')
+        two.text = three.take(2).join('\n') + '\n'
+        def ask = ['chd-curator', 'ask', '--role', 'triage-screen', '--requests', two.path, '--answers', "${dir}/first.jsonl", '--site', "${dir}/site.yaml",
+                   '--root', System.getenv('CHD_ATLAS_ROOT'), '--cache', "${dir}/cache", '--shadow'].execute()
+        ask.waitFor()
+        assert ask.exitValue() == 0
+        new File(dir, 'replay').eachFileRecurse(groovy.io.FileType.FILES) { it.text = '' }
+        when {
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${two}')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file('${dir}/site.yaml')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.success
+            def rows = new File(process.out.answers[0][1]).readLines().collect { new groovy.json.JsonSlurper().parseText(it) }
+            assert rows*.key == ['PMID:91000002', 'PMID:91000004']
+            assert rows.every { it.parsed && it.attempts == 0 }
+        }
+    }
 }
