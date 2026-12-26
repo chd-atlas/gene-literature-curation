@@ -102,6 +102,63 @@ nextflow_process {
         }
     }
 
+    // A resume's trace_report_suffix is the time it started, so a task whose hash held every param would never be reused, and
+    // each -resume would submit the job again (measured on a real run, 2026-12-26). Nextflow puts the params a script names
+    // in the task's hash one by one, and all of them when the script hands `params` itself to a function.
+    test("a resume with another trace_report_suffix reuses the answers and submits no second job") {
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        new File(dir, 'model.gguf').text = ''
+        when {
+            params {
+                cluster_host         = 'testcluster'
+                cluster_dir          = "${dir}/cluster"
+                cluster_sbatch_args  = '--partition=p1 --cpus-per-task=2 --mem=4G --time=00:10:00'
+                cluster_curator      = ['bash', '-c', 'command -v chd-curator'].execute().text.trim()
+                cluster_llama_server = "${projectDir}/tests/data/fakes/llama-server"
+                cluster_model_file   = "${dir}/model.gguf"
+                cluster_poll_seconds = 0.1
+                trace_report_suffix  = 'the-first-run'
+            }
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/requests/triage-screen.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file("${projectDir}/tests/data/site/llama.yaml")
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.success
+            def submits = { -> new File(dir, 'cluster/.fake/argv.log').readLines().count { it.startsWith('sbatch') } }
+            assert submits() == 1
+            // nf-test ran its generated script from the repository's root (projectDir, where bin/ is) and removed it; run the same one there
+            def script = new File("${projectDir}/.nf-test-resume-${dir.name}.nf")
+            def resume = { Map changed ->
+                def given = new groovy.json.JsonSlurper().parseText(new File("${metaDir}/params.json").text) + changed
+                def file = new File(dir, 'params.json'); file.text = groovy.json.JsonOutput.toJson(given)
+                script.text = new File("${metaDir}/mock.nf").text
+                def cmd = ['nextflow', '-q', 'run', script.path, '-resume', '-ansi-log', 'false', '-profile', 'test',
+                           '-c', "${projectDir}/nextflow.config", '-c', "${projectDir}/tests/nextflow.config", '-c', "${projectDir}/modules/local/cluster_ask/tests/nextflow.config",
+                           '-params-file', file.path, '-work-dir', "${launchDir}/work", '-with-trace', "${dir}/trace.txt"]
+                new File(dir, 'trace.txt').delete()
+                def p = new ProcessBuilder(cmd*.toString()).directory(new File(launchDir.toString())).redirectErrorStream(true).start()
+                def out = p.inputStream.text; p.waitFor(); script.delete()
+                assert p.exitValue() == 0, out
+                def lines = new File(dir, 'trace.txt').readLines(); def at = lines[0].split('\t').toList().indexOf('status')
+                lines.drop(1).collect { it.split('\t')[at] }
+            }
+            assert resume([trace_report_suffix: 'the-second-run']) == ['CACHED']
+            assert submits() == 1
+            // the same resume does see a change of a param the task uses
+            assert resume([trace_report_suffix: 'the-third-run', cluster_max_hours: 5]) == ['COMPLETED']
+            assert submits() == 2
+        }
+    }
+
     test("a job that ends TIMEOUT fails the task with its id and state, keeping the answers that exist") {
         def dir = File.createTempDir()
         def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path].execute()

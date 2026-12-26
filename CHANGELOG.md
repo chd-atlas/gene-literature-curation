@@ -38,6 +38,7 @@ Renamed from `chd-atlas/literature-pipeline`. The rename changes the name of a p
 
 ### `Fixed`
 
+- A `-resume` reuses the answers of a finished cluster job (`--screen_route cluster`). It submitted the job again on every resume, and ran every later step of the gene again: the task's hash held every parameter, the run's own start time among them.
 - A triage screen that gives no answers no longer passes unnoticed. The log warns how many of a gene's hits it gave no answer for, with the first reason (only `report.md` showed it), and in shadow `TRIAGE_SCREEN` stops with exit 75 when the model replies to none of the first four hits, where it tried every one (7 minutes for 18 with the server down). The gene is then packaged on the check's decisions, and the log and `genes.tsv` name the step.
 - The start-up check of a `claude_code` role reads a negated selector with a space after the `!` (`withLabel: '! tier_capable'`) as Nextflow does. It took the space as part of the name, so a role that such a config sends to a scheduler passed the check.
 - Curator v0.1.6.11 keeps a refused variant's paper `p.` on MANE's protein only where that protein carries every residue it names; otherwise `hgvs_p` stays empty and the note says which residue. Under v0.1.6.10 such a `p.` was the atlas's LIT019, an error, and `CHECKS` stopped the gene before the review page: on the fifth live TBX20 run rs3999950, reported as `c.774T>C (Ala265Ala)`, where NP_001071121.1 has Thr at 265.

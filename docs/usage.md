@@ -15,7 +15,7 @@ commands. The README has the flow diagram and the step table.
 register holds no `pass` entry for any role; for the four capable roles it holds only `reference` entries, all for
 `claude_code` models, and the pipeline refuses a `claude_code` role under a container engine or a non-local executor
 (below). Every container and scheduler command on this page is therefore for a site whose capable roles hold `pass`
-entries, and none does today. What has run: the [test profile](#the-test-profile) on synthetic data, natively and in containers (see [Container profiles](#container-profiles)); a replay of a real gene from its recorded answers (below, under [Samplesheet input](#samplesheet-input)); and one cluster job in which a CPU model answered the shadowed triage screen (under [Local models](#local-models)). Capable roles have answered on live models only in trial runs of one gene (TBX20), and none of the runs the [changelog](../CHANGELOG.md) describes reached a package.
+entries, and none does today. What has run: the [test profile](#the-test-profile) on synthetic data, natively and in containers (see [Container profiles](#container-profiles)); a replay of a real gene from its recorded answers (below, under [Samplesheet input](#samplesheet-input)); and cluster jobs in which a CPU model answered the shadowed triage screen, for the test profile and for two real genes (under [Local models](#local-models)). Capable roles have answered on live models only in trial runs of two genes. TBX20 reached a package on 2026-12-04, in a run started at `batch` from an earlier run's state, with the live models' answers taken from the answer cache; NKX2-6 stopped at `EXTRACT` on 2026-12-26. No gene has gone from the search to a package on live models in one run.
 
 What a run needs, in the order this page covers it:
 
@@ -581,10 +581,14 @@ set it in your own private config, never in this repository.
      state that ends the loop (`PREEMPTED`, say) is `scancel`led by the task before it fails.
    - The task's remote folder `<cluster_dir>/<run id>/<gene>/<task hash>/` stays on the cluster; nothing removes it.
 
-**The cluster route, measured once** (2026-11-28, Nextflow 25.10.4, curator v0.1.1). The run was `-profile test` (GATA4), with the screen
+**The cluster route, measured on the test profile** (2026-11-28, Nextflow 25.10.4, curator v0.1.1). The run was `-profile test` (GATA4), with the screen
 on that route: a CPU model served by llama-server in one Slurm job. Every other role kept the test profile's scripted answers. The
 job answered 18 of 18 requests with no failed row, in 4 min 11 s, at a 145 GB memory peak. The package matched an ordinary test
 run's except `package.json` (the screen's model and verdict), `report.json`, `report.md` and the review pages' build time.
+
+**On real genes**, with the register's `deepseek-v4-flash-cpu-think` on 64 cores: 102 of 102 requests of TBX20 answered in a job of
+1 h 25 min (2026-12-02), and 13 of 13 of NKX2-6 in 4 min 28 s, at the same 145 GB peak (2026-12-26). The times are the jobs' own,
+without the wait in the queue.
 
 The GGUF may sit on a network filesystem. The server is started with `--load-mode none`, which reads the
 whole model into memory before serving, because a model memory-mapped from a network filesystem was measured generating at
@@ -753,7 +757,11 @@ an edit to them that is not committed reuses answers made under the old rules; c
 
 The model **answer cache** is separate from Nextflow's cache: validated answers are kept in `--answer_cache` (default
 `<outdir>/answer-cache`), keyed by input, and a later run, resumed or not, reuses them without calling the model. The
-`CLUSTER_ASK` route does not use it.
+`CLUSTER_ASK` route does not use it: a `-resume` reuses its finished task as it does any other, and a run that is not a resume
+submits the job again. A task whose job completed is finished even when some hits came back without an answer (the log warns how
+many): to ask again, delete that task's folder under the work directory and `-resume`. Changing any `--cluster_*` value the task
+reads, the polling and waiting ones included, submits a finished job again too. Replacing the model file or the `llama-server`
+under the same path on the cluster does not: the pipeline sees only the path.
 
 ## Core Nextflow arguments
 
