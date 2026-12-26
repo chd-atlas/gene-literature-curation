@@ -463,14 +463,13 @@ set it in your own private config, never in this repository.
    check decides. Under `-profile docker`, `127.0.0.1` is the task's own container and not this machine, so give an address the
    container can reach (not measured).
 
-   When the server is down, the run says so and goes on. `TRIAGE_SCREEN` asks one hit first; with no answer after curator's
-   retries (85 s), the step fails with exit 75. In shadow the gene is still packaged on the check's decisions, the log warns
-   `packaged without their screen's answers` and `genes.tsv` names the step. In shadow the same happens when the server
-   answers none of the hits, as with a `base_url` that lacks its `/v1`. Start the server and `-resume` to add the screen's
-   answers: the steps after it run again, and the other models' answers come from the answer cache (measured). A server that
-   stops later, during the step, still gives one error row per hit it did not answer, each after those 85 s (several hundred
-   can outlast the task's time limit, which stops the run); the `failed` column of `triage-screen` in the gene's `report.md`
-   counts them.
+   When the server is down, the run says so and goes on. In shadow, `TRIAGE_SCREEN` asks four hits first and, when the model
+   replies to none of them, does not ask the rest: the step fails with exit 75, after 85 s of retries when the connection is
+   refused, later when the server accepts it and never replies. A `base_url` without its `/v1` ends the same way, at once. The
+   gene is still packaged on the check's decisions, the log warns `packaged without their screen's answers`, and `genes.tsv`
+   names the step. Start the server and `-resume` to add the screen's answers: the steps after it run again, and the other
+   models' answers come from the answer cache (measured). In every other case each hit is asked, and the log warns how many got
+   no answer, with the first reason; the `failed` column of `triage-screen` in the gene's `report.md` counts them.
 
    Measured with this entry on the test profile without containers, against a stand-in server that returns scripted answers (no
    model was loaded): 18 of 18 hits answered, and the gene was packaged.
@@ -634,18 +633,18 @@ every other status `infrastructure`), **not the cause**:
 - **A task that outlives its `time` stops the run.** On the local executor Nextflow kills it; the kill has no exit status
   (2147483647), which the strategy treats as infrastructure and `terminate`s, with no retry. Measured with a 3 s limit on
   25.10.4; it holds for any local task, a long `claude_code` reader included, so size `time` for the model processes.
-- **On the `ask` route a triage outage is not a failed task; on the `cluster` route a screen outage can be
-  (exit 75).** On the `ask` route the screen and the check run `ask --allow-errors`, so an unreachable gateway writes
-  error rows and exits 0, and the gene fails only when the check goes unanswered. A screen task that fails drops its gene
-  out of shadow; in shadow the gene goes on (the last bullet below).
+- **A check outage is not a failed task; a screen outage can be (exit 75).** The check, and the screen on the `ask` route,
+  run `ask --allow-errors`, so an unreachable gateway writes error rows, and the gene fails only when the check goes
+  unanswered. A screen task that fails drops its gene out of shadow; in shadow the gene goes on (the last bullet below).
   - When both roles are unanswered, as with `tests/data/site/fake.yaml`, which scripts no answers (18 hits, every row an error
     row; measured), the gene fails later, at `TRIAGE_APPLY` (exit 1, `content`, "N hit(s) still await the check"), and
     `genes.tsv` names `TRIAGE_APPLY`, not the role that failed. A check outage alone is expected to end the same way (not
     measured separately).
-  - A screen-only outage is a failed task on both routes. On the `ask` route `TRIAGE_SCREEN` exits 75 when the first hit it
-    asks gets no answer, or, in shadow, when no hit does. An error row beside answered hits does not fail it: that hit goes
-    to the check. On the `cluster` route `CLUSTER_ASK` exits 75, or 2 when the job refused its
-    configuration, which stops the run (all measured by the module tests). What follows for a failed task is the next bullet's.
+  - On the `ask` route a screen-only outage does not cost the gene. In shadow `TRIAGE_SCREEN` exits 75 when a gene has more
+    than four hits and the model replies to none of the first four (measured by its module test). Otherwise a hit with no
+    answer is an error row, which goes to the check, and the log warns how many there are.
+  - On the `cluster` route a screen failure is a failed task, because `CLUSTER_ASK` exits 75, or 2 when the job refused its
+    configuration, which stops the run (both measured by its module test). What follows for a failed task is the next bullet's.
   - **A shadowed screen that fails keeps its gene.** In shadow the check decides every hit, so when the screen task fails
     with exit 1 or 75 the gene goes on with no screen answers and the check decides every hit; out of shadow the gene is
     dropped. `genes.tsv` lists the gene as `packaged` with one row naming the process (`TRIAGE_SCREEN`), its `kind`, `exit`

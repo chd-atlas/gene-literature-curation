@@ -9,6 +9,7 @@ include { TRIAGE_APPLY                                                        } 
 include { SCREEN_ASK                                                          } from '../screen_ask'
 include { SCREEN_CLUSTER                                                      } from '../screen_cluster'
 include { CHECK_ROUND as CHECK_FIRST; CHECK_ROUND as CHECK_FOLLOWUP           } from '../check_round'
+include { screenErrorsWarning                                                 } from '../utils_nfcore_gene-literature-curation_pipeline'
 
 workflow TRIAGE {
 
@@ -41,6 +42,13 @@ workflow TRIAGE {
     }
     else {
         error("--screen_route must be 'ask' or 'cluster', not '${params.screen_route}'")   // reached only with --validate_params false
+    }
+
+    ch_screen.subscribe { meta, answers ->
+        def warning = screenErrorsWarning(meta.gene, answers)
+        if (warning) {
+            log.warn warning
+        }
     }
 
     // [ meta, requests, screen answers or [] ]. `remainder: true` keeps a gene whose screen task failed and was ignored

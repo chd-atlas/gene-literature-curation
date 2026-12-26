@@ -22,39 +22,35 @@ process TRIAGE_SCREEN {
     def prefix = task.ext.prefix ?: "${meta.gene}.triage-screen"
     // Only the screen is ever shadowed: curator exits 2 for --shadow on any other role.
     def shadow = meta.shadow in [true, 'true'] ? ' --shadow' : ''
-    // An error row is a hit the combine step sends on, so ask exits 0 over one. A model that is down would make a row of every
-    // hit that way, each after curator's 85 s of backoff, so the last hit is asked alone first (the last, because an interrupted
-    // run has cached the earlier ones). No answer there fails the step as CLUSTER_ASK's outage does: exit 75, which
-    // conf/base.config ignores and the run's summary names. A cached answer needs no model.
+    // An error row is a hit the combine step sends on, so ask exits 0 over one. A model that is down makes a row of every hit
+    // that way, each after curator's 85 s of backoff. So the first four hits are asked first (four: what the register's local
+    // models take at a time), and in shadow, where the screen's answers are only the record, the step gives up when the model
+    // replied to none of them: exit 75, as CLUSTER_ASK's outage is, which conf/base.config ignores and the run's summary names.
+    // Out of shadow that would drop the gene, so every hit is asked. A cached answer is no error row and needs no model.
     """
     export PYTHONPATH=${sq(atlas + '/src')}
     export CHD_ATLAS_SRC=${sq(atlas + '/src')}
     mkdir -p ${sq(answer_cache)}
 
     ask() {
-        chd-curator ask --role triage-screen --requests "\$1" --answers "\$2" \\
-            --site ${sq(site_config)} --root ${sq(atlas)} --cache ${sq(answer_cache)}${shadow} "\${@:3}"
+        chd-curator ask --role triage-screen --requests "\$1.jsonl" --answers "\$1.out" \\
+            --site ${sq(site_config)} --root ${sq(atlas)} --cache ${sq(answer_cache)} \\
+            --allow-errors${shadow}
     }
-    first_error() { grep -m 1 -o '"error": "[^"]*"' "\$1" >&2 || true; }
 
-    tail -n 1 '${requests}' > last.jsonl
-    sed '\$d' '${requests}' > rest.jsonl
-    : > rest.out
-    rc=0
-    ask last.jsonl last.out || rc=\$?
-    if [ "\$rc" -eq 75 ]; then
-        echo "the triage-screen model did not answer: is the server at the role's settings.base_url up, with its model loaded?" >&2
-        first_error last.out
+    head -n 4 '${requests}' > first.jsonl
+    tail -n +5 '${requests}' > rest.jsonl
+    ask first
+    if [ -s rest.jsonl ]; then
+        # `attempts` counts the model's replies, a refused one included: with none in any row, and no cached answer, nothing replied
+        if [ -n '${shadow}' ] && ! grep -qv '"error": ' first.out && ! grep -q '"attempts": [1-9]' first.out; then
+            grep -m 1 -o '"error": "[^"]*"' first.out >&2 || true
+            echo "the triage-screen model replied to none of the first 4 hits, so the rest were not asked. If it is a server: is it up with its model loaded, and is settings.base_url its full address, /v1 included?" >&2
+            exit 75
+        fi
+        ask rest
+        cat rest.out >> first.out
     fi
-    [ "\$rc" -le 1 ] || exit "\$rc"
-    [ ! -s rest.jsonl ] || ask rest.jsonl rest.out --allow-errors
-    cat rest.out last.out > '${prefix}.answers.jsonl'
-
-    # In shadow the answers are only the record, and none at all is a wrong address or model, not a hard hit
-    if [ -n '${shadow}' ] && ! grep -q '"parsed": ' '${prefix}.answers.jsonl'; then
-        echo "the triage-screen model answered none of \$(wc -l < '${requests}') hits: is settings.base_url the server's full address, with its /v1?" >&2
-        first_error '${prefix}.answers.jsonl'
-        exit 75
-    fi
+    mv first.out '${prefix}.answers.jsonl'
     """
 }

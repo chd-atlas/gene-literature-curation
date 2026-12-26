@@ -1077,6 +1077,44 @@ nextflow_function {
         }
     }
 
+    test("screenErrorsWarning: counts the hits with no answer and gives the first reason") {
+        function "screenErrorsWarning"
+        when {
+            function {
+                """
+                def answers = java.nio.file.Files.createTempFile('screen', '.jsonl')
+                java.nio.file.Files.write(answers, [ '{"key": "PMID:1", "parsed": {"decision": "included"}, "attempts": 1}', '{"key": "PMID:2", "error": "transient errors: m: URLError reaching the server", "attempts": 0}', '{"key": "PMID:3", "error": "m: HTTP 404: not here", "attempts": 0}' ].join('\\n').bytes)
+                input[0] = 'TBX20'
+                input[1] = answers
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.startsWith("TBX20: the triage screen gave no answer for 2 of 3 hits")
+            assert function.result.contains("PMID:2: transient errors: m: URLError reaching the server")
+            assert !function.result.contains("HTTP 404")
+        }
+    }
+
+    test("screenErrorsWarning: every hit answered gives none") {
+        function "screenErrorsWarning"
+        when {
+            function {
+                """
+                def answers = java.nio.file.Files.createTempFile('screen', '.jsonl')
+                java.nio.file.Files.write(answers, [ '{"key": "PMID:1", "parsed": {"decision": "included"}, "attempts": 1}' ].join('\\n').bytes)
+                input[0] = 'TBX20'
+                input[1] = answers
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+
     test("geneSheet: --gene with --study_types is a one-row samplesheet carrying both columns") {
         function "geneSheet"
         when {
