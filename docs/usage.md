@@ -279,7 +279,7 @@ command line or in a `-params-file`, never in a `-c` config file.
 | Parameter             | Default                                             | Description                                                                                                                                                                                                                                                                                                                                      |
 | --------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `--curator_commit`    | `5c6b3ef6…24da0d`                                   | The commit of curator's v0.1.6.13 tag: the one pin `-profile conda` installs curator from. Not to be set: it also sets the git ref of the install command CLUSTER_ASK prints, and the conda environment carries its own copy of the sha, so a different value moves the cluster curator's path and that command's ref, and changes nothing else. |
-| `--curator_container` | `ghcr.io/chd-atlas/curator@sha256:7a5e02a0…0731e04a` | The curator image every process but `CLUSTER_ASK` and `RUN_STATUS` runs in, pinned by digest (curator v0.1.6.13).                                                                                                                                                                                                                                |
+| `--curator_container` | `ghcr.io/chd-atlas/curator@sha256:7a5e02a0…731e04a` | The curator image every process but `CLUSTER_ASK` and `RUN_STATUS` runs in, pinned by digest (curator v0.1.6.13).                                                                                                                                                                                                                                |
 
 ### Local model options (hidden)
 
@@ -445,9 +445,10 @@ The triage screen is the one role a local model fills today, and the site config
 it is. A site reaches one in two ways, and either runs under the name `TRIAGE_SCREEN`. Every value below is site-specific:
 set it in your own private config, never in this repository.
 
-1. **A server you run (`--screen_route ask`).** Any server that speaks the OpenAI chat API: `llama-server`, vLLM or a
-   gateway, on this machine or another one the tasks can reach. Start it yourself, then give its address in the site file.
-   For DeepSeek, as curator's register records it:
+1. **A server you run (`--screen_route ask`),** on this machine or another one the tasks can reach. Start it yourself, then give
+   its address in the site file. The register's screen entries are llama.cpp models, so a role that names one with `use:` needs
+   `llama-server`; vLLM or a gateway needs the role written out in full, with no `settings.engine`
+   ([A gateway example](#a-gateway-example) shows the form). For DeepSeek, as curator's register records it:
 
    ```yaml
    roles:
@@ -458,17 +459,20 @@ set it in your own private config, never in this repository.
    ```
 
    Start `llama-server` (llama.cpp b12246, commit 78ffbaa) with the entry's model file, `-c 32768 -np 4` (4 slots of 8192 tokens,
-   as the entry was scored), the flags it lists under `server_args` (`--load-mode none --reasoning off` for this one) and the
+   as the entry was scored), `-t` with the machine's cores, the flags it lists under `server_args` (`--load-mode none --reasoning off` for this one) and the
    entry's own name, `--alias openai_compat:DeepSeek-V4-Flash-0731-MXFP4@3c272a01d12a`. Curator asks a llama.cpp server what it
    is before its first request, and sends nothing when the name, the slots, the context, the llama.cpp commit or the model file
-   is not the entry's; the refusal names each difference, the expected name included. The address is not part of the model's identity, so the role is still the register's entry. No DeepSeek entry
+   is not the entry's; the refusal names each difference, the expected name included. Curator v0.1.6.13 refuses every server for
+   the entry `qwen3-30b-a3b-q4km`, on both routes, because it does not find that entry's model file: use a DeepSeek entry. The address is not part of the model's identity, so the role is still the register's entry. No DeepSeek entry
    has passed curator's qualification, so the pipeline runs the screen in shadow by itself: it answers every hit, and the
    check decides. Under `-profile docker`, `127.0.0.1` is the task's own container and not this machine, so give an address the
    container can reach (not measured).
 
    When the server is down, still loading its model or not the entry's, or the `base_url` lacks its `/v1`, the run says so and
-   goes on. In shadow, `TRIAGE_SCREEN` then fails with exit 75 before it asks anything (measured by its module test). A server
-   that stops replying after that, or one that is not llama.cpp and is down, is given four hits first: when the model replies to
+   goes on. In shadow, `TRIAGE_SCREEN` then fails with exit 75 before it asks anything (measured by its module test); it does the
+   same when curator, which looks again before the hits after the first four, finds the server gone or replaced. A key the server
+   refuses (HTTP 401 or 403), or a role that does not record what its server must be, is a mistake in the site file, and stops
+   the run with exit 2. A server that stops replying after the check, or one that is not llama.cpp and is down, is given four hits first: when the model replies to
    none of them the step fails with exit 75 too, after 85 s of retries when the connection is refused, later when the server
    accepts it and never replies. The gene is still packaged on the check's decisions, the log warns `packaged without their screen's answers`, and `genes.tsv`
    names the step. Start the server and `-resume` to add the screen's answers: the steps after it run again, and the other
@@ -651,8 +655,8 @@ every other status `infrastructure`), **not the cause**:
     row; measured), the gene fails later, at `TRIAGE_APPLY` (exit 1, `content`, "N hit(s) still await the check"), and
     `genes.tsv` names `TRIAGE_APPLY`, not the role that failed. A check outage alone is expected to end the same way (not
     measured separately).
-  - On the `ask` route a screen-only outage does not cost the gene. In shadow `TRIAGE_SCREEN` exits 75 when curator will not ask
-    the llama.cpp server it finds, and when a gene has more than four hits and the model replies to none of the first four (both
+  - On the `ask` route a screen-only outage does not cost the gene in shadow, where every screen entry of today's register runs.
+    `TRIAGE_SCREEN` exits 75 there when curator will not ask the llama.cpp server it finds, and when a gene has more than four hits and the model replies to none of the first four (both
     measured by its module test). Otherwise a hit with no
     answer is an error row, which goes to the check, and the log warns how many there are.
   - On the `cluster` route a screen failure is a failed task, because `CLUSTER_ASK` exits 75, or 2 when the job refused its
@@ -764,7 +768,8 @@ atlas's code, the rules (`curator/curator-rules.md`) and the schemas are read th
 an edit to them that is not committed reuses answers made under the old rules; commit it, or run without `-resume`.
 
 The model **answer cache** is separate from Nextflow's cache: validated answers are kept in `--answer_cache` (default
-`<outdir>/answer-cache`), keyed by input, and a later run, resumed or not, reuses them without calling the model. The
+`<outdir>/answer-cache`), keyed by input, and a later run, resumed or not, reuses them without calling the model. A screen's
+`llama-server` has to be up even then, because curator asks it what it is before it looks in the cache. The
 `CLUSTER_ASK` route does not use it: a `-resume` reuses its finished task as it does any other, and a run that is not a resume
 submits the job again. A task whose job completed is finished even when some hits came back without an answer (the log warns how
 many): to ask again, delete that task's folder under the work directory and `-resume`. Changing any `--cluster_*` value the task

@@ -125,15 +125,17 @@ nextflow_process {
     // A server curator will not ask is found before the first request, and in shadow it costs the gene only the screen's record, as a
     // server that is down does: the check decides every hit, so nothing here is a reason to stop the run.
     [
-        [name: 'is down or still loading its model', props: { entry -> [503, [error: 'Loading model']] }, says: ['HTTP 503']],
+        [name: 'is down', props: null, says: ['/props: URLError'], calls: []],
+        [name: 'is still loading its model', props: { entry -> [503, [error: 'Loading model']] }, says: ['HTTP 503']],
         [name: 'has no /props', props: { entry -> [404, [error: 'no such path']] }, says: ['HTTP 404', 'curator will not ask']],
         [name: 'is not the one the entry names', props: { entry -> [200, entry + [model_alias: 'other']] }, says: ["model_alias is 'other'", 'curator will not ask']],
-        [name: 'is given without the /v1 of its address', props: { entry -> [200, entry] }, says: ['does not end in /v1', 'curator will not ask'], calls: []],
+        [name: 'is given without the /v1 of its address', props: { entry -> [200, entry] }, says: ['does not end in /v1', 'curator will not ask'], calls: [], site: { it.replace('/v1', '') }],
     ].each { c ->
         test("in shadow, a server that ${c.name} is asked nothing and fails the step with 75") {
             def dir = File.createTempDir()
             def (server, calls, site) = scenario(projectDir, dir, c.props, { [200, [:]] })
-            if (c.calls == []) { site.text = site.text.replace('/v1', '') }
+            if (c.site) { site.text = c.site(site.text) }
+            if (!c.props) { server.stop(0) }
             when {
                 process {
                     """
@@ -149,16 +151,17 @@ nextflow_process {
                 assert process.failed
                 assert process.errorReport.contains('terminated with an error exit status (75)')
                 c.says.each { assert process.errorReport.contains(it) }
-                assert calls == (c.calls == [] ? [] : ['/props'])
+                assert calls == (c.calls != null ? c.calls : ['/props'])
             }
         }
     }
 
-    // Any other refusal of curator's is a mistake in the run's own settings, and exit 2 stops the run in shadow too.
-    test("in shadow, a screen role whose key is not set still stops the run with exit 2") {
+    // The hits after the first four are a second call of curator's, which reads /props again.
+    test("in shadow, a server that is replaced after the first four hits fails the step with 75 too") {
         def dir = File.createTempDir()
-        def (server, calls, site) = scenario(projectDir, dir, { entry -> [200, entry] }, { [200, [:]] })
-        site.text = site.text.replace('    use: deepseek-v4-flash-cpu-think\n', '    use: deepseek-v4-flash-cpu-think\n    key_env: LLM_KEY\n')
+        def asked = 0
+        def (server, calls, site) = scenario(projectDir, dir, { entry -> [200, asked++ ? entry + [model_alias: 'other'] : entry] },
+            { [200, [choices: [[message: [content: 'not an answer']]]]] })
         when {
             process {
                 """
@@ -172,9 +175,45 @@ nextflow_process {
         then {
             server.stop(0)
             assert process.failed
-            assert process.errorReport.contains('terminated with an error exit status (2)')
-            assert process.errorReport.contains('LLM_KEY is not set')
-            assert calls == []
+            assert process.errorReport.contains('terminated with an error exit status (75)')
+            assert process.errorReport.contains("model_alias is 'other'")
+            assert calls.count('/props') == 2
+            assert calls.count('/v1/chat/completions') == 4 * 3   // three attempts at each of the first four hits, none after them
+        }
+    }
+
+    // Any other refusal of curator's is a mistake in the run's own settings, which no server puts right, and exit 2 stops the run in
+    // shadow too: a key that is unset or wrong, or a role that does not say what its llama.cpp server must be.
+    [
+        [name: 'whose key is not set', says: 'LLM_KEY is not set', calls: [], props: { entry -> [200, entry] },
+         site: { it.replace('    use: deepseek-v4-flash-cpu-think\n', '    use: deepseek-v4-flash-cpu-think\n    key_env: LLM_KEY\n') }],
+        [name: 'whose key the server refuses', says: '/props: HTTP 401', calls: ['/props'], props: { entry -> [401, [error: 'Invalid API Key']] }, site: { it }],
+        [name: 'whose key may not read the server', says: '/props: HTTP 403', calls: ['/props'], props: { entry -> [403, [error: 'forbidden']] }, site: { it }],
+        [name: 'that names no slots', says: "the role's settings.slots is not an integer", calls: ['/props'], props: { entry -> [200, entry] },
+         site: { it.replace('    use: deepseek-v4-flash-cpu-think\n    settings:\n',
+             '    id: own\n    kind: openai_compat\n    model: own\n    context_tokens: 8192\n    concurrency: 4\n    settings:\n      engine: { name: llama.cpp }\n') }],
+    ].each { c ->
+        test("in shadow, a screen role ${c.name} still stops the run with exit 2") {
+            def dir = File.createTempDir()
+            def (server, calls, site) = scenario(projectDir, dir, c.props, { [200, [:]] })
+            site.text = c.site(site.text)
+            when {
+                process {
+                    """
+                    input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/six.jsonl')]
+                    input[1] = System.getenv('CHD_ATLAS_ROOT')
+                    input[2] = file('${site}')
+                    input[3] = '${dir}/cache'
+                    """
+                }
+            }
+            then {
+                server.stop(0)
+                assert process.failed
+                assert process.errorReport.contains('terminated with an error exit status (2)')
+                assert process.errorReport.contains(c.says)
+                assert calls == c.calls
+            }
         }
     }
 
