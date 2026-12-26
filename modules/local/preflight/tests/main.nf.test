@@ -25,7 +25,6 @@ nextflow_process {
             def pf = new groovy.json.JsonSlurper().parse(process.out.json[0] as File)
             assert pf.genes == [HTX1: 'ZIC3', MMP21: 'MMP21']
             assert pf.shadow == false
-            assert pf.containsKey('screen_server_problem') && pf.screen_server_problem == null   // a fake screen has no server to ask
             assert pf.roles.keySet().sort() == ['blind-read', 'extract', 'judge', 'triage-check', 'triage-screen']
             assert pf.roles.extract == [kind: 'fake', model: 'fake-reader-a', key_env: null]
             // which curator ran, from the metadata of the environment chd-curator lives in
@@ -123,8 +122,7 @@ nextflow_process {
         }
     }
 
-    // Whether this stops the run is the workflow's decision (checkScreenServer): PREFLIGHT, which runs where the tasks do, only records it.
-    test("route ask with a screen whose server does not answer is recorded, without the address") {
+    test("route ask with a screen that has a base_url is accepted") {
         when {
             params {
                 screen_route = 'ask'
@@ -140,10 +138,7 @@ nextflow_process {
         }
         then {
             assert process.success
-            def pf = new groovy.json.JsonSlurper().parse(process.out.json[0] as File)
-            assert pf.roles['triage-screen'].kind == 'openai_compat'
-            assert pf.screen_server_problem == 'ConnectionRefusedError'
-            assert !(process.out.json[0] as File).text.contains('127.0.0.1')   // preflight.json is published
+            assert new groovy.json.JsonSlurper().parse(process.out.json[0] as File).roles['triage-screen'].kind == 'openai_compat'
         }
     }
 
@@ -163,26 +158,6 @@ nextflow_process {
         }
         then {
             assert process.success
-        }
-    }
-
-    test("route cluster does not ask the entry's own address: the job starts its server") {
-        when {
-            params {
-                screen_route = 'cluster'
-            }
-            process {
-                """
-                input[0] = System.getenv('CHD_ATLAS_ROOT')
-                input[1] = file("\${projectDir}/tests/data/site/screen-base-url.yaml")
-                input[2] = ['MMP21']
-                input[3] = 'auto'
-                """
-            }
-        }
-        then {
-            assert process.success
-            assert new groovy.json.JsonSlurper().parse(process.out.json[0] as File).screen_server_problem == null
         }
     }
 }

@@ -702,24 +702,6 @@ def checkSite(preflight, labels, config, qualified, defined, env_executor) {
     }
 }
 
-//
-// The triage screen's model server, as PREFLIGHT found it (preflight.json's screen_server_problem, null when it answers or the
-// site names none to ask). A screen whose server is down fails request by request while the gene is packaged without it, so a new
-// run is refused: [ error: <message> ]. A resume is only warned, [ warning: <message> ], since its screen may be done already.
-// [:] when there is nothing to say, or when every gene starts at batch, after the screen.
-//
-def checkScreenServer(preflight, rows, resumed) {
-    def problem = new groovy.json.JsonSlurper().parseText(preflight.text).screen_server_problem
-    if (!problem || !rows.any { row -> row[0].start_at == 'search' }) {
-        return [:]
-    }
-    def found = "the model server of role 'triage-screen' does not answer (${problem}) at the address its settings.base_url gives in the site file"
-    if (resumed) {
-        return [ warning: "${found}: if TRIAGE_SCREEN still has to run, stop this resume and start the server first, or its requests fail and the check decides without the screen" ]
-    }
-    return [ error: "${found}: start it, or wait until it has loaded its model, and run again. In a container, 127.0.0.1 is the container itself" ]
-}
-
 // The one-row samplesheet --gene stands for, read through the samplesheet's own schema: the gene, and its study types
 // when --study_types is given (the column is left out otherwise, as a sheet without it would be).
 def geneSheet(gene, study_types) {

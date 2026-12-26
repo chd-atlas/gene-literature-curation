@@ -643,77 +643,6 @@ nextflow_pipeline {
 
     test("a backend whose secret is defined proceeds") {
         when {
-            // a server for the screen's address, up for the whole run: it answers (404), which is all the start-up check asks of it
-            def server = com.sun.net.httpserver.HttpServer.create(new InetSocketAddress('127.0.0.1', 0), 0)
-            server.createContext('/') { exchange -> exchange.sendResponseHeaders(404, -1); exchange.close() }
-            server.start()
-            def site = new File("$outputDir/site.yaml"); site.parentFile.mkdirs()
-            site.text = """roles:
-  triage-screen:
-    id: triage-screen
-    kind: openai_compat
-    model: not-in-the-register
-    key_env: ANTHROPIC_API_KEY
-    settings:
-      temperature: 0
-      seed: 0
-      max_tokens: 256
-      base_url: http://127.0.0.1:${server.address.port}
-    context_tokens: 8192
-    concurrency: 2
-  triage-check:
-    id: triage-check
-    kind: fake
-    model: fake-check
-    context_tokens: 8192
-    concurrency: 2
-  extract:
-    id: extract
-    kind: fake
-    model: fake-reader-a
-    context_tokens: 8192
-    concurrency: 2
-  blind-read:
-    id: blind-read
-    kind: fake
-    model: fake-reader-b
-    context_tokens: 8192
-    concurrency: 2
-  judge:
-    id: judge
-    kind: fake
-    model: fake-judge
-    context_tokens: 8192
-    concurrency: 1
-"""
-            params {
-                input       = "${projectDir}/assets/samplesheet.csv"
-                atlas       = System.getenv('CHD_ATLAS_ROOT')
-                site_config = site.toString()
-                outdir      = "$outputDir"
-            }
-        }
-        then {
-            def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
-            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
-            assert new File(System.getenv('NXF_HOME') ?: '/nonexistent', '.test-home').exists()
-            // the run goes on past BASE into the search. HTTP is the recorded cassette (tests/nextflow.config), which has no
-            // MMP21: SEARCH exits 1 on the cassette miss (measured: "FileNotFoundError; record it with CHD_CURATOR_HTTP_RECORD",
-            // not a live request), that gene ends and the run goes on, then exits 1. So: nothing was refused, and exactly this ran.
-            // the run fails, and only for this reason: the gene's search finds no recorded answer (above), and a failed gene
-            // fails the run (RUN_STATUS, which runs only then)
-            assert workflow.failed
-            assert text.contains("1 of 1 gene(s) failed: MMP21 (SEARCH, content) -- see ${outputDir}/pipeline_info/genes.tsv")
-            assert ran == ['BASE', 'PREFLIGHT', 'RUN_STATUS', 'SEARCH']
-            assert workflow.trace.failed().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort() == ['RUN_STATUS', 'SEARCH']
-            assert new File("$outputDir/pipeline_info/genes.tsv").readLines().drop(1)*.split('\t', -1)*.getAt(0..4) == [['MMP21', 'failed', 'SEARCH', 'content', '1']]
-            assert !text.contains("not a defined Nextflow secret")
-            assert !text.contains("does not answer")
-        }
-    }
-
-    test("a screen whose model server does not answer is refused at start, before any gene is worked on") {
-        when {
             def site = new File("$outputDir/site.yaml"); site.parentFile.mkdirs()
             site.text = """roles:
   triage-screen:
@@ -764,10 +693,17 @@ nextflow_pipeline {
             def ran = workflow.trace.tasks().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort()
             def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
             assert new File(System.getenv('NXF_HOME') ?: '/nonexistent', '.test-home').exists()
+            // the run goes on past BASE into the search. HTTP is the recorded cassette (tests/nextflow.config), which has no
+            // MMP21: SEARCH exits 1 on the cassette miss (measured: "FileNotFoundError; record it with CHD_CURATOR_HTTP_RECORD",
+            // not a live request), that gene ends and the run goes on, then exits 1. So: nothing was refused, and exactly this ran.
+            // the run fails, and only for this reason: the gene's search finds no recorded answer (above), and a failed gene
+            // fails the run (RUN_STATUS, which runs only then)
             assert workflow.failed
-            assert ran == ['PREFLIGHT']
-            assert text.contains("the model server of role 'triage-screen' does not answer (ConnectionRefusedError)")
-            assert !new File("$outputDir/pipeline_info/curator_version.txt").exists()   // written once every start-up check has passed
+            assert text.contains("1 of 1 gene(s) failed: MMP21 (SEARCH, content) -- see ${outputDir}/pipeline_info/genes.tsv")
+            assert ran == ['BASE', 'PREFLIGHT', 'RUN_STATUS', 'SEARCH']
+            assert workflow.trace.failed().collect { it.name.replaceAll(/ \(.*/, "").tokenize(":")[-1] }.sort() == ['RUN_STATUS', 'SEARCH']
+            assert new File("$outputDir/pipeline_info/genes.tsv").readLines().drop(1)*.split('\t', -1)*.getAt(0..4) == [['MMP21', 'failed', 'SEARCH', 'content', '1']]
+            assert !text.contains("not a defined Nextflow secret")
         }
     }
 
@@ -1540,7 +1476,7 @@ nextflow_pipeline {
             assert workflow.failed
             assert workflow.trace.tasks().isEmpty()
             assert text.contains("--reviewer")
-            assert text.contains("needs at least one letter a-z or digit")
+            assert text.contains("needs a letter a-z or a digit")
         }
     }
 }

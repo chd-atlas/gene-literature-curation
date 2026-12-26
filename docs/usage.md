@@ -463,13 +463,14 @@ set it in your own private config, never in this repository.
    check decides. Under `-profile docker`, `127.0.0.1` is the task's own container and not this machine, so give an address the
    container can reach (not measured).
 
-   `PREFLIGHT` asks the server for `<base_url>/models` once, with no key and 10 s at most, before any work starts. When nothing
-   answers, or the reply is HTTP 502, 503 or 504 (`llama-server` says 503 while it loads its model), a new run is refused. A
-   `-resume` only logs a warning, because its screen may be done already, and a run whose genes all start at `batch` needs no
-   screen and goes on. The server is not asked again: if it stops during the run, the screen's requests fail one by one
-   (7 minutes for 18 hits, measured; several hundred can outlast the task's time limit, which stops the run), the gene is
-   packaged on the check's decisions, and only the `failed` column of `triage-screen` in the gene's `report.md` shows it. Only
-   the screen's server is asked, so a reader's or judge's server may be started later.
+   When the server is down, the run says so and goes on. `TRIAGE_SCREEN` asks one hit first; with no answer after curator's
+   retries (85 s), the step fails with exit 75. In shadow the gene is still packaged on the check's decisions, the log warns
+   `packaged without their screen's answers` and `genes.tsv` names the step. In shadow the same happens when the server
+   answers none of the hits, as with a `base_url` that lacks its `/v1`. Start the server and `-resume` to add the screen's
+   answers: the steps after it run again, and the other models' answers come from the answer cache (measured). A server that
+   stops later, during the step, still gives one error row per hit it did not answer, each after those 85 s (several hundred
+   can outlast the task's time limit, which stops the run); the `failed` column of `triage-screen` in the gene's `report.md`
+   counts them.
 
    Measured with this entry on the test profile without containers, against a stand-in server that returns scripted answers (no
    model was loaded): 18 of 18 hits answered, and the gene was packaged.
@@ -641,10 +642,10 @@ every other status `infrastructure`), **not the cause**:
     row; measured), the gene fails later, at `TRIAGE_APPLY` (exit 1, `content`, "N hit(s) still await the check"), and
     `genes.tsv` names `TRIAGE_APPLY`, not the role that failed. A check outage alone is expected to end the same way (not
     measured separately).
-  - A screen-only outage on the `ask` route does not fail the gene: in shadow the check answers every hit, and out of shadow a
-    screen error row goes to the check (read from curator's combine, not measured here).
-  - On the `cluster` route a screen failure is a failed task, because `CLUSTER_ASK` exits 75, or 2 when the job refused its
-    configuration, which stops the run (both measured by its module test). What follows for a failed task is the next bullet's.
+  - A screen-only outage is a failed task on both routes. On the `ask` route `TRIAGE_SCREEN` exits 75 when the first hit it
+    asks gets no answer, or, in shadow, when no hit does. An error row beside answered hits does not fail it: that hit goes
+    to the check. On the `cluster` route `CLUSTER_ASK` exits 75, or 2 when the job refused its
+    configuration, which stops the run (all measured by the module tests). What follows for a failed task is the next bullet's.
   - **A shadowed screen that fails keeps its gene.** In shadow the check decides every hit, so when the screen task fails
     with exit 1 or 75 the gene goes on with no screen answers and the check decides every hit; out of shadow the gene is
     dropped. `genes.tsv` lists the gene as `packaged` with one row naming the process (`TRIAGE_SCREEN`), its `kind`, `exit`
@@ -654,7 +655,7 @@ every other status `infrastructure`), **not the cause**:
     then `<GENE>.triage-check-2.answers.jsonl` when a follow-up round ran; see [the output](output.md)), `--run` with the run id, `--site` with the site config (its `triage-screen` role) and `--gold-root <atlas>` (`--site` is required in v0.1.2, `--gold-root` defaults to `.`; read from its code, the command was not run). The pinned
     curator takes `--check` more than once and merges the rounds as `triage-combine` does (read from the command's `--help` at v0.1.3; the command was not run). Measured with the cluster fakes and an ssh that cannot make the
     remote folder (exit 75) on the shadow GATA4 site: the gene is packaged, the run exits 0, `genes.tsv` has the one
-    `packaged` row, and the triage record has no screen answers file. What a `-resume` does with such a gene is not measured.
+    `packaged` row, and the triage record has no screen answers file. A `-resume` runs the screen again (measured on the `ask` route).
 
 The cause is in the task's work folder, whose path `genes.tsv` gives: read its `.command.err` and `.command.out`.
 

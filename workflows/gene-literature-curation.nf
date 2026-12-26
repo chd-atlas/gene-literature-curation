@@ -14,7 +14,7 @@ include { TRIAGE_SCREEN          } from '../modules/local/triage_screen'
 include { TRIAGE_CHECK           } from '../modules/local/triage_check'
 include { ASK_BATCH              } from '../modules/local/ask_batch'
 include { RUN_STATUS             } from '../modules/local/run_status'
-include { checkRows; checkSite; checkScreenServer; roleProcesses; simpleName; moduleName; secretDefined; runId; atlasHead; sha256Hex; genesSummary; sharedBaseWarning; failedGenesWarning; checkOutdir; checkCuratorVersion; readCuratorRecord } from '../subworkflows/local/utils_nfcore_gene-literature-curation_pipeline'
+include { checkRows; checkSite; roleProcesses; simpleName; moduleName; secretDefined; runId; atlasHead; sha256Hex; genesSummary; sharedBaseWarning; failedGenesWarning; checkOutdir; checkCuratorVersion; readCuratorRecord } from '../subworkflows/local/utils_nfcore_gene-literature-curation_pipeline'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -90,13 +90,6 @@ workflow GENE_LITERATURE_CURATION {
             def refusal = checkSite(preflight, modelLabels, nextflow.Global.session.config, 'CHDATLAS_GENE_LITERATURE_CURATION:GENE_LITERATURE_CURATION', { name -> secretDefined(name) }, System.getenv('NXF_EXECUTOR'))
             if (refusal) {
                 throw new nextflow.exception.AbortOperationException(refusal)
-            }
-            def screen = checkScreenServer(preflight, checked.rows, resumed)
-            if (screen.error) {
-                throw new nextflow.exception.AbortOperationException(screen.error)
-            }
-            if (screen.warning) {
-                log.warn screen.warning
             }
             // a -resume reuses tasks an earlier curator ran: refused when the record names another curator, or is missing
             def mixed = checkCuratorVersion(earlier_curator, curator_text, resumed)

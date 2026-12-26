@@ -42,7 +42,8 @@ nextflow_process {
             // --cache would leave the cache empty and every test above would still pass
             def entries = new File("${dir}/cache").exists() ? new File("${dir}/cache").listFiles().collectMany { it.isDirectory() ? it.listFiles().toList() : [it] } : []
             assert entries.size() > 0 && entries.size() == rows.findAll { it.parsed }.size()
-            assert process.stdout.any { it.contains('answered 2') && it.contains('failed 1 (PMID:91000003)') }
+            assert process.stdout.any { it.contains('answered 2') }
+            assert process.stdout.any { it.contains('failed 1 (PMID:91000003)') }
             assert !process.stdout.any { it.contains('shadow') }
         }
     }
@@ -65,6 +66,101 @@ nextflow_process {
         then {
             assert process.success
             assert process.stdout.any { it.contains('shadow: true') }
+        }
+    }
+
+    // The last hit is asked alone first, so a model that is down costs one request's four attempts (curator's backoff, 85 s) and
+    // not that for every hit, and the step fails as CLUSTER_ASK does (75) instead of writing one error row per hit and passing.
+    test("a model server that does not answer fails the step with 75 after one hit, not after all of them") {
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path, 'replay'].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        def calls = new java.util.concurrent.atomic.AtomicInteger()
+        def server = com.sun.net.httpserver.HttpServer.create(new InetSocketAddress('127.0.0.1', 0), 0)
+        server.createContext('/') { exchange -> calls.incrementAndGet(); exchange.sendResponseHeaders(503, -1); exchange.close() }
+        server.start()
+        def site = new File(dir, 'server.yaml')
+        site.text = new File("${projectDir}/tests/data/site/screen-base-url.yaml").text.replace('127.0.0.1:9/', "127.0.0.1:${server.address.port}/")
+        when {
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/requests/triage-screen.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file('${site}')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            server.stop(0)
+            assert process.failed
+            assert process.errorReport.contains('terminated with an error exit status (75)')
+            assert process.errorReport.contains("the triage-screen model did not answer")
+            assert process.errorReport.contains('HTTP 503')
+            assert calls.get() == 4
+        }
+    }
+
+    // A server that is up at a wrong address (a base_url without its /v1) refuses each request at once: no outage, and no answer either.
+    test("in shadow, a screen that answers no hit at all fails the step with 75") {
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path, 'replay'].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        def server = com.sun.net.httpserver.HttpServer.create(new InetSocketAddress('127.0.0.1', 0), 0)
+        server.createContext('/') { exchange -> exchange.sendResponseHeaders(404, -1); exchange.close() }
+        server.start()
+        def site = new File(dir, 'server.yaml')
+        site.text = new File("${projectDir}/tests/data/site/screen-base-url.yaml").text.replace('127.0.0.1:9/', "127.0.0.1:${server.address.port}/")
+        when {
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/requests/triage-screen.jsonl')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file('${site}')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            server.stop(0)
+            assert process.failed
+            assert process.errorReport.contains('terminated with an error exit status (75)')
+            assert process.errorReport.contains('the triage-screen model answered none of 3 hits')
+            assert process.errorReport.contains('HTTP 404')
+        }
+    }
+
+    test("answers that are all in the cache need no server, and a single hit is one row") {
+        def dir = File.createTempDir()
+        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path, 'replay'].execute()
+        prep.waitFor()
+        assert prep.exitValue() == 0
+        def one = new File(dir, 'one.jsonl')
+        one.text = new File("${dir}/requests/triage-screen.jsonl").readLines()[0] + '\n'
+        // the cache a run with these answers leaves: asked once here from the recorded answers, whose folder is then emptied
+        def ask = ['chd-curator', 'ask', '--role', 'triage-screen', '--requests', one.path, '--answers', "${dir}/first.jsonl", '--site', "${dir}/site.yaml",
+                   '--root', System.getenv('CHD_ATLAS_ROOT'), '--cache', "${dir}/cache", '--shadow'].execute()
+        ask.waitFor()
+        assert ask.exitValue() == 0
+        assert new File(dir, 'replay').listFiles() != null
+        new File(dir, 'replay').eachFileRecurse(groovy.io.FileType.FILES) { it.text = '' }
+        when {
+            process {
+                """
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${one}')]
+                input[1] = System.getenv('CHD_ATLAS_ROOT')
+                input[2] = file('${dir}/site.yaml')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert process.success
+            def rows = new File(process.out.answers[0][1]).readLines().collect { new groovy.json.JsonSlurper().parseText(it) }
+            assert rows*.key == ['PMID:91000002']
+            assert rows[0].parsed.decision == 'included' && rows[0].attempts == 0
         }
     }
 }
