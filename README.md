@@ -121,7 +121,7 @@ The full reference is [docs/usage.md](docs/usage.md); the files a run writes are
 > `local`. The triage screen has only `fail` entries, so it always runs shadowed. So a site that wants real models in the
 > capable roles runs `claude_code` natively on one machine; **every container (`-profile singularity|apptainer`) and
 > scheduler (`slurm`, ...) command in these pages is for a site whose capable roles hold `pass` entries, and none does
-> today.** What has run: the test profile on synthetic data (natively, and in containers in CI), a replay of a real gene from its recorded answers, and one cluster job in which a CPU model answered the shadowed triage screen (both are described in [docs/usage.md](docs/usage.md)). Capable roles have answered on live models only in trial runs of one gene (TBX20), and none of the runs the [changelog](CHANGELOG.md) describes reached a package.
+> today.** What has run: the test profile on synthetic data (natively, and in containers in CI), a replay of a real gene from its recorded answers, and cluster jobs in which a CPU model answered the shadowed triage screen, for the test profile and for two real genes (both are described in [docs/usage.md](docs/usage.md)). Capable roles have answered on live models only in trial runs of two genes. TBX20 reached a package on 2026-12-04, in a run started at `batch` from an earlier run's state, with the live models' answers taken from the answer cache; NKX2-6 stopped at `EXTRACT` on 2026-12-26. No gene has gone from the search to a package on live models in one run.
 
 ### Quick start
 

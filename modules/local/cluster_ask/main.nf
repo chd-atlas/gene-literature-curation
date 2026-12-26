@@ -6,9 +6,10 @@ def spanLabel(long n) {
 }
 
 // params.cluster_max_hours as a number of hours, or null when it is not a positive number: the one reading of it, used by
-// the task's `time` and by its own checks.
-def clusterMaxHours(p) {
-    def v = p.cluster_max_hours
+// the task's `time` and by its own checks. It takes the value and never `params` itself: a script that hands `params` to a
+// function puts every param in the task's hash, trace_report_suffix (the time the run started) among them, and then no
+// -resume reuses the task: each one would submit the job again.
+def clusterMaxHours(v) {
     v != null && v.toString().isNumber() && v.toString().toDouble() > 0 ? v.toString().toDouble() : null
 }
 
@@ -37,7 +38,7 @@ process CLUSTER_ASK {
     executor 'local'
     cpus 1
     memory 1.GB
-    time { "${Math.round(((clusterMaxHours(params) ?: 24) * 3600) + 3600)}s" }
+    time { "${Math.round(((clusterMaxHours(params.cluster_max_hours) ?: 24) * 3600) + 3600)}s" }
 
     // No container: the task needs the host's ssh and rsync (and its ssh agent and config), and the
     // site's ssh alias, so it runs outside one. Under -profile conda its chd-curator is the pinned one, as every other curator
@@ -81,7 +82,7 @@ process CLUSTER_ASK {
     """
     def answers = "${prefix}.answers.jsonl"
     def rules = "${atlas}/curator/curator-rules.md"
-    def hours = clusterMaxHours(params)
+    def hours = clusterMaxHours(params.cluster_max_hours)
     def hoursOk = hours != null
     def pollsOk = params.cluster_max_empty_polls != null && params.cluster_max_empty_polls.toString().isInteger() && params.cluster_max_empty_polls.toString().toInteger() > 0
     // The wait ends ten minutes before the task's own time limit (which a process.resourceLimits time may have lowered), so
