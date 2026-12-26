@@ -26,16 +26,28 @@ process TRIAGE_SCREEN {
     // that way, each after curator's 85 s of backoff. So the first four hits are asked first (four: what the register's local
     // models take at a time), and in shadow, where the screen's answers are only the record, the step gives up when the model
     // replied to none of them: exit 75, as CLUSTER_ASK's outage is, which conf/base.config ignores and the run's summary names.
-    // Out of shadow that would drop the gene, so every hit is asked. A cached answer is no error row and needs no model.
+    // Out of shadow that would drop the gene, so every hit is asked. A cached answer is no error row.
+    // Before the first request of each call curator reads the /props of a llama.cpp server and refuses (exit 2) one that is not its
+    // entry's. In shadow that is a screen without a model again, so 75 and not a stopped run. Any other exit 2 is a mistake in the
+    // site file that no server puts right, and stops the run: a key that is unset or that the server refuses (401, 403), or a role
+    // that does not record what its server must be ("the role's settings.…").
     """
     export PYTHONPATH=${sq(atlas + '/src')}
     export CHD_ATLAS_SRC=${sq(atlas + '/src')}
     mkdir -p ${sq(answer_cache)}
 
     ask() {
+        status=0
         chd-curator ask --role triage-screen --requests "\$1.jsonl" --answers "\$1.out" \\
             --site ${sq(site_config)} --root ${sq(atlas)} --cache ${sq(answer_cache)} \\
-            --allow-errors${shadow}
+            --allow-errors${shadow} > "\$1.log" 2>&1 || status=\$?
+        cat "\$1.log"
+        if [ "\$status" = 2 ] && [ -n '${shadow}' ] && grep -qiE "https?://[^ ]*/props[: ]|the server's /props" "\$1.log" \\
+            && ! grep -qE "/props: HTTP 40[13]:|the role's settings\\." "\$1.log"; then
+            echo "curator will not ask the server at the triage-screen role's settings.base_url, so the screen gives no answers. The address must end in /v1, and the server must be the llama-server the role's entry names, started with the entry's --alias, -c and -np (docs/usage.md, Local models)" >&2
+            status=75
+        fi
+        [ "\$status" = 0 ] || exit "\$status"
     }
 
     head -n 4 '${requests}' > first.jsonl
@@ -45,7 +57,7 @@ process TRIAGE_SCREEN {
         # `attempts` counts the model's replies, a refused one included: with none in any row, and no cached answer, nothing replied
         if [ -n '${shadow}' ] && ! grep -qv '"error": ' first.out && ! grep -q '"attempts": [1-9]' first.out; then
             grep -m 1 -o '"error": "[^"]*"' first.out >&2 || true
-            echo "the triage-screen model replied to none of the first 4 hits, so the rest were not asked. If it is a server: is it up with its model loaded, and is settings.base_url its full address, /v1 included?" >&2
+            echo "the triage-screen model replied to none of the first 4 hits, so the rest were not asked. If it is a server: is it up, and is settings.base_url its full address, /v1 included?" >&2
             exit 75
         fi
         ask rest
