@@ -68,27 +68,43 @@ nextflow_process {
         }
     }
 
-    // The first four hits are asked first. A model that is down costs their four attempts (curator's backoff, 85 s) and not that
-    // for every hit, and in shadow the step then fails as CLUSTER_ASK does (75), which costs the gene only the screen's record.
-    test("in shadow, a model server that is down fails the step with 75 after four hits, not after all of them") {
-        def dir = File.createTempDir()
+    // What each test below asks: six hits (the three of the synthetic scenario, then the same three under PMIDs nobody recorded an
+    // answer for) of a server on this machine. curator reads a llama.cpp server's /props before its first request and asks only the
+    // server its register entry names, so `props` answers as that server unless a case says otherwise.
+    def scenario = { projectDir, File dir, Closure props, Closure chat ->
         def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path, 'replay'].execute()
         prep.waitFor()
         assert prep.exitValue() == 0
-        // six hits: the three of the synthetic scenario, then the same three under PMIDs nobody recorded an answer for
         def three = new File("${dir}/requests/triage-screen.jsonl").readLines()
-        def six = new File(dir, 'six.jsonl')
-        six.text = (three + three*.replace('9100000', '9200000')).join('\n') + '\n'
-        def calls = new java.util.concurrent.atomic.AtomicInteger()
-        def server = com.sun.net.httpserver.HttpServer.create(new InetSocketAddress('127.0.0.1', 0), 0)
-        server.createContext('/') { exchange -> calls.incrementAndGet(); exchange.sendResponseHeaders(503, -1); exchange.close() }
-        server.start()
+        new File(dir, 'six.jsonl').text = (three + three*.replace('9100000', '9200000')).join('\n') + '\n'
         def site = new File(dir, 'server.yaml')
+        def calls = java.util.Collections.synchronizedList([])
+        def server = com.sun.net.httpserver.HttpServer.create(new InetSocketAddress('127.0.0.1', 0), 0)
         site.text = new File("${projectDir}/tests/data/site/screen-base-url.yaml").text.replace('127.0.0.1:9/', "127.0.0.1:${server.address.port}/")
+        def key = ['bash', '-c', '"$(dirname "$(command -v chd-curator)")/python" -m chd_curator.jobs model-key "$0" triage-screen', site.path].execute()
+        def entry = [model_alias: key.text.trim(), total_slots: 4, default_generation_settings: [n_ctx: 8192], build_info: 'b1-78ffbaa',
+                     model_path: '/models/DeepSeek-V4-Flash-0731-MXFP4-00001-of-00002.gguf']
+        assert entry.model_alias.startsWith('openai_compat:DeepSeek')
+        server.createContext('/') { exchange ->
+            calls << exchange.requestURI.path
+            def (status, body) = exchange.requestURI.path == '/props' ? props(entry) : chat()
+            def bytes = groovy.json.JsonOutput.toJson(body).bytes
+            exchange.sendResponseHeaders(status, bytes.length)
+            exchange.responseBody.withStream { it.write(bytes) }
+        }
+        server.start()
+        return [server, calls, site]
+    }
+
+    // The first four hits are asked first. A model that stops replying costs their four attempts (curator's backoff, 85 s) and not
+    // that for every hit, and in shadow the step then fails as CLUSTER_ASK does (75), which costs the gene only the screen's record.
+    test("in shadow, a server that is the entry's own but replies to no request fails the step with 75 after four hits, not after all of them") {
+        def dir = File.createTempDir()
+        def (server, calls, site) = scenario(projectDir, dir, { entry -> [200, entry] }, { [503, [error: 'overloaded']] })
         when {
             process {
                 """
-                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${six}')]
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/six.jsonl')]
                 input[1] = System.getenv('CHD_ATLAS_ROOT')
                 input[2] = file('${site}')
                 input[3] = '${dir}/cache'
@@ -101,30 +117,52 @@ nextflow_process {
             assert process.errorReport.contains('terminated with an error exit status (75)')
             assert process.errorReport.contains('HTTP 503')
             assert process.errorReport.contains('the triage-screen model replied to none of the first 4 hits')
-            assert calls.get() == 4 * 4
+            assert calls.count('/props') == 1
+            assert calls.count('/v1/chat/completions') == 4 * 4
         }
     }
 
-    // A server that is up at a wrong address (a base_url without its /v1) refuses each request at once.
-    test("in shadow, a server that refuses the first four hits fails the step with 75, naming its refusal") {
+    // A server curator will not ask is found before the first request, and in shadow it costs the gene only the screen's record, as a
+    // server that is down does: the check decides every hit, so nothing here is a reason to stop the run.
+    [
+        [name: 'is down or still loading its model', props: { entry -> [503, [error: 'Loading model']] }, says: ['HTTP 503']],
+        [name: 'has no /props', props: { entry -> [404, [error: 'no such path']] }, says: ['HTTP 404', 'curator will not ask']],
+        [name: 'is not the one the entry names', props: { entry -> [200, entry + [model_alias: 'other']] }, says: ["model_alias is 'other'", 'curator will not ask']],
+        [name: 'is given without the /v1 of its address', props: { entry -> [200, entry] }, says: ['does not end in /v1', 'curator will not ask'], calls: []],
+    ].each { c ->
+        test("in shadow, a server that ${c.name} is asked nothing and fails the step with 75") {
+            def dir = File.createTempDir()
+            def (server, calls, site) = scenario(projectDir, dir, c.props, { [200, [:]] })
+            if (c.calls == []) { site.text = site.text.replace('/v1', '') }
+            when {
+                process {
+                    """
+                    input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/six.jsonl')]
+                    input[1] = System.getenv('CHD_ATLAS_ROOT')
+                    input[2] = file('${site}')
+                    input[3] = '${dir}/cache'
+                    """
+                }
+            }
+            then {
+                server.stop(0)
+                assert process.failed
+                assert process.errorReport.contains('terminated with an error exit status (75)')
+                c.says.each { assert process.errorReport.contains(it) }
+                assert calls == (c.calls == [] ? [] : ['/props'])
+            }
+        }
+    }
+
+    // Any other refusal of curator's is a mistake in the run's own settings, and exit 2 stops the run in shadow too.
+    test("in shadow, a screen role whose key is not set still stops the run with exit 2") {
         def dir = File.createTempDir()
-        def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path, 'replay'].execute()
-        prep.waitFor()
-        assert prep.exitValue() == 0
-        // six hits: the three of the synthetic scenario, then the same three under PMIDs nobody recorded an answer for
-        def three = new File("${dir}/requests/triage-screen.jsonl").readLines()
-        def six = new File(dir, 'six.jsonl')
-        six.text = (three + three*.replace('9100000', '9200000')).join('\n') + '\n'
-        def calls = new java.util.concurrent.atomic.AtomicInteger()
-        def server = com.sun.net.httpserver.HttpServer.create(new InetSocketAddress('127.0.0.1', 0), 0)
-        server.createContext('/') { exchange -> calls.incrementAndGet(); exchange.sendResponseHeaders(404, -1); exchange.close() }
-        server.start()
-        def site = new File(dir, 'server.yaml')
-        site.text = new File("${projectDir}/tests/data/site/screen-base-url.yaml").text.replace('127.0.0.1:9/', "127.0.0.1:${server.address.port}/")
+        def (server, calls, site) = scenario(projectDir, dir, { entry -> [200, entry] }, { [200, [:]] })
+        site.text = site.text.replace('    use: deepseek-v4-flash-cpu-think\n', '    use: deepseek-v4-flash-cpu-think\n    key_env: LLM_KEY\n')
         when {
             process {
                 """
-                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${six}')]
+                input[0] = [[gene: 'TBX5', shadow: true, run_id: 'r1'], file('${dir}/six.jsonl')]
                 input[1] = System.getenv('CHD_ATLAS_ROOT')
                 input[2] = file('${site}')
                 input[3] = '${dir}/cache'
@@ -134,9 +172,9 @@ nextflow_process {
         then {
             server.stop(0)
             assert process.failed
-            assert process.errorReport.contains('terminated with an error exit status (75)')
-            assert process.errorReport.contains('HTTP 404')
-            assert calls.get() == 4
+            assert process.errorReport.contains('terminated with an error exit status (2)')
+            assert process.errorReport.contains('LLM_KEY is not set')
+            assert calls == []
         }
     }
 
@@ -199,7 +237,7 @@ nextflow_process {
         }
     }
 
-    test("in shadow, answers that are all in the cache need no server") {
+    test("in shadow, answers that are all in the cache are used, and no model is asked") {
         def dir = File.createTempDir()
         def prep = ['bash', "${projectDir}/tests/data/synthetic/prepare.sh", System.getenv('CHD_ATLAS_ROOT'), dir.path, 'replay'].execute()
         prep.waitFor()
