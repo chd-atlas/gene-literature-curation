@@ -15,7 +15,7 @@ commands. The README has the flow diagram and the step table.
 register holds no `pass` entry for any role; for the four capable roles it holds only `reference` entries, all for
 `claude_code` models, and the pipeline refuses a `claude_code` role under a container engine or a non-local executor
 (below). Every container and scheduler command on this page is therefore for a site whose capable roles hold `pass`
-entries, and none does today. What has run: the [test profile](#the-test-profile) on synthetic data, natively and in containers (see [Container profiles](#container-profiles)); a replay of a real gene from its recorded answers (below, under [Samplesheet input](#samplesheet-input)); and cluster jobs in which a CPU model answered the shadowed triage screen, for the test profile and for two real genes (under [Local models](#local-models)). Capable roles have answered on live models only in trial runs of two genes. TBX20 reached a package on 2026-12-04, in a run started at `batch` from an earlier run's state, with the live models' answers taken from the answer cache; NKX2-6 stopped at `EXTRACT` on 2026-12-26. No gene has gone from the search to a package on live models in one run.
+entries, and none does today. What has run: the [test profile](#the-test-profile) on synthetic data, natively and in containers (see [Container profiles](#container-profiles)); a replay of a real gene from its recorded answers (below, under [Samplesheet input](#samplesheet-input)); and cluster jobs in which a CPU model answered the shadowed triage screen, for the test profile and for two real genes (under [Local models](#local-models)). Capable roles have answered on live models only in trial runs of two genes. TBX20 reached a package on 2026-12-04, in a run started at `batch` from an earlier run's state, with the live models' answers taken from the answer cache; NKX2-6, with 13 papers, went from the search to a package in one run on 2026-12-26 (18 minutes, curator v0.1.6.13): the screen ran on the cluster, and the readers and the judge each had their first answer accepted; the check's 13 answers came from the answer cache of a trial earlier that day, which had stopped at `EXTRACT`. No larger gene has done that in one run.
 
 What a run needs, in the order this page covers it:
 
@@ -598,7 +598,7 @@ job answered 18 of 18 requests with no failed row, in 4 min 11 s, at a 145 GB me
 run's except `package.json` (the screen's model and verdict), `report.json`, `report.md` and the review pages' build time.
 
 **On real genes**, with the register's `deepseek-v4-flash-cpu-think` on 64 cores: 102 of 102 requests of TBX20 answered in a job of
-1 h 25 min (2026-12-02), and 13 of 13 of NKX2-6 in 4 min 28 s, at the same 145 GB peak (2026-12-26). The times are the jobs' own,
+1 h 25 min (2026-12-02), and 13 of 13 of NKX2-6 in 4 min 28 s, at the same 145 GB peak (2026-12-26), and in 4 min 30 s with curator v0.1.6.13 and a server that reports its commit. The times are the jobs' own,
 without the wait in the queue.
 
 The GGUF may sit on a network filesystem. The server is started with `--load-mode none`, which reads the
