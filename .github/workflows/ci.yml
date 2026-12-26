@@ -36,6 +36,8 @@ jobs:
         run: python -m unittest -v tests/test_in_scratch_root.py
       - name: Test bin/curator-python
         run: python -m unittest -v tests/test_curator_python.py
+      - name: Test bin/server-answers
+        run: python -m unittest -v tests/test_server_answers.py
       - name: Test the fake rsync's TERM walk
         run: python -m unittest -v tests/test_fake_rsync.py
       - name: Test bin/check-validate

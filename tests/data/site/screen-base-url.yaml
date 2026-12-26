@@ -1,5 +1,5 @@
 # Test site config: the triage screen is a register entry (openai_compat, a local llama.cpp model with no address of its own); the other roles run on the scripted fake backend.
-# Here the screen role also gives settings.base_url (nothing listens there: PREFLIGHT only reads it).
+# Here the screen role also gives settings.base_url (nothing listens there: PREFLIGHT asks it and records that).
 roles:
   triage-screen:
     use: deepseek-v4-flash-cpu-think

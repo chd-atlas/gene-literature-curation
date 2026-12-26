@@ -63,11 +63,17 @@ process PREFLIGHT {
     # The screen must be reachable on the route the run takes: route `ask` posts to the entry's own server, and every
     # openai_compat entry curator's register offers is a local llama.cpp model with no base_url, so a site written by
     # `site-init` stops at TRIAGE_SCREEN after the search unless the screen runs as a cluster job. Refused here, naming the fixes.
+    # An address that nothing answers at is only recorded (preflight.json): the workflow decides, knowing whether a gene needs the
+    # screen and whether the run is a resume. Asked from here because this task runs where the screen's will.
+    SCREEN_PROBLEM=
     if [ '${params.screen_route}' = ask ]; then
-        SCREEN_NO_URL="\$("\$PY" -c 'import sys; from pathlib import Path; from chd_curator.site import load_site; b = load_site(Path(sys.argv[1])).roles.get("triage-screen"); print(b is not None and b.kind == "openai_compat" and not b.settings.get("base_url"))' ${sq(site_config)})" || exit 2
-        if [ "\$SCREEN_NO_URL" = True ]; then
+        SCREEN_URL="\$("\$PY" -c 'import sys; from pathlib import Path; from chd_curator.site import load_site; b = load_site(Path(sys.argv[1])).roles.get("triage-screen"); print((b.settings.get("base_url") or "") if b is not None and b.kind == "openai_compat" else "no server")' ${sq(site_config)})" || exit 2
+        if [ -z "\$SCREEN_URL" ]; then
             echo "role triage-screen is an openai_compat entry with no base_url, and --screen_route is ask: nothing answers it, so the run would stop at TRIAGE_SCREEN after the search. Fix one of: add a cluster: section to the site file (the screen then runs as a cluster job) or pass --screen_route cluster; or give the role settings.base_url, the address of a server that is running" >&2
             exit 2
+        fi
+        if [ "\$SCREEN_URL" != 'no server' ]; then
+            SCREEN_PROBLEM="\$("\$PY" "\$(command -v server-answers)" "\$SCREEN_URL")" || exit 2
         fi
     fi
 
@@ -85,7 +91,7 @@ process PREFLIGHT {
         fi
     fi
 
-    "\$PY" - "\$SHADOW" ${sq(site_config)} <<'PYEOF'
+    "\$PY" - "\$SHADOW" ${sq(site_config)} "\$SCREEN_PROBLEM" <<'PYEOF'
     import json, sys
     from pathlib import Path
     from chd_curator.site import load_site
@@ -106,7 +112,7 @@ process PREFLIGHT {
         if role["key_env"] is not None and role["key_env"] not in allowed:
             print(f"role {name}: key_env '{role['key_env']}' is not one of {', '.join(allowed)}", file=sys.stderr)
             sys.exit(2)
-    out = {"genes": genes, "shadow": sys.argv[1] == "true", "roles": roles}
+    out = {"genes": genes, "shadow": sys.argv[1] == "true", "roles": roles, "screen_server_problem": sys.argv[3] or None}
     Path("preflight.json").write_text(json.dumps(out, indent=2, sort_keys=True) + "\\n")
     PYEOF
     """

@@ -1,0 +1,36 @@
+#!/usr/bin/env python3
+"""Whether a model server answers at an address: one GET of <base_url>/models, the model list of an OpenAI-style server.
+
+  server-answers <base_url> [seconds, default 10]
+
+Exits 0 and prints nothing when it answers, whatever it says to that request (a gateway that wants a key says 401, a server
+with no model list 404). Exits 0 and prints the reason when nothing does: the error's name, or HTTP 502, 503 or 504 (a proxy
+with no server behind it, or llama-server still loading its model). The reason never holds the address, because PREFLIGHT
+publishes it. No key is sent. Exit 2: usage.
+"""
+
+import http.client
+import sys
+import urllib.error
+import urllib.request
+
+
+def problem(base_url, seconds):
+    try:
+        # urllib, as curator's own calls use, so a proxy the environment names is used here too
+        urllib.request.urlopen(base_url.rstrip("/") + "/models", timeout=seconds).close()
+    except urllib.error.HTTPError as exc:
+        return f"HTTP {exc.code}" if exc.code in (502, 503, 504) else None
+    except (OSError, http.client.HTTPException, ValueError) as exc:
+        cause = getattr(exc, "reason", None)
+        return type(cause if isinstance(cause, Exception) else exc).__name__
+    return None
+
+
+if __name__ == "__main__":
+    if len(sys.argv) not in (2, 3):
+        print("usage: server-answers <base_url> [seconds]", file=sys.stderr)
+        sys.exit(2)
+    found = problem(sys.argv[1], float(sys.argv[2]) if len(sys.argv) == 3 else 10)
+    if found:
+        print(found)

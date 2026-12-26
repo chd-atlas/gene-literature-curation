@@ -250,7 +250,7 @@ Nextflow itself also writes `.nextflow.log` and `.nextflow/` (its history and ta
 launch from a folder outside the atlas: a run launched from inside it is refused by the pipeline's first check, and still
 leaves those two there (measured on 25.10.4: `.nextflow/` held `cache`, `history` and `plr`). The atlas's CLI is
 `<atlas>/.venv/bin/chd-atlas` unless the environment variable `CHD_ATLAS_CLI` names another, and the atlas's Python code
-runs from `<atlas>/src`. `--reviewer` is required; its default is the site file's `reviewer`, and with neither the run is refused: the page names who reviews it, never a guess. Give parameters on the
+runs from `<atlas>/src`. `--reviewer` is required; its default is the site file's `reviewer`, and with neither the run is refused: the page names who reviews it, never a guess. A name with no letter a-z and no digit is refused too, because curator names the review files after it. Give parameters on the
 command line or in a `-params-file`, never in a `-c` config file.
 
 ### Input/output options
@@ -263,7 +263,7 @@ command line or in a `-params-file`, never in a `-c` config file.
 | `--outdir`                | with `--gene`: the site file's `results` + `/<SYMBOL>`; with `--input`: none, give it                         | The output directory. A local directory only: see [Failure records and `--outdir`](#failure-records-and---outdir).                                                                                                                                                                                                           |
 | `--atlas`                 | the site file's `atlas`                                                                                       | The atlas checkout the pipeline reads (never written). Its code runs from here.                                                                                                                                                                                                                                              |
 | `--site_config`           | `$CHD_CURATOR_SITE`, else `~/.config/chd-curator/site.yaml`, when that file exists (the site file's own path) | The site config YAML that maps each model role to a backend.                                                                                                                                                                                                                                                                 |
-| `--reviewer`              | the site file's `reviewer`                                                                                    | The name the review page shows as its reviewer.                                                                                                                                                                                                                                                                              |
+| `--reviewer`              | the site file's `reviewer`                                                                                    | The name the review page shows as its reviewer; it needs a letter a-z or a digit.                                                                                                                                                                                                                                            |
 | `--answer_cache`          | `<outdir>/answer-cache`                                                                                       | A directory of validated model answers, reused across runs.                                                                                                                                                                                                                                                                  |
 | `--max_model_tasks`       | 4                                                                                                             | `maxForks` of each model process: `TRIAGE_SCREEN`, `TRIAGE_CHECK` (twice: its first round and its follow-up are two processes), `EXTRACT`, `BLIND_READ`, `JUDGE`, and `CLUSTER_ASK` when used. Up to that many tasks of each run at once, so up to six times that many model tasks in all: a limit per process, not per run. |
 | `--run_id`                | `nf-` plus the first 12 hex digits of the Nextflow session id                                                 | The run id, one path component; `-resume` keeps the session id. A `start_at: batch` row needs the run id of its state's run folder.                                                                                                                                                                                          |
@@ -460,11 +460,16 @@ set it in your own private config, never in this repository.
    Start `llama-server` with the entry's model file, `-c 32768 -np 4` (4 slots of 8192 tokens, as the entry was scored) and the
    flags it lists under `server_args` (`--load-mode none --reasoning off` for this one). The address is not part of the model's identity, so the role is still the register's entry. No DeepSeek entry
    has passed curator's qualification, so the pipeline runs the screen in shadow by itself: it answers every hit, and the
-   check decides. Check that the server answers before you start a run: a server that is down does not stop it or put a warning
-   in the log. The screen's requests then fail one by one (7 minutes for 18 hits, measured; several hundred can outlast the
-   task's time limit, which stops the run), the gene is packaged on the check's
-   decisions, and only the `failed` column of `triage-screen` in the gene's `report.md` shows it. Under `-profile docker`, `127.0.0.1` is the task's own container and not this machine, so give an address the
+   check decides. Under `-profile docker`, `127.0.0.1` is the task's own container and not this machine, so give an address the
    container can reach (not measured).
+
+   `PREFLIGHT` asks the server for `<base_url>/models` once, with no key and 10 s at most, before any work starts. When nothing
+   answers, or the reply is HTTP 502, 503 or 504 (`llama-server` says 503 while it loads its model), a new run is refused. A
+   `-resume` only logs a warning, because its screen may be done already, and a run whose genes all start at `batch` needs no
+   screen and goes on. The server is not asked again: if it stops during the run, the screen's requests fail one by one
+   (7 minutes for 18 hits, measured; several hundred can outlast the task's time limit, which stops the run), the gene is
+   packaged on the check's decisions, and only the `failed` column of `triage-screen` in the gene's `report.md` shows it. Only
+   the screen's server is asked, so a reader's or judge's server may be started later.
 
    Measured with this entry on the test profile without containers, against a stand-in server that returns scripted answers (no
    model was loaded): 18 of 18 hits answered, and the gene was packaged.
