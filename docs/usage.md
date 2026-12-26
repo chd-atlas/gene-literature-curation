@@ -758,7 +758,10 @@ an edit to them that is not committed reuses answers made under the old rules; c
 The model **answer cache** is separate from Nextflow's cache: validated answers are kept in `--answer_cache` (default
 `<outdir>/answer-cache`), keyed by input, and a later run, resumed or not, reuses them without calling the model. The
 `CLUSTER_ASK` route does not use it: a `-resume` reuses its finished task as it does any other, and a run that is not a resume
-submits the job again.
+submits the job again. A task whose job completed is finished even when some hits came back without an answer (the log warns how
+many): to ask again, delete that task's folder under the work directory and `-resume`. Changing any `--cluster_*` value the task
+reads, the polling and waiting ones included, submits a finished job again too. Replacing the model file or the `llama-server`
+under the same path on the cluster does not: the pipeline sees only the path.
 
 ## Core Nextflow arguments
 

@@ -218,9 +218,9 @@ process CLUSTER_ASK {
     EXPORT="\$EXPORT,LLAMA_SERVER=\$LLAMA_SERVER"
     [ -n "\$MODULES" ] && EXPORT="\$EXPORT,CLUSTER_MODULES=\$MODULES"
     ANSWERS=${sq(answers)}
-    # The folder is keyed on this task's work-folder hash, which a retry and a -resume both change (measured on 25.10.4), so it
-    # is normally new; removing an answers file, sidecar or job.log left under the same names guards the case where it is not
-    # (a stale job.log would be fetched back and read as this job's).
+    # The folder is keyed on this task's work-folder hash, which a retry and a -resume of a failed task both change (measured on
+    # 25.10.4), so it is normally new. It is not when the local work folder was deleted and the run resumed, so an answers file,
+    # sidecar or job.log left under the same names is removed (a stale job.log would be fetched back and read as this job's).
     ssh_ "rm -f -- \$(q "\$FOLDER/\$ANSWERS") \$(q "\$FOLDER/\$ANSWERS.local-usage.json") \$(q "\$FOLDER/job.log")" || fail "ssh \$HOST: cannot clear earlier answers in \$FOLDER"
     # \$SBATCH_ARGS is word-split on the cluster on purpose; every other value is quoted.
     SUBMIT="sbatch --parsable \$SBATCH_ARGS --output=\$(q "\$FOLDER/job.log") --export=\$(q "\$EXPORT")"
