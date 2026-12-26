@@ -1457,4 +1457,26 @@ nextflow_pipeline {
             assert text.contains("no run folder: pass --outdir <folder>, or add `results: <folder>` to the site file ${projectDir}/tests/data/site/fake.yaml")
         }
     }
+
+    // chd-curator review-page names the reviewer's files after the name and refuses one it can make no file name of, but it
+    // runs after all the model work. The schema's pattern says the same rule at launch.
+    test("a --reviewer with no Latin letter or digit is refused at start, naming the rule") {
+        when {
+            params {
+                gene        = 'MMP21'
+                input       = null
+                atlas       = System.getenv('CHD_ATLAS_ROOT')
+                site_config = "${projectDir}/tests/data/site/fake.yaml"
+                outdir      = "$outputDir"
+                reviewer    = '李 明'
+            }
+        }
+        then {
+            def text = (workflow.stdout + workflow.stderr).join('\n') + (workflow.errorReport ?: '')
+            assert workflow.failed
+            assert workflow.trace.tasks().isEmpty()
+            assert text.contains("--reviewer")
+            assert text.contains("needs a letter a-z or a digit")
+        }
+    }
 }

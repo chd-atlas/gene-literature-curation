@@ -51,6 +51,33 @@ nextflow_workflow {
         }
     }
 
+    // The site is the shadow one with the screen's answer for one hit filed under another PMID, so the screen has none for that hit.
+    test("a hit the screen gave no answer for is counted in the log, and the check decides it") {
+        def atlas = System.getenv('CHD_ATLAS_ROOT')
+        def dir = File.createTempDir()
+        def spec = new groovy.json.JsonSlurper().parseText(['bash', "${projectDir}/tests/data/e2e/spec-json.sh", 'GATA4']*.toString().execute().text)
+        def site = new File(dir, 'site.yaml')
+        site.text = new File("${projectDir}/tests/data/e2e/site/shadow.GATA4.yaml").text.replaceFirst('PMID:92000001:', 'PMID:92099999:')
+        when {
+            workflow {
+                """
+                input[0] = channel.of([[gene: 'GATA4', typed: 'GATA4', start_at: 'search', run_id: '${spec.run}', shadow: true, base: 'b', key_env: [:]], []])
+                input[1] = '${atlas}'
+                input[2] = file('${site}')
+                input[3] = '${dir}/cache'
+                """
+            }
+        }
+        then {
+            assert workflow.success
+            def warned = new File("${metaDir}/nextflow.log").readLines().findAll { it.contains('the triage screen gave no answer') }
+            assert warned.size() == 1
+            assert warned[0].contains("GATA4: the triage screen gave no answer for 1 of ${spec.pmids.size()} hits") && warned[0].contains('PMID:92000001: ')
+            def d = new groovy.json.JsonSlurper().parseText(new File(workflow.out.decisions[0][1].toString()).text)
+            assert d.awaiting_check == [] && d.decisions.size() == spec.pmids.size()
+        }
+    }
+
     test("outside shadow an audit miss escalates its class, a follow-up check round runs, and nothing is left awaiting") {
         def atlas = System.getenv('CHD_ATLAS_ROOT')
         def trace = { -> new File("${metaDir}/trace.csv").readLines().drop(1).collect { l -> def c = l.split('\t', -1); [name: c[3], status: c[4], exit: c[5] == '-' ? null : (c[5] as Integer)] } }
