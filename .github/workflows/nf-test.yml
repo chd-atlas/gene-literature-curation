@@ -70,7 +70,24 @@ jobs:
       - uses: nf-core/setup-nf-test@4069fbbaabe94c08faba4ad261bfa88225ba133f # v2.1.0
         with:
           version: ${{ env.NFT_VER }}
-      - name: Fetch the Nextflow framework once (the tests' scratch home links to it)
-        run: nextflow -version
+      # All that the shard downloads, tried again when a server is briefly away. The tests' scratch home links to both.
+      - name: Fetch the Nextflow framework and the plugin nextflow.config pins, once
+        run: |
+          plugin="$(sed -nE "s/^ *id '(nf-schema@[0-9.]+)'.*/\1/p" nextflow.config)"
+          [ -n "$plugin" ] || { echo "nextflow.config pins no nf-schema version" >&2; exit 1; }
+          cd "$RUNNER_TEMP" # away from nextflow.config, which includes a file from the server the next step blocks
+          for try in 1 2 3 4 5; do
+            nextflow -version && nextflow plugin install "$plugin" && exit 0
+            echo "try $try of 5 failed" >&2
+            [ "$try" = 5 ] || sleep $((try * 15))
+          done
+          exit 1
+      # GitHub's raw file server answered 503 often enough to fail shards at random: every Nextflow launch read nf-core/configs from
+      # it. Offline, nextflow.config leaves that include out. The server is blocked so that a test that comes to need it fails in
+      # every run, and not only while the server is away.
+      - name: Block the file server the tests do without
+        run: echo "127.0.0.1 raw.githubusercontent.com" | sudo tee -a /etc/hosts
       - name: Run the shard (it fails if it runs no test)
+        env:
+          NXF_OFFLINE: "true"
         run: tests/ci-shard.sh "${{ matrix.shard }}"
